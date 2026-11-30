@@ -507,6 +507,32 @@
       "eligible_for_alert_use": false
     },
     {
+      "route_id": 204000076,
+      "route_name": "382",
+      "sta_order": 55,
+      "observed_days": 23,
+      "vehicle_events": 140,
+      "labelled_events": 128,
+      "matched": 56,
+      "nonmatched": 72,
+      "censored": 12,
+      "proxy_hit_rate": 0.438,
+      "target_absent_at_first_signal": 82,
+      "simultaneous_eta_pairs": 58,
+      "candidate_eta_before_target_eta": 21,
+      "median_simultaneous_lead_min": -1.84,
+      "forward_date_test": {
+        "status": "screening_only",
+        "test_events": 68,
+        "candidate_hit_rate": 0.471,
+        "time_only_hit_rate": 0.615,
+        "difference_pp": -14.5,
+        "train_days": 13,
+        "test_days": 10
+      },
+      "eligible_for_alert_use": false
+    },
+    {
       "route_id": 204000056,
       "route_name": "4500",
       "sta_order": 83,
@@ -529,32 +555,6 @@
         "difference_pp": -13.1,
         "train_days": 13,
         "test_days": 9
-      },
-      "eligible_for_alert_use": false
-    },
-    {
-      "route_id": 204000076,
-      "route_name": "382",
-      "sta_order": 55,
-      "observed_days": 23,
-      "vehicle_events": 140,
-      "labelled_events": 127,
-      "matched": 56,
-      "nonmatched": 71,
-      "censored": 13,
-      "proxy_hit_rate": 0.441,
-      "target_absent_at_first_signal": 82,
-      "simultaneous_eta_pairs": 58,
-      "candidate_eta_before_target_eta": 21,
-      "median_simultaneous_lead_min": -1.84,
-      "forward_date_test": {
-        "status": "screening_only",
-        "test_events": 67,
-        "candidate_hit_rate": 0.478,
-        "time_only_hit_rate": 0.621,
-        "difference_pp": -14.3,
-        "train_days": 13,
-        "test_days": 10
       },
       "eligible_for_alert_use": false
     },
@@ -716,5 +716,5 @@
     }
   ],
   "warning": "ETA and 3100 disappearance are not real arrival ground truth. Same-day events correlate; date holdout is screening, not safety validation. Never use this study to delay or suppress existing alerts.",
-  "generated_at": "2026-11-30T19:04:21.222255+09:00"
+  "generated_at": "2026-11-30T19:05:20.485522+09:00"
 }
