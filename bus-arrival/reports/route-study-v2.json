@@ -273,6 +273,32 @@
       "eligible_for_alert_use": false
     },
     {
+      "route_id": 204000007,
+      "route_name": "357",
+      "sta_order": 92,
+      "observed_days": 24,
+      "vehicle_events": 206,
+      "labelled_events": 192,
+      "matched": 104,
+      "nonmatched": 88,
+      "censored": 14,
+      "proxy_hit_rate": 0.542,
+      "target_absent_at_first_signal": 104,
+      "simultaneous_eta_pairs": 102,
+      "candidate_eta_before_target_eta": 70,
+      "median_simultaneous_lead_min": 2.26,
+      "forward_date_test": {
+        "status": "screening_only",
+        "test_events": 96,
+        "candidate_hit_rate": 0.552,
+        "time_only_hit_rate": 0.623,
+        "difference_pp": -7.1,
+        "train_days": 14,
+        "test_days": 10
+      },
+      "eligible_for_alert_use": false
+    },
+    {
       "route_id": 204000146,
       "route_name": "누리2",
       "sta_order": 24,
@@ -319,32 +345,6 @@
         "candidate_hit_rate": 0.545,
         "time_only_hit_rate": 0.649,
         "difference_pp": -10.3,
-        "train_days": 14,
-        "test_days": 10
-      },
-      "eligible_for_alert_use": false
-    },
-    {
-      "route_id": 204000007,
-      "route_name": "357",
-      "sta_order": 92,
-      "observed_days": 24,
-      "vehicle_events": 206,
-      "labelled_events": 191,
-      "matched": 103,
-      "nonmatched": 88,
-      "censored": 15,
-      "proxy_hit_rate": 0.539,
-      "target_absent_at_first_signal": 104,
-      "simultaneous_eta_pairs": 102,
-      "candidate_eta_before_target_eta": 70,
-      "median_simultaneous_lead_min": 2.26,
-      "forward_date_test": {
-        "status": "screening_only",
-        "test_events": 95,
-        "candidate_hit_rate": 0.547,
-        "time_only_hit_rate": 0.621,
-        "difference_pp": -7.4,
         "train_days": 14,
         "test_days": 10
       },
@@ -740,5 +740,5 @@
     }
   ],
   "warning": "ETA and 3100 disappearance are not real arrival ground truth. Same-day events correlate; date holdout is screening, not safety validation. Never use this study to delay or suppress existing alerts.",
-  "generated_at": "2026-12-01T20:06:14.855230+09:00"
+  "generated_at": "2026-12-01T20:08:21.393698+09:00"
 }
