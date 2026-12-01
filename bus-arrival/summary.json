@@ -5,9 +5,8 @@
     "alpha": 0.05,
     "min_trips": 20,
     "fallback_sec": 660,
-    "trained_through": "2026-11-27",
+    "trained_through": "2026-11-30",
     "training_days": [
-      "2026-10-19",
       "2026-10-20",
       "2026-10-21",
       "2026-10-22",
@@ -31,43 +30,44 @@
       "2026-11-24",
       "2026-11-25",
       "2026-11-26",
-      "2026-11-27"
+      "2026-11-27",
+      "2026-11-30"
     ],
     "bins": {
       "global": {
-        "trips": 254,
+        "trips": 255,
         "offset_sec": -762,
-        "mean_offset_sec": -100,
-        "method": "trip_lower_quantile"
-      },
-      "far:other": {
-        "trips": 162,
-        "offset_sec": -814,
-        "mean_offset_sec": -100,
-        "method": "trip_lower_quantile"
-      },
-      "mid:last": {
-        "trips": 176,
-        "offset_sec": -343,
-        "mean_offset_sec": -92,
+        "mean_offset_sec": -102,
         "method": "trip_lower_quantile"
       },
       "near:last": {
-        "trips": 237,
+        "trips": 236,
         "offset_sec": -249,
-        "mean_offset_sec": -41,
+        "mean_offset_sec": -42,
+        "method": "trip_lower_quantile"
+      },
+      "far:other": {
+        "trips": 160,
+        "offset_sec": -814,
+        "mean_offset_sec": -98,
         "method": "trip_lower_quantile"
       },
       "far:last": {
-        "trips": 90,
+        "trips": 91,
         "offset_sec": -1005,
-        "mean_offset_sec": -360,
+        "mean_offset_sec": -359,
+        "method": "trip_lower_quantile"
+      },
+      "mid:last": {
+        "trips": 175,
+        "offset_sec": -344,
+        "mean_offset_sec": -93,
         "method": "trip_lower_quantile"
       },
       "mid:other": {
         "trips": 111,
         "offset_sec": -242,
-        "mean_offset_sec": 13,
+        "mean_offset_sec": 9,
         "method": "trip_lower_quantile"
       },
       "near:other": {
@@ -94,122 +94,122 @@
     "quick_reappearance": 5,
     "overlapping_trip": 0,
     "alternate_source_rows": 2992,
-    "prediction_rows": 10161,
-    "arrival_rows": 289,
+    "prediction_rows": 9917,
+    "arrival_rows": 279,
     "short_track_trips": 20,
     "reasons": {
-      "observed_arrival": 204,
-      "estimated_arrival": 66,
+      "estimated_arrival": 64,
+      "observed_arrival": 196,
       "vanished": 2,
       "stale": 7,
       "vehicle_changed": 1
     },
-    "matched_trips": 280,
-    "eligible_trips": 265,
+    "matched_trips": 270,
+    "eligible_trips": 255,
     "api_signal_trips": 2,
-    "no_bus_rows": 4745,
-    "unmatched_vehicle_rows": 2992,
+    "no_bus_rows": 4629,
+    "unmatched_vehicle_rows": 2993,
     "window_days": 42
   },
   "historical_alerts": {
-    "date": "2026-11-30",
+    "date": "2026-12-01",
     "slots": [
       {
-        "id": "2026-11-30:1",
-        "earliest_arrival_ts": "2026-11-30T16:42:27+09:00",
-        "latest_arrival_ts": "2026-11-30T16:48:01+09:00",
+        "id": "2026-12-01:1",
+        "earliest_arrival_ts": "2026-12-01T16:42:31+09:00",
+        "latest_arrival_ts": "2026-12-01T16:47:35+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:2",
-        "earliest_arrival_ts": "2026-11-30T17:15:02+09:00",
-        "latest_arrival_ts": "2026-11-30T17:21:01+09:00",
+        "id": "2026-12-01:2",
+        "earliest_arrival_ts": "2026-12-01T17:15:02+09:00",
+        "latest_arrival_ts": "2026-12-01T17:21:14+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:3",
-        "earliest_arrival_ts": "2026-11-30T17:39:01+09:00",
-        "latest_arrival_ts": "2026-11-30T17:47:31+09:00",
+        "id": "2026-12-01:3",
+        "earliest_arrival_ts": "2026-12-01T17:42:44+09:00",
+        "latest_arrival_ts": "2026-12-01T17:52:35+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:4",
-        "earliest_arrival_ts": "2026-11-30T18:29:02+09:00",
-        "latest_arrival_ts": "2026-11-30T18:34:01+09:00",
+        "id": "2026-12-01:6",
+        "earliest_arrival_ts": "2026-12-01T19:10:35+09:00",
+        "latest_arrival_ts": "2026-12-01T19:17:44+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:5",
-        "earliest_arrival_ts": "2026-11-30T19:12:01+09:00",
-        "latest_arrival_ts": "2026-11-30T19:24:06+09:00",
+        "id": "2026-12-01:7",
+        "earliest_arrival_ts": "2026-12-01T19:49:05+09:00",
+        "latest_arrival_ts": "2026-12-01T19:57:02+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:6",
-        "earliest_arrival_ts": "2026-11-30T19:49:06+09:00",
-        "latest_arrival_ts": "2026-11-30T19:54:04+09:00",
+        "id": "2026-12-01:8",
+        "earliest_arrival_ts": "2026-12-01T20:17:02+09:00",
+        "latest_arrival_ts": "2026-12-01T20:25:09+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:7",
-        "earliest_arrival_ts": "2026-11-30T20:17:01+09:00",
-        "latest_arrival_ts": "2026-11-30T20:22:02+09:00",
+        "id": "2026-12-01:9",
+        "earliest_arrival_ts": "2026-12-01T20:38:01+09:00",
+        "latest_arrival_ts": "2026-12-01T20:43:09+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:8",
-        "earliest_arrival_ts": "2026-11-30T20:38:01+09:00",
-        "latest_arrival_ts": "2026-11-30T20:43:05+09:00",
+        "id": "2026-12-01:10",
+        "earliest_arrival_ts": "2026-12-01T21:08:01+09:00",
+        "latest_arrival_ts": "2026-12-01T21:13:09+09:00",
         "sample_days": 5,
         "margin_sec": 120
       },
       {
-        "id": "2026-11-30:9",
-        "earliest_arrival_ts": "2026-11-30T21:08:01+09:00",
-        "latest_arrival_ts": "2026-11-30T21:10:06+09:00",
-        "sample_days": 5,
+        "id": "2026-12-01:11",
+        "earliest_arrival_ts": "2026-12-01T21:34:47+09:00",
+        "latest_arrival_ts": "2026-12-01T21:40:06+09:00",
+        "sample_days": 6,
         "margin_sec": 120
       }
     ],
     "source": "historical_not_realtime"
   },
-  "generated_at": "2026-11-30T22:00:51.439626+09:00",
+  "generated_at": "2026-12-01T16:00:06.335586+09:00",
   "latest": {
-    "ts_kst": "2026-11-30T21:59:50+09:00",
-    "vehId": "",
-    "plateNo": "",
-    "predict_sec": "",
-    "remain_seat": "",
-    "state_cd": "",
-    "flag": "PASS",
-    "location_no": "",
-    "source": "official"
-  },
-  "latest_valid": {
-    "ts_kst": "2026-11-30T21:39:44+09:00",
-    "vehId": "204001379",
-    "plateNo": "경기70아7047",
-    "predict_sec": "60",
+    "ts_kst": "2026-12-01T16:00:02+09:00",
+    "vehId": "204001378",
+    "plateNo": "경기70아7046",
+    "predict_sec": "420",
     "remain_seat": "44",
     "state_cd": "",
     "flag": "PASS",
-    "location_no": "1",
+    "location_no": "2",
+    "source": "gbis_web"
+  },
+  "latest_valid": {
+    "ts_kst": "2026-12-01T16:00:02+09:00",
+    "vehId": "204001378",
+    "plateNo": "경기70아7046",
+    "predict_sec": "420",
+    "remain_seat": "44",
+    "state_cd": "",
+    "flag": "PASS",
+    "location_no": "2",
     "source": "gbis_web"
   },
   "today": {
-    "samples": 260,
-    "min_predict_sec": 8,
-    "avg_predict_sec": 484
+    "samples": 1,
+    "min_predict_sec": 420,
+    "avg_predict_sec": 420
   },
-  "prediction_samples": 13467,
-  "valid_prediction_samples": 7094,
+  "prediction_samples": 13468,
+  "valid_prediction_samples": 7095,
   "no_bus_samples": 6354,
   "invalid_samples": 19,
   "arrival_records": 422,
@@ -455,20 +455,14 @@
       "samples": 260,
       "min_predict_sec": 8,
       "avg_predict_sec": 484
+    },
+    "2026-12-01": {
+      "samples": 1,
+      "min_predict_sec": 420,
+      "avg_predict_sec": 420
     }
   },
   "recent_predictions": [
-    {
-      "ts_kst": "2026-11-30T21:35:44+09:00",
-      "vehId": "204001379",
-      "plateNo": "경기70아7047",
-      "predict_sec": "300",
-      "remain_seat": "44",
-      "state_cd": "",
-      "flag": "PASS",
-      "location_no": "1",
-      "source": "gbis_web"
-    },
     {
       "ts_kst": "2026-11-30T21:36:14+09:00",
       "vehId": "204001379",
@@ -787,6 +781,17 @@
       "flag": "PASS",
       "location_no": "",
       "source": "official"
+    },
+    {
+      "ts_kst": "2026-12-01T16:00:02+09:00",
+      "vehId": "204001378",
+      "plateNo": "경기70아7046",
+      "predict_sec": "420",
+      "remain_seat": "44",
+      "state_cd": "",
+      "flag": "PASS",
+      "location_no": "2",
+      "source": "gbis_web"
     }
   ],
   "recent_arrivals": [
