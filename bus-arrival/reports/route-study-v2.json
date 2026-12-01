@@ -299,6 +299,32 @@
       "eligible_for_alert_use": false
     },
     {
+      "route_id": 204000146,
+      "route_name": "누리2",
+      "sta_order": 24,
+      "observed_days": 24,
+      "vehicle_events": 205,
+      "labelled_events": 188,
+      "matched": 95,
+      "nonmatched": 93,
+      "censored": 17,
+      "proxy_hit_rate": 0.505,
+      "target_absent_at_first_signal": 117,
+      "simultaneous_eta_pairs": 88,
+      "candidate_eta_before_target_eta": 54,
+      "median_simultaneous_lead_min": 1.43,
+      "forward_date_test": {
+        "status": "screening_only",
+        "test_events": 95,
+        "candidate_hit_rate": 0.495,
+        "time_only_hit_rate": 0.559,
+        "difference_pp": -6.5,
+        "train_days": 14,
+        "test_days": 10
+      },
+      "eligible_for_alert_use": false
+    },
+    {
       "route_id": 204000007,
       "route_name": "357",
       "sta_order": 92,
@@ -319,32 +345,6 @@
         "candidate_hit_rate": 0.549,
         "time_only_hit_rate": 0.621,
         "difference_pp": -7.2,
-        "train_days": 14,
-        "test_days": 10
-      },
-      "eligible_for_alert_use": false
-    },
-    {
-      "route_id": 204000146,
-      "route_name": "누리2",
-      "sta_order": 24,
-      "observed_days": 24,
-      "vehicle_events": 205,
-      "labelled_events": 187,
-      "matched": 95,
-      "nonmatched": 92,
-      "censored": 18,
-      "proxy_hit_rate": 0.508,
-      "target_absent_at_first_signal": 117,
-      "simultaneous_eta_pairs": 88,
-      "candidate_eta_before_target_eta": 54,
-      "median_simultaneous_lead_min": 1.43,
-      "forward_date_test": {
-        "status": "screening_only",
-        "test_events": 94,
-        "candidate_hit_rate": 0.5,
-        "time_only_hit_rate": 0.558,
-        "difference_pp": -5.8,
         "train_days": 14,
         "test_days": 10
       },
@@ -486,21 +486,21 @@
       "sta_order": 30,
       "observed_days": 24,
       "vehicle_events": 173,
-      "labelled_events": 154,
+      "labelled_events": 155,
       "matched": 77,
-      "nonmatched": 77,
-      "censored": 19,
-      "proxy_hit_rate": 0.5,
+      "nonmatched": 78,
+      "censored": 18,
+      "proxy_hit_rate": 0.497,
       "target_absent_at_first_signal": 85,
       "simultaneous_eta_pairs": 88,
       "candidate_eta_before_target_eta": 44,
       "median_simultaneous_lead_min": -0.06,
       "forward_date_test": {
         "status": "screening_only",
-        "test_events": 74,
-        "candidate_hit_rate": 0.5,
-        "time_only_hit_rate": 0.641,
-        "difference_pp": -14.1,
+        "test_events": 75,
+        "candidate_hit_rate": 0.493,
+        "time_only_hit_rate": 0.642,
+        "difference_pp": -14.8,
         "train_days": 14,
         "test_days": 10
       },
@@ -740,5 +740,5 @@
     }
   ],
   "warning": "ETA and 3100 disappearance are not real arrival ground truth. Same-day events correlate; date holdout is screening, not safety validation. Never use this study to delay or suppress existing alerts.",
-  "generated_at": "2026-12-01T18:14:23.767125+09:00"
+  "generated_at": "2026-12-01T18:15:23.197272+09:00"
 }
