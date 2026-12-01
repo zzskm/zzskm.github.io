@@ -1,16 +1,16 @@
 {
-  "last_poll": "2026-12-01T19:53:28+09:00",
-  "last_poll_local": "2026-12-01 19:53:30+09:00",
+  "last_poll": "2026-12-01T19:55:28+09:00",
+  "last_poll_local": "2026-12-01 19:55:34+09:00",
   "error": "no_bus",
   "secondary_station_id": 205000029,
   "secondary_mobile_no": "06004",
   "daily_calls": 145,
-  "last_success": "2026-12-01T19:53:28+09:00",
-  "primary_source": "naver",
-  "data_source": "naver",
+  "last_success": "2026-12-01T19:55:28+09:00",
+  "primary_source": "kakao",
+  "data_source": "kakao",
   "source_attempts": [
     {
-      "source": "naver",
+      "source": "kakao",
       "ok": true
     }
   ],
@@ -23,22 +23,18 @@
       "last_success": "2026-12-01T19:51:28+09:00"
     },
     "gbis_web": {
-      "calls": 85,
-      "ok": 76,
+      "calls": 86,
+      "ok": 77,
       "fail": 9,
-      "consec_fail": 1,
-      "last_success": "2026-12-01T19:47:28+09:00",
-      "last_error": {
-        "kind": "timeout",
-        "phase": "connect"
-      }
+      "consec_fail": 0,
+      "last_success": "2026-12-01T19:54:28+09:00"
     },
     "kakao": {
-      "calls": 92,
-      "ok": 92,
+      "calls": 93,
+      "ok": 93,
       "fail": 0,
       "consec_fail": 0,
-      "last_success": "2026-12-01T19:52:28+09:00"
+      "last_success": "2026-12-01T19:55:28+09:00"
     },
     "naver": {
       "calls": 90,
@@ -49,27 +45,29 @@
     }
   },
   "gbis_web": {
-    "ok": true,
-    "vehicles": 4,
-    "waiting_vehicles": 1,
-    "passes": 0,
-    "calls": 231,
-    "request_duration_sec": 0.927,
+    "ok": false,
+    "error_detail": {
+      "kind": "timeout",
+      "phase": "connect"
+    },
+    "consec_fail": 2,
+    "calls": 233,
+    "request_duration_sec": 5.396,
     "last_success": "2026-12-01T19:53:30+09:00"
   },
   "consecutive_connect_timeouts": 0,
   "collect_window": "16:00-22:00",
   "poll_interval_sec": 60,
-  "api_request_started_at": "2026-12-01T19:53:28+09:00",
-  "api_response_received_at": "2026-12-01T19:53:29+09:00",
-  "api_request_duration_sec": 1.106,
+  "api_request_started_at": "2026-12-01T19:55:28+09:00",
+  "api_response_received_at": "2026-12-01T19:55:29+09:00",
+  "api_request_duration_sec": 0.837,
   "publish_interval_sec": 120,
   "urgent_publication": false,
   "publication_reason": "normal",
   "runtime_schema_version": 2,
   "model_status": "ready",
   "model_trained_through": "2026-11-30",
-  "publish_prepared_at": "2026-12-01T10:53:39.365473+00:00",
-  "poll_to_publish_prepare_sec": 11.365,
+  "publish_prepared_at": "2026-12-01T10:55:45.119461+00:00",
+  "poll_to_publish_prepare_sec": 17.119,
   "publication_stage": "prepared_not_deployed"
 }
