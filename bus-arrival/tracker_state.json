@@ -1,25 +1,25 @@
 {
   "date": "2026-12-02",
-  "daily_calls": 200,
+  "daily_calls": 202,
   "cur_vid": 204001377,
   "cur_plate": "경기70아7045",
   "first_seen": "2026-12-02T21:30:56+09:00",
-  "last_seen": "2026-12-02T21:36:56+09:00",
-  "min_predict": 235,
+  "last_seen": "2026-12-02T21:37:56+09:00",
+  "min_predict": 158,
   "max_predict": 1200,
-  "samples": 13,
-  "last_predict": 240,
-  "last_state_cd": null,
+  "samples": 15,
+  "last_predict": 158,
+  "last_state_cd": 0,
   "consec_fail": 0,
   "last_flag": "PASS",
   "miss_count": 0,
-  "last_poll": "2026-12-02T21:36:56+09:00",
-  "last_success": "2026-12-02T21:36:56+09:00",
+  "last_poll": "2026-12-02T21:37:56+09:00",
+  "last_success": "2026-12-02T21:37:56+09:00",
   "last_location": 1,
   "first_miss_ts": null,
-  "next_poll_ts": "2026-12-02T21:37:26+09:00",
-  "near_stall_since": null,
-  "near_stall_predict": null,
+  "next_poll_ts": "2026-12-02T21:38:26+09:00",
+  "near_stall_since": "2026-12-02T21:37:56+09:00",
+  "near_stall_predict": 158,
   "connection_health": {
     "session_id": "cd45d1ca84194023902f1c1a16983793",
     "consecutive_timeouts": 0
@@ -27,22 +27,22 @@
   "sources": {
     "official": {
       "date": "2026-12-02",
-      "calls": 124,
-      "ok": 124,
+      "calls": 125,
+      "ok": 125,
       "fail": 0,
       "consec_fail": 0,
       "skip_until": null,
-      "last_success": "2026-12-02T21:34:56+09:00",
+      "last_success": "2026-12-02T21:37:56+09:00",
       "last_error": null
     },
     "naver": {
       "date": "2026-12-02",
-      "calls": 124,
-      "ok": 124,
+      "calls": 125,
+      "ok": 125,
       "fail": 0,
       "consec_fail": 0,
       "skip_until": null,
-      "last_success": "2026-12-02T21:35:56+09:00",
+      "last_success": "2026-12-02T21:37:26+09:00",
       "last_error": null
     },
     "gbis_web": {
@@ -80,16 +80,13 @@
     "204003591": "2026-12-02T21:10:41+09:00"
   },
   "rotation": {
-    "bag": [
-      "naver",
-      "official"
-    ]
+    "bag": []
   },
   "gbis_web": {
     "date": "2026-12-02",
-    "calls": 306,
-    "last_call": "2026-12-02T21:36:26+09:00",
-    "consec_fail": 1,
+    "calls": 307,
+    "last_call": "2026-12-02T21:37:26+09:00",
+    "consec_fail": 2,
     "skip_until": null,
     "last_success": "2026-12-02T21:35:04+09:00",
     "positions": {
