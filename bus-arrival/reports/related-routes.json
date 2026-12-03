@@ -6,7 +6,7 @@
   "window_minutes": 20,
   "minimum_days": 10,
   "minimum_vehicle_signals": 15,
-  "signals_count": 131140,
+  "signals_count": 131174,
   "target_estimated_arrivals_count": 434,
   "candidate_routes": [
     {
@@ -36,20 +36,6 @@
       "min_lead_minutes": 0.78,
       "max_lead_minutes": 19.8,
       "sufficient_for_screening": true
-    },
-    {
-      "route_id": 233000392,
-      "route_name": "6011",
-      "sta_order": 23,
-      "observed_days": 1,
-      "vehicle_signals": 15,
-      "followed_by_3100_within_20m": 10,
-      "follow_rate": 0.667,
-      "target_coverage": 0.778,
-      "median_lead_minutes": 8.54,
-      "min_lead_minutes": 2.82,
-      "max_lead_minutes": 14.55,
-      "sufficient_for_screening": false
     },
     {
       "route_id": 241215008,
@@ -108,20 +94,6 @@
       "sufficient_for_screening": true
     },
     {
-      "route_id": 204000044,
-      "route_name": "350",
-      "sta_order": 62,
-      "observed_days": 26,
-      "vehicle_signals": 523,
-      "followed_by_3100_within_20m": 316,
-      "follow_rate": 0.604,
-      "target_coverage": 0.508,
-      "median_lead_minutes": 8.96,
-      "min_lead_minutes": 0.03,
-      "max_lead_minutes": 19.98,
-      "sufficient_for_screening": true
-    },
-    {
       "route_id": 204000146,
       "route_name": "누리2",
       "sta_order": 24,
@@ -134,6 +106,34 @@
       "min_lead_minutes": 0.0,
       "max_lead_minutes": 19.9,
       "sufficient_for_screening": true
+    },
+    {
+      "route_id": 204000044,
+      "route_name": "350",
+      "sta_order": 62,
+      "observed_days": 26,
+      "vehicle_signals": 523,
+      "followed_by_3100_within_20m": 315,
+      "follow_rate": 0.602,
+      "target_coverage": 0.508,
+      "median_lead_minutes": 8.88,
+      "min_lead_minutes": 0.03,
+      "max_lead_minutes": 19.98,
+      "sufficient_for_screening": true
+    },
+    {
+      "route_id": 233000392,
+      "route_name": "6011",
+      "sta_order": 23,
+      "observed_days": 1,
+      "vehicle_signals": 15,
+      "followed_by_3100_within_20m": 9,
+      "follow_rate": 0.6,
+      "target_coverage": 0.667,
+      "median_lead_minutes": 8.7,
+      "min_lead_minutes": 4.68,
+      "max_lead_minutes": 14.55,
+      "sufficient_for_screening": false
     },
     {
       "route_id": 204000163,
@@ -169,8 +169,8 @@
       "sta_order": 51,
       "observed_days": 26,
       "vehicle_signals": 456,
-      "followed_by_3100_within_20m": 265,
-      "follow_rate": 0.581,
+      "followed_by_3100_within_20m": 264,
+      "follow_rate": 0.579,
       "target_coverage": 0.521,
       "median_lead_minutes": 9.18,
       "min_lead_minutes": 0.05,
@@ -418,5 +418,5 @@
   ],
   "status": "screening",
   "warning": "상관관계는 예측 개선을 입증하지 않음. 시간대 통제 및 미래 날짜 검증, 기존 알림 안전율 비교가 필요함.",
-  "generated_at": "2026-12-03T21:01:50.137730+09:00"
+  "generated_at": "2026-12-03T21:02:49.991308+09:00"
 }
