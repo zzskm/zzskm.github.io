@@ -1275,3 +1275,119 @@ body {
 .private-log-periods th, .private-log-periods td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .private-log-periods th { font-weight: 800; color: var(--muted); }
 .private-log-memo { overflow-wrap: anywhere; color: var(--ink-soft); }
+
+/* ====================== 주간 감량률 ====================== */
+.weekly-panel { margin-top: 16px; }
+.weekly-panel .panel-head-bar { flex: 1 1 auto; flex-wrap: wrap; row-gap: 10px; }
+.weekly-verdict {
+  margin: 0 0 0 auto;
+  padding: 6px 12px;
+  border: 2px solid var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.weekly-verdict:empty { display: none; }
+/* 색만으로 구분하지 않는다. 판정 글자가 먼저이고 색은 거든다. */
+.weekly-verdict[data-tone="warn"] { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+.weekly-verdict[data-tone="unknown"] { border-color: var(--muted); color: var(--ink-soft); background: var(--panel-alt); }
+.weekly-body { display: grid; gap: 10px; padding: 14px 16px; }
+.weekly-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.weekly-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "when value state" "track track meta";
+  align-items: center;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.weekly-when { grid-area: when; font-size: 12px; font-weight: 800; color: var(--ink-soft); white-space: nowrap; }
+.weekly-value { grid-area: value; font-size: 15px; font-weight: 900; color: var(--ink); text-align: right; white-space: nowrap; }
+.weekly-meta { grid-area: meta; font-size: 11px; font-weight: 700; color: var(--muted); text-align: right; white-space: nowrap; }
+.weekly-state { grid-area: state; min-width: 4.5em; font-size: 12px; font-weight: 800; color: var(--ink); text-align: right; white-space: nowrap; }
+.weekly-row[data-state="fast"] .weekly-state,
+.weekly-row[data-state="gain"] .weekly-state { color: var(--accent-strong); }
+.weekly-row[data-state="unknown"] .weekly-state,
+.weekly-row[data-state="unknown"] .weekly-value { color: var(--muted); }
+/* 막대의 가로축은 감량률 −0.5%(증가)~1.5%다. 0은 25%, 띠(0.25~1%)는 37.5~75%에 있다(enhancements.js의 trackPos). */
+.weekly-track {
+  grid-area: track;
+  position: relative;
+  height: 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.weekly-band { position: absolute; top: 0; bottom: 0; left: 37.5%; width: 37.5%; background: var(--muted-2); }
+.weekly-zero { position: absolute; top: -3px; bottom: -3px; left: 25%; width: 2px; margin-left: -1px; background: var(--ink); }
+.weekly-bar { position: absolute; top: 4px; bottom: 4px; background: var(--ink); }
+.weekly-row[data-state="fast"] .weekly-bar,
+.weekly-row[data-state="gain"] .weekly-bar { background: var(--accent-strong); }
+/* 측정이 모자란 주의 값은 판정에 쓰지 않는다. 속이 빈 막대로 그린다. */
+.weekly-row[data-state="unknown"] .weekly-bar { background: #fff; border: 1px solid var(--muted); }
+.weekly-note { margin: 0; font-size: 11px; font-weight: 700; line-height: 1.5; color: var(--muted); }
+.weekly-note-lead { color: var(--accent-text); font-weight: 800; }
+.weekly-note-lead:empty { display: none; }
+.weekly-legend-swatch { display: inline-block; width: 14px; height: 9px; vertical-align: -1px; background: var(--muted-2); border: 1px solid var(--line); }
+.weekly-private {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 2px solid var(--ink);
+  background: var(--panel-alt);
+}
+.weekly-private-tag {
+  flex: none;
+  padding: 4px 10px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+}
+.weekly-private-text { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
+.weekly-private-text p { margin: 0; font-size: 12px; font-weight: 700; line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; }
+.weekly-private-text .weekly-private-head { font-size: 14px; font-weight: 800; color: var(--ink); }
+.weekly-private-text .weekly-private-consider { font-size: 13px; font-weight: 800; color: var(--ink); }
+.weekly-private-text .is-warn { color: var(--accent-strong); font-weight: 800; }
+.weekly-private-more {
+  flex: none;
+  padding: 6px 12px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.weekly-private-more:hover { background: var(--ink); color: #fff; }
+@media (min-width: 720px) {
+  .weekly-row {
+    grid-template-columns: 112px minmax(0, 1fr) 76px 64px 76px;
+    grid-template-areas: "when track value meta state";
+    gap: 0 16px;
+  }
+}
+
+/* 측정이 사흘 넘게 끊겼을 때의 첫 화면: 큰 숫자는 오래된 값이다. */
+.hero[data-stale="true"] .hero-last { padding: 4px 10px; background: var(--accent-strong); color: #fff; }
+.hero[data-stale="true"] .hero-last b { color: #fff; }
+.hero[data-stale="true"] .title-num { color: var(--muted); }
+
+/* 시나리오를 줄여 보일 때(신뢰도 낮음, 3개월 예측이 "변화 없음"보다 못함): 작은 카드 세 칸, 몸·활동 타일 아래. */
+.scenarios-panel.is-compact .scenario { padding: 12px 8px; gap: 4px; }
+.scenarios-panel.is-compact .scenario-val { font-size: 22px; }
+.scenarios-panel.is-compact .scenario-sparkline { display: none; }
+@media (max-width: 1079px) {
+  .scenarios-panel.is-compact { order: 3; }
+  .scenarios-panel.is-compact ~ .tiles-panel { order: 2; }
+}
+@media (min-width: 1080px) {
+  .dashboard-rail .scenarios-panel.is-compact { order: 1; }
+  .dashboard-rail .scenarios-panel.is-compact .scenarios-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dashboard-rail .scenarios-panel.is-compact .scenario { border-bottom: 0; border-right: 1px solid var(--ink); }
+  .dashboard-rail .scenarios-panel.is-compact .scenario:last-child { border-right: 0; }
+}

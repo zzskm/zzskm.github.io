@@ -11,10 +11,22 @@ on:
         description: Last day to resync (YYYY-MM-DD, KST, not in the future). Empty means today. Use it to backfill in 30-day steps.
         required: false
         default: ""
-  # 정각은 GitHub 예약 실행이 가장 밀리는 시각이라 분을 비킨다. 00:41, 09:41 KST.
+  # 정각은 GitHub 예약 실행이 가장 밀리는 시각이라 분을 비킨다. 00:41, 06:41, 09:41, 12:11 KST.
+  # 예약 실행은 1~12시간 늦게 시작한다. 아침에 잰 체중이 오전 안에 화면에 나오게 아침 슬롯을 둘 더 뒀다(2026-12-03).
   schedule:
     - cron: "41 15 * * *"
+    - cron: "41 21 * * *"
     - cron: "41 0 * * *"
+    - cron: "11 3 * * *"
+  # 설정이나 수집 코드가 main에 들어오면 예약 실행을 기다리지 않고 한 번 돈다. 요약은 수집 때만 다시 만들어지므로,
+  # 그러지 않으면 바꾼 설정(체성분을 뺄 날 등)이 다음 예약 실행까지 화면에 나오지 않는다.
+  # 이 워크플로의 데이터 커밋은 data/ 아래라 이 경로에 걸리지 않고, GITHUB_TOKEN으로 한 푸시는 워크플로를 깨우지 않는다.
+  push:
+    branches: [main]
+    paths:
+      - garmin-weight/config.json
+      - garmin-weight/scripts/**
+      - .github/workflows/garmin_weight_sync.yml
 
 concurrency:
   group: ${{ github.workflow }}

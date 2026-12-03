@@ -86,3 +86,69 @@ test('기준일과 해가 다른 날짜에는 연도를 붙인다', () => {
   assert.equal(fmtDate('2026-11-24'), '11월 24일');
   assert.equal(fmtDate(null, '2026-11-25'), '–');
 });
+
+// ---------- 주간 감량률 (2026-12-03) ----------
+const { weeklyRate, weekState, weeklyLosses, weighInsPerWeek, WEEKLY_RULES } = helpers;
+const day0 = Date.UTC(2030, 0, 1);
+const isoOf = (i) => new Date(day0 + i * 86400000).toISOString().slice(0, 10);
+// days일 동안의 요약. trend(i)는 그날의 추세값이고 measured(i)가 참인 날만 측정이 있다.
+function summaryOf(days, trend, measured = () => true) {
+  const daily = [];
+  const ewma = [];
+  for (let i = 0; i < days; i += 1) {
+    daily.push({ date: isoOf(i), valueKg: measured(i) ? trend(i) : null });
+    ewma.push({ date: isoOf(i), valueKg: trend(i) });
+  }
+  return { series: { daily, ewma } };
+}
+const plainOf = (value) => JSON.parse(JSON.stringify(value));
+
+test('주간 감량률 기준은 사용자가 정한 값이다', () => {
+  assert.deepEqual(plainOf(WEEKLY_RULES), { fastPct: 1, plateauPct: 0.25, plateauWeeks: 3, minWeighInsPerWeek: 3 });
+});
+
+test('한 주의 상태: 빠름, 적정, 정체 수준, 증가, 측정 부족', () => {
+  assert.deepEqual([1.01, 1.0, 0.25, 0.2499, 0, -0.2499, -0.25, -1].map((pct) => weekState(pct, 3)),
+    ['fast', 'ok', 'ok', 'flat', 'flat', 'flat', 'gain', 'gain']);
+  assert.equal(weekState(0.5, 2), 'unknown');
+  assert.equal(weekState(null, 7), 'unknown');
+});
+
+test('주마다 추세의 7일 변화를 체중 대비 %로 센다. 가장 최근 주가 먼저다', () => {
+  // 주 0.5%씩 줄어든다.
+  const summary = summaryOf(40, (i) => 90 * Math.pow(1 - 0.005, i / 7));
+  const rate = plainOf(weeklyRate(summary, 4));
+  assert.equal(rate.weeks.length, 4);
+  rate.weeks.forEach((week) => assert.ok(Math.abs(week.lossPct - 0.5) < 1e-6, String(week.lossPct)));
+  assert.deepEqual(rate.weeks.map((week) => [week.from, week.to, week.weighIns, week.state]),
+    [[isoOf(33), isoOf(39), 7, 'ok'], [isoOf(26), isoOf(32), 7, 'ok'], [isoOf(19), isoOf(25), 7, 'ok'], [isoOf(12), isoOf(18), 7, 'ok']]);
+  assert.ok(Math.abs(rate.weeks[0].changeKg - (summary.series.ewma[39].valueKg - summary.series.ewma[32].valueKg)) < 1e-9);
+  assert.deepEqual([rate.plateau, rate.tooFast, rate.measuredEnough], [false, false, true]);
+  // 같은 계산을 비공개 기록의 용량 분석이 쓴다.
+  const end = dayNumber(isoOf(39));
+  assert.deepEqual(plainOf(weeklyLosses(summary.series.ewma, end, 3)), rate.weeks.slice(0, 3).map((week) => week.lossPct));
+  assert.deepEqual(plainOf(weighInsPerWeek(summary.series.daily, end, 3)), [7, 7, 7]);
+});
+
+test('0.25% 미만이 3주 이어지면 정체, 최근 주가 1%를 넘으면 빠름', () => {
+  const flat = plainOf(weeklyRate(summaryOf(40, (i) => 90 - 0.01 * i), 4));
+  assert.deepEqual([flat.plateau, flat.tooFast], [true, false]);
+  assert.deepEqual(flat.weeks.map((week) => week.state), ['flat', 'flat', 'flat', 'flat']);
+  // 늘어나는 주도 0.25% 미만이므로 정체에 든다.
+  const gaining = plainOf(weeklyRate(summaryOf(40, (i) => 90 * Math.pow(1.004, i / 7)), 4));
+  assert.deepEqual([gaining.plateau, gaining.weeks[0].state], [true, 'gain']);
+  const fast = plainOf(weeklyRate(summaryOf(40, (i) => 90 * Math.pow(1 - 0.012, i / 7)), 4));
+  assert.deepEqual([fast.plateau, fast.tooFast, fast.weeks[0].state], [false, true, 'fast']);
+});
+
+test('측정이 주 3회에 못 미치는 주가 있으면 정체를 판단하지 않는다', () => {
+  // 마지막 7일은 한 번도 재지 않았다. 추세는 그 전 값에 머문다.
+  const trend = (i) => 90 - 0.2 * Math.min(i, 32);
+  const rate = plainOf(weeklyRate(summaryOf(40, trend, (i) => i <= 32), 4));
+  assert.deepEqual([rate.plateau, rate.measuredEnough, rate.tooFast], [null, false, false]);
+  assert.deepEqual([rate.weeks[0].weighIns, rate.weeks[0].state, rate.weeks[1].state], [0, 'unknown', 'fast']);
+  // 넷째 주만 모자라면 판정에는 영향이 없다(판정은 최근 3주).
+  const older = plainOf(weeklyRate(summaryOf(40, (i) => 90 - 0.01 * i, (i) => i > 18), 4));
+  assert.deepEqual([older.plateau, older.weeks[3].state], [true, 'unknown']);
+  assert.equal(weeklyRate({ series: { daily: [], ewma: [] } }), null);
+});

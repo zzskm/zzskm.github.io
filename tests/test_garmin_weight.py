@@ -751,8 +751,9 @@ class DisplayConsistencyTests(unittest.TestCase):
         base = [84.0] * 40
         yesterday = sync_garmin.build_summary(_series_rows(base + [84.6, None]), {"targetWeightKg": 78})["insight"]
         self.assertTrue(yesterday["headline"].startswith("최근 측정(2/10) 84.6kg이지만"), yesterday["headline"])
-        older = sync_garmin.build_summary(_series_rows(base + [84.6, None, None, None]), {"targetWeightKg": 78})["insight"]
+        older = sync_garmin.build_summary(_series_rows(base + [84.6, None, None]), {"targetWeightKg": 78})["insight"]
         self.assertTrue(older["headline"].startswith("최근 측정(2/10) 84.6kg이지만"), older["headline"])
+        self.assertFalse(older["stale"])
         today = sync_garmin.build_summary(_series_rows(base + [84.0, 84.6]), {"targetWeightKg": 78})["insight"]
         self.assertTrue(today["headline"].startswith("오늘 84.6kg이지만"), today["headline"])
 
@@ -1270,7 +1271,7 @@ class SummarySlimTests(unittest.TestCase):
         rows = [_daily_row((sync_garmin.date(2030, 1, 1) + sync_garmin.timedelta(days=d)).isoformat(), 84.0 - d * 0.01)
                 for d in range(40)]
         for summary in (sync_garmin.build_summary(rows, {"targetWeightKg": 78}), sync_garmin.build_summary([], {"targetWeightKg": 78})):
-            self.assertEqual({"daily", "ma14", "ewma", "prediction"}, set(summary["series"]))
+            self.assertEqual({"daily", "ma14", "ewma", "muscleMass", "prediction"}, set(summary["series"]))
             self.assertIn("series", summary["predictionCI"])
 
 
@@ -1547,6 +1548,83 @@ class SummaryConsumerContractTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNot(_MISSING, _lookup(summary, path))
         self.assertFalse(summary["modelDiagnostics"]["trend"]["predictionEnabled"])
+
+
+class MeasurementGapTests(unittest.TestCase):
+    """2026-12-03: 측정이 끊긴 날의 추세는 마지막 값을 이은 것이다. 그 꼬리를 정체로 세지 않고, 끊긴 사실을 먼저 말한다."""
+
+    CONFIG = {"targetWeightKg": 78}
+
+    def test_a_gap_after_a_falling_trend_is_not_a_plateau(self) -> None:
+        falling = [round(86.0 - 0.05 * i, 2) for i in range(60)]
+        summary = sync_garmin.build_summary(_series_rows(falling + [None] * 15), self.CONFIG)
+        # 예전에는 15일의 평평한 꼬리가 14일 창을 채워 정체로 나왔다.
+        self.assertFalse(summary["plateau"]["detected"])
+        self.assertNotIn(summary["insight"]["state"], ("plateau_after_loss", "plateau_no_loss"))
+        self.assertNotIn("평평", " ".join(summary["insight"]["lines"]))
+
+    def test_plateau_length_stops_at_the_last_measurement(self) -> None:
+        measured = sync_garmin.build_summary(_series_rows([84.0] * 40 + [None]), self.CONFIG)
+        gap = sync_garmin.build_summary(_series_rows([84.0] * 40 + [None] * 8), self.CONFIG)
+        self.assertTrue(gap["plateau"]["detected"])
+        self.assertEqual(measured["plateau"]["durationDays"], gap["plateau"]["durationDays"])
+        self.assertEqual(measured["plateau"]["startDate"], gap["plateau"]["startDate"])
+        self.assertIn(f"마지막 측정까지 {gap['plateau']['durationDays']}일 동안 체중 추세가 평평했습니다", " ".join(gap["insight"]["lines"]))
+
+    def test_stale_measurement_is_the_headline(self) -> None:
+        base = [84.0] * 40
+        two = sync_garmin.build_summary(_series_rows(base + [84.6, None, None]), self.CONFIG)["insight"]
+        self.assertFalse(two["stale"])
+        three = sync_garmin.build_summary(_series_rows(base + [84.6, None, None, None]), self.CONFIG)["insight"]
+        self.assertTrue(three["stale"])
+        self.assertTrue(three["headline"].startswith("마지막 체중 측정(2/10) 뒤 3일이 지났습니다"), three["headline"])
+        self.assertEqual(three["headline"], three["lines"][0])
+        self.assertTrue(any(line.startswith("최근 측정(2/10) 84.6kg이지만") for line in three["lines"][1:]))
+
+    def test_stale_copy_does_not_say_the_trend_is_unchanged(self) -> None:
+        # 주 0.04kg씩 느는 추세는 정체도 증량도 아닌 "유지"다. 측정이 끊기면 "변하지 않고 있습니다"를 쓰지 않는다.
+        rising = [round(84.0 + 0.04 / 7 * i, 2) for i in range(60)]
+        live = sync_garmin.build_summary(_series_rows(rising + [None]), self.CONFIG)["insight"]
+        stale = sync_garmin.build_summary(_series_rows(rising + [None] * 5), self.CONFIG)["insight"]
+        if live["state"] == "maintaining":
+            self.assertIn("변하지 않고", " ".join(live["lines"]))
+        if stale["state"] == "maintaining":
+            self.assertNotIn("변하지 않고", " ".join(stale["lines"]))
+        self.assertTrue(stale["stale"])
+        self.assertEqual({"headline": None, "lines": [], "state": None, "stale": False},
+                         sync_garmin.build_summary([], self.CONFIG)["insight"])
+
+
+class MuscleMassSummaryTests(unittest.TestCase):
+    """근육량은 최신 값과 30일 변화, 잰 날의 계열로 요약에 들어간다. 체성분을 뺀 날은 근육량도 뺀다."""
+
+    def test_current_value_delta_and_series(self) -> None:
+        first = sync_garmin.date(2030, 1, 1)
+        rows = []
+        for i in range(60):
+            day = (first + sync_garmin.timedelta(days=i)).isoformat()
+            muscle = round(62.0 - 0.01 * i, 2) if i % 2 == 0 else None
+            rows.append(_daily_row(day, 84.0, muscle_mass_kg=muscle))
+        summary = sync_garmin.build_summary(rows, {"targetWeightKg": 78})
+        self.assertEqual(61.4, summary["current"]["muscleMassKg"])  # 58일째(62.0 - 0.58 = 61.42)
+        self.assertEqual(-0.3, summary["current"]["muscleMassDelta30d"])  # 28일째 61.72
+        series = summary["series"]["muscleMass"]
+        self.assertEqual(30, len(series))
+        self.assertEqual({"date": "2030-01-01", "valueKg": 62.0}, series[0])
+
+    def test_rows_without_the_column_give_empty_values(self) -> None:
+        summary = sync_garmin.build_summary(_series_rows([84.0] * 40), {"targetWeightKg": 78})
+        self.assertEqual((None, None, []), (summary["current"]["muscleMassKg"], summary["current"]["muscleMassDelta30d"],
+                                            summary["series"]["muscleMass"]))
+
+    def test_excluded_day_drops_muscle_mass_too(self) -> None:
+        rows = [_daily_row(f"2030-01-{d:02d}", 84.0, muscle_mass_kg=61.0, body_fat_percent=29.0) for d in range(1, 21)]
+        rows[-1] = {**rows[-1], "muscle_mass_kg": 52.0}
+        config = {"targetWeightKg": 78, "excludedBodyComposition": {"2030-01-20": "다른 체중계"}}
+        self.assertEqual(52.0, sync_garmin.build_summary(rows, {"targetWeightKg": 78})["current"]["muscleMassKg"])
+        summary = sync_garmin.build_summary(rows, config)
+        self.assertEqual(61.0, summary["current"]["muscleMassKg"])
+        self.assertEqual(19, len(summary["series"]["muscleMass"]))
 
 
 if __name__ == "__main__":

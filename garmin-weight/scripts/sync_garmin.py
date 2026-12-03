@@ -47,6 +47,8 @@ CSV_HEADERS = [
     "training_load_acute",
     # P5(D3): 운동 시간·칼로리의 출처. activity(활동 기록) / intensity(일일 요약의 강도 운동 시간과 활동 칼로리)
     "exercise_source",
+    # 체중계가 재는 근육량(kg). 감량 중에 근육이 얼마나 빠지는지 본다(2026-12-03).
+    "muscle_mass_kg",
 ]
 
 EXERCISE_SOURCE_ACTIVITY = "activity"
@@ -786,6 +788,20 @@ def _safe_metabolic_age(value: Any) -> int | None:
     return age if age is not None and 10 <= age <= 120 else None
 
 
+MIN_MUSCLE_KG = 10.0
+MAX_MUSCLE_KG = 150.0
+
+
+def _muscle_mass_kg(value: Any) -> float | None:
+    """근육량(kg). Garmin 체성분 응답은 체중처럼 그램으로 준다(러너에서 확인한 형식은 정수다). kg 값도 받는다."""
+    number = parse_float(value)
+    if number is None:
+        return None
+    if number > MAX_MUSCLE_KG:
+        number /= 1000
+    return round(number, 2) if MIN_MUSCLE_KG <= number <= MAX_MUSCLE_KG else None
+
+
 def extract_body_metrics(body: Any) -> dict[str, Any]:
     total_average = body.get("totalAverage") if isinstance(body, dict) else None
     payload = total_average if isinstance(total_average, dict) else (body if isinstance(body, dict) else {})
@@ -838,6 +854,7 @@ def extract_body_metrics(body: Any) -> dict[str, Any]:
         ),
         "metabolic_age": _safe_metabolic_age(first_number(payload, "metabolicAge", "bodyAge", "metabolicBodyAge")),
         "body_fat_percent": round_or_none(body_fat, 1),
+        "muscle_mass_kg": _muscle_mass_kg(first_number(payload, "muscleMass", "muscleMassInGrams")),
     }
 
 
@@ -972,7 +989,8 @@ def extract_activity_totals(activities: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-BODY_FIELDS = frozenset({"weight_kg", "weight_measure_count", "visceral_fat", "metabolic_age", "body_fat_percent"})
+BODY_FIELDS = frozenset({"weight_kg", "weight_measure_count", "visceral_fat", "metabolic_age", "body_fat_percent",
+                         "muscle_mass_kg"})
 SLEEP_FIELDS = frozenset({"sleep_hours", "sleep_score"})
 ACTIVITY_FIELDS = frozenset({"activity_count", "exercise_minutes", "exercise_calories", "exercise_source"})
 EXERCISE_FIELDS = frozenset({"exercise_minutes", "exercise_calories", "exercise_source"})
@@ -1089,6 +1107,7 @@ def fetch_day_row(client: Any, day: str, log: CallLog | None = None, existing: d
         "sleep_score": extract_sleep_score(sleep),
         "training_load_acute": training_load,
         "exercise_source": activity_totals["exercise_source"],
+        "muscle_mass_kg": body_metrics["muscle_mass_kg"],
     }
     for name in failed:
         row[name] = None
@@ -1125,7 +1144,7 @@ FEATURE_DEFAULTS = {
 
 
 # 다른 체중계로 잰 날처럼 체성분만 믿을 수 없는 날. 체중은 그대로 쓰고 이 필드만 요약과 모델에서 뺀다.
-BODY_COMPOSITION_FIELDS = ("body_fat_percent", "visceral_fat", "metabolic_age")
+BODY_COMPOSITION_FIELDS = ("body_fat_percent", "visceral_fat", "metabolic_age", "muscle_mass_kg")
 
 
 def excluded_body_composition_dates(config: dict[str, Any]) -> set[str]:
@@ -1199,6 +1218,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
         "current": {
             "weightKg": None, "weightDate": None, "weightMa7Kg": None, "weightMa14Kg": None, "weightEwmaKg": None,
             "bodyFatPercent": None, "bodyFatDelta30d": None, "visceralFat": None,
+            "muscleMassKg": None, "muscleMassDelta30d": None,
         },
         "rolling": {
             "weeklyLossRateKg": None,
@@ -1251,7 +1271,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
             "ciCalibration": ci_calibration,
             **({"regimes": regime_split({})} if detail else {}),
         },
-        "insight": {"headline": None, "lines": [], "state": None},
+        "insight": {"headline": None, "lines": [], "state": None, "stale": False},
         "coverage": {
             "last30Measured": 0,
             "last30Total": 0,
@@ -1261,7 +1281,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
             "lastMeasurementAt": None,
             "daysSinceLastMeasurement": None,
         },
-        "series": {"daily": [], "ma14": [], "ewma": [], "prediction": []},
+        "series": {"daily": [], "ma14": [], "ewma": [], "muscleMass": [], "prediction": []},
     }
 
 
@@ -1346,6 +1366,7 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
 
     body_fat_percent_val, body_fat_delta_30d = _latest_with_delta("body_fat_percent")
     visceral_fat_val, _ = _latest_with_delta("visceral_fat", digits=0)
+    muscle_mass_val, muscle_mass_delta_30d = _latest_with_delta("muscle_mass_kg")
 
     kcal_to_kg_default = parse_float(config.get("kcalToKgFactor")) or 7700.0
     height_cm = parse_float(config.get("heightCm"))
@@ -1496,10 +1517,13 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
         base_effective_loss if base_effective_loss > 0 else None,
         current_ewma,
     )
-    plateau = detect_plateau(ewma_series, rows=rows if features["plateauLoadClassification"] else None)
+    # 정체는 마지막 측정일까지의 추세로 판정한다. 그 뒤의 EWMA는 측정 없이 이어 붙인 값이다.
+    plateau = detect_plateau(ewma_series, rows=rows if features["plateauLoadClassification"] else None,
+                             measured_until=weight_date)
     trend_state = classify_trend_state(ewma_series, weekly_loss_rate, plateau)
+    days_since = max((date.fromisoformat(as_of) - date.fromisoformat(weight_date)).days, 0) if weight_date else None
     insight = build_insight(current_weight, current_ewma, loss_intensity, plateau, trend_state, weekly_loss_rate, remaining_kg,
-                            weight_date=weight_date, latest_date=as_of)
+                            weight_date=weight_date, latest_date=as_of, days_since=days_since)
 
     # rolling에 exerciseTrend 추가
     rolling["exerciseTrend"] = exercise_trend
@@ -1512,9 +1536,6 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
 
     # 마지막 측정일과 그 뒤로 지난 날 수(오늘 기준).
     last_measurement_date = weight_date
-    days_since = None
-    if last_measurement_date:
-        days_since = max((date.fromisoformat(as_of) - date.fromisoformat(last_measurement_date)).days, 0)
 
     # ETA 범위는 시나리오 곡선에서 구한다(낙관 = 가장 이른 날, 보수 = 가장 늦은 날).
     if eta_status == "date" and scenarios:
@@ -1624,6 +1645,8 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
             "bodyFatPercent": body_fat_percent_val,
             "bodyFatDelta30d": body_fat_delta_30d,
             "visceralFat": visceral_fat_val,
+            "muscleMassKg": muscle_mass_val,
+            "muscleMassDelta30d": muscle_mass_delta_30d,
         },
         "rolling": rolling,
         "predictions": {
@@ -1662,6 +1685,9 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
             # predictionCI.series의 중복 사본은 아무도 읽지 않아 뺐다(README의 소비자 목록 참고).
             "ma14": ma14_series,
             "ewma": ewma_series,
+            # 근육량은 잰 날만 싣는다(체성분을 주는 체중계로 잰 날).
+            "muscleMass": [{"date": row["date"], "valueKg": row["muscle_mass_kg"]} for row in rows
+                           if row.get("muscle_mass_kg") is not None],
             "prediction": build_prediction_series(latest_date, current_ewma, base_effective_loss, target_weight=target_weight,
                                                   long_weekly_loss=base_long_range_loss),
         },
@@ -1753,6 +1779,48 @@ def sync_days(client: Any, days: list[str], existing_rows: dict[str, dict[str, A
         rows[day] = merged
         protected_cells |= {(day, name) for name in protected}
     return SyncResult(rows=rows, fetched=fetched_by_day, log=log, kept_rows=kept, protected=protected_cells)
+
+
+MUSCLE_BACKFILL_CHUNK_DAYS = 60
+
+
+def backfill_muscle_mass(client: Any, rows: dict[str, dict[str, Any]], window: list[str], log: CallLog) -> dict[str, Any]:
+    """근육량 칸이 생기기 전의 날을 채운다. 날마다 다시 받지 않고 체성분을 기간으로 조회한다(60일씩).
+
+    수집 창 밖에서, 체성분(체지방률)은 있는데 근육량이 없는 날이 근육량이 있는 날보다 많을 때만 한다. 한 번 채워지면
+    그 조건이 풀려 다시 부르지 않는다. 구간 하나라도 실패하면 아무것도 채우지 않고 다음 실행이 다시 시도한다.
+    rows를 그 자리에서 고친다. 값은 로그에 남기지 않고 건수만 돌려준다. 그날 여러 번 쟀으면 평균이다
+    (하루치 수집이 쓰는 totalAverage와 같다). 호출은 수집 통계(log)에 넣지 않는다.
+    """
+    outside = {day: row for day, row in rows.items() if day not in window}
+    candidates = sorted(day for day, row in outside.items() if row.get("weight_kg") is not None and row.get("muscle_mass_kg") is None)
+    missing = sum(1 for day in candidates if outside[day].get("body_fat_percent") is not None)
+    have = sum(1 for row in outside.values() if row.get("muscle_mass_kg") is not None)
+    if missing <= have:
+        return {"status": "skipped", "candidates": len(candidates), "filled": 0, "calls": 0}
+    if log.stop_reason is not None:
+        return {"status": "failed", "candidates": len(candidates), "filled": 0, "calls": 0}
+    wanted = set(candidates)
+    values: dict[str, list[float]] = {}
+    calls = 0
+    start = date.fromisoformat(candidates[0])
+    last = date.fromisoformat(candidates[-1])
+    while start <= last:
+        end = min(start + timedelta(days=MUSCLE_BACKFILL_CHUNK_DAYS - 1), last)
+        body, status = safe_call(client, "get_body_composition", start.isoformat(), end.isoformat())
+        calls += 1
+        if status == CALL_FAILED:
+            return {"status": "failed", "candidates": len(candidates), "filled": 0, "calls": calls}
+        items = body.get("dateWeightList") if isinstance(body, dict) else None
+        for item in items if isinstance(items, list) else []:
+            day = str(item.get("calendarDate") or "")[:10] if isinstance(item, dict) else ""
+            mass = _muscle_mass_kg(item.get("muscleMass")) if day in wanted else None
+            if mass is not None:
+                values.setdefault(day, []).append(mass)
+        start = end + timedelta(days=1)
+    for day, masses in values.items():
+        rows[day] = {**rows[day], "muscle_mass_kg": round(sum(masses) / len(masses), 2)}
+    return {"status": "ok", "candidates": len(candidates), "filled": len(values), "calls": calls}
 
 
 def utc_now_iso() -> str:
@@ -2161,6 +2229,9 @@ def main(argv: list[str] | None = None) -> int:
             probe["activityHistory"] = probe_activity_history(client, args.probe_activities_since, days[-1])
         if args.probe_calendar:
             probe["calendar"] = probe_calendar(client, days[-1])
+        if not failed:
+            # 근육량 기간 조회가 러너에서 되는지와 채워질 날 수만 남긴다. dry-run이라 CSV는 쓰지 않는다.
+            probe["muscleBackfill"] = backfill_muscle_mass(client, dict(result.rows), days, log)
         report = json.dumps(probe, ensure_ascii=False, indent=2)
         if args.stats_output:
             Path(args.stats_output).parent.mkdir(parents=True, exist_ok=True)
@@ -2184,6 +2255,10 @@ def main(argv: list[str] | None = None) -> int:
             # 병합은 행을 지우지 않는다. 지워졌다면 코드가 잘못된 것이므로 CSV를 덮어쓰지 않는다.
             annotate("error", f"garmin merge would drop {len(lost_days)} existing rows; nothing written")
             return 1
+        muscle = backfill_muscle_mass(client, result.rows, days, log)
+        if muscle["status"] != "skipped":
+            annotate("notice" if muscle["status"] == "ok" else "warning",
+                     f"garmin muscle backfill status={muscle['status']} filled={muscle['filled']} of={muscle['candidates']} calls={muscle['calls']}")
         write_rows(paths.csv, result.rows)
         rows = normalize_rows(result.rows)
         update_private_log(client, Path(args.private_log), date.fromisoformat(days[0]), today, log,

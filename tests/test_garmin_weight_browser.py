@@ -45,8 +45,11 @@ def _row(day: date, weight: float | None) -> dict:
     }
 
 
-def steady_summary(unmeasured_tail_days: int = 1) -> dict:
-    """60일, 84kg 근처 잔물결. 마지막 측정은 추세보다 0.4kg 높아 인사이트 문장이 두 개 나온다."""
+def steady_summary(unmeasured_tail_days: int = 1, muscle: bool = False) -> dict:
+    """60일, 84kg 근처 잔물결. 마지막 측정은 추세보다 0.4kg 높아 인사이트 문장이 두 개 나온다.
+
+    muscle이 참이면 사흘마다 근육량을 잰 것으로 한다(60.0kg에서 하루 0.01kg씩 준다).
+    """
     start = date(2030, 1, 1)
     rows = []
     for i in range(60):
@@ -57,6 +60,9 @@ def steady_summary(unmeasured_tail_days: int = 1) -> dict:
     for i in range(last_measured + 1, len(rows)):
         rows[i]["weight_kg"] = None
         rows[i]["weight_measure_count"] = 0
+    if muscle:
+        for i in range(0, last_measured + 1, 3):
+            rows[i]["muscle_mass_kg"] = round(60.0 - 0.01 * i, 2)
     return sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG})
 
 
@@ -104,6 +110,94 @@ def stray_summary() -> dict:
     rows = [_row(start + timedelta(days=i), round(84.0 + 0.25 * sin(i * 1.3), 2)) for i in range(60)]
     rows[STRAY_DAY]["weight_kg"] = 70.0
     return sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG})
+
+
+def losing_summary(weekly_pct: float = 0.5) -> dict:
+    """60일, 매일 재고 주마다 체중의 weekly_pct%씩 줄어든다(잔물결 0.1kg)."""
+    start = date(2030, 1, 1)
+    rows = [_row(start + timedelta(days=i), round(90.0 * (1 - weekly_pct / 100) ** (i / 7) + 0.1 * sin(i * 1.3), 2))
+            for i in range(60)]
+    return sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG})
+
+
+WEEK_STATES = {"fast": "빠름", "ok": "적정", "flat": "정체 수준", "gain": "증가", "unknown": "측정 부족"}
+
+
+def weekly_expectation(summary: dict) -> dict:
+    """주간 감량률 패널에 나와야 할 글자와 막대 위치를 페이지 코드와 따로 계산한다.
+
+    기준은 사용자가 정한 값이다(2026-12-03): 추세 체중의 7일 변화가 체중의 1%를 넘으면 빠름, 0.25% 미만이 3주
+    이어지면 정체, 측정이 3회에 못 미치는 주는 판정에 쓰지 않는다. 막대의 가로축은 감량률 −0.5%~1.5%다.
+    """
+    ewma = {date.fromisoformat(p["date"]): p["valueKg"] for p in summary["series"]["ewma"] if p["valueKg"] is not None}
+    measured = [date.fromisoformat(p["date"]) for p in summary["series"]["daily"] if p["valueKg"] is not None]
+    end = date.fromisoformat(summary["series"]["daily"][-1]["date"])
+
+    def trend(day: date) -> float | None:
+        return next((ewma[day - timedelta(days=back)] for back in range(4) if day - timedelta(days=back) in ewma), None)
+
+    def short(day: date) -> str:
+        return f"{day.month}/{day.day}" if day.year == end.year else f"{day.year}/{day.month}/{day.day}"
+
+    first_day = date.fromisoformat(summary["series"]["daily"][0]["date"])
+    rows = []
+    for i in range(4):
+        start, to = end - timedelta(days=7 * (i + 1)), end - timedelta(days=7 * i)
+        if to < first_day:
+            break  # 기록이 시작되기 전의 주는 줄이 없다
+        before, after = trend(start), trend(to)
+        loss = None if before is None or after is None else (before - after) / before * 100
+        count = sum(1 for day in measured if start < day <= to)
+        if loss is None or count < 3:
+            key = "unknown"
+        else:
+            key = "fast" if loss > 1 else "ok" if loss >= 0.25 else "flat" if loss > -0.25 else "gain"
+        if loss is None or count == 0:
+            value, bar = "–", None
+        else:
+            size = js_fixed(abs(loss), 2)
+            value = f"±{size}%" if float(size) == 0 else f"{'−' if loss > 0 else '+'}{size}%"
+            at = (min(1.5, max(-0.5, loss)) + 0.5) / 2 * 100
+            bar = [min(25.0, at), max(abs(at - 25.0), 0.8)]
+        first = start + timedelta(days=1)
+        rows.append({"when": f"{short(first)}~{short(to)}", "value": value, "meta": f"측정 {count}회",
+                     "state": WEEK_STATES[key], "key": key, "loss": loss, "bar": bar})
+    judged = rows[:3]
+    unjudged = 3 - sum(1 for row in judged if row["key"] != "unknown")
+    if rows[0]["key"] == "fast":
+        verdict = ["warn", f"빠름 · 최근 7일 {rows[0]['value']} (기준 1%)"]
+    elif unjudged:
+        verdict = ["unknown", f"판단할 수 없음 · 최근 3주 중 {unjudged}주가 측정 3회 미만"]
+    elif all(row["loss"] < 0.25 for row in judged):
+        verdict = ["warn", "정체 · 3주 연속 0.25% 미만"]
+    else:
+        verdict = ["ok", f"정체 아님 · 최근 7일 {rows[0]['value']}"]
+    return {"rows": rows, "verdict": verdict}
+
+
+WEEKLY_PANEL_JS = """() => {
+  const panel = document.getElementById('weeklyPanel');
+  const rows = [...panel.querySelectorAll('.weekly-row')].map((row) => {
+    const track = row.querySelector('.weekly-track');
+    const left = track.getBoundingClientRect().left + track.clientLeft;
+    const span = (selector) => {
+      const el = row.querySelector(selector);
+      if (!el) return null;
+      const box = el.getBoundingClientRect();
+      return [(box.left - left) / track.clientWidth * 100, box.width / track.clientWidth * 100];
+    };
+    const text = (selector) => row.querySelector(selector).textContent;
+    return { when: text('.weekly-when'), value: text('.weekly-value'), meta: text('.weekly-meta'), state: text('.weekly-state'),
+             key: row.dataset.state, bar: span('.weekly-bar'), band: span('.weekly-band'), zero: span('.weekly-zero'),
+             label: track.getAttribute('aria-label'), trackWidth: track.clientWidth };
+  });
+  const verdict = document.getElementById('weeklyVerdict');
+  const box = panel.getBoundingClientRect();
+  return { hidden: panel.hidden, rows, verdict: [verdict.dataset.tone, verdict.textContent],
+           note: document.getElementById('weeklyNote').textContent, bottom: box.bottom, height: box.height,
+           gridTop: document.querySelector('.dashboard-grid').getBoundingClientRect().top,
+           brief: document.getElementById('privateBrief').hidden };
+}"""
 
 
 def js_fixed(value: float, digits: int = 1) -> str:
@@ -169,6 +263,9 @@ class GarminWeightBrowserTests(unittest.TestCase):
             "warming": warming_up_summary(),
             "long": with_sync(long_summary(), 2),
             "years": with_sync(years_summary(), 2),
+            "muscle": with_sync(steady_summary(muscle=True), 2),
+            "losing": with_sync(losing_summary(), 2),
+            "fast": with_sync(losing_summary(1.3), 2),
         }
         long = cls.summaries["long"]
         cls.summaries.update({
@@ -1110,6 +1207,180 @@ class GarminWeightBrowserTests(unittest.TestCase):
         # 설정 메모는 목록에는 있지만 차트 표시와 투약 구간에는 들어가지 않는다.
         self.assertEqual(10, page.locator(".private-log-item").count())
         self.assertNotIn("단계:", page.text_content(".private-log-periods"))
+
+    # ---------- 주간 감량률, 측정 공백, 근육량, 줄인 시나리오 (2026-12-03) ----------
+
+    def test_weekly_rate_panel_lists_four_weeks_against_the_band(self) -> None:
+        """추세 체중의 7일 변화(%)를 최근 4주에 대해 0.25~1% 띠에 대어 보여 준다. 상태는 색만이 아니라 글로도 적는다."""
+        # 요약마다 판정이 다르다: 정체, 정체 아님, 빠름, 판단할 수 없음(마지막 5일을 재지 않음), 이력이 9일뿐.
+        verdicts = {"steady": "정체 · 3주 연속 0.25% 미만", "losing": "정체 아님", "fast": "빠름",
+                    "stale": "판단할 수 없음 · 최근 3주 중 1주가 측정 3회 미만",
+                    "warming": "판단할 수 없음 · 최근 3주 중 2주가 측정 3회 미만"}
+        for fixture, verdict in verdicts.items():
+            with self.subTest(fixture=fixture):
+                expected = weekly_expectation(self.summaries[fixture])
+                self.assertIn(verdict, expected["verdict"][1], "the fixture should produce this verdict")
+                seen = self.open_page(fixture).evaluate(WEEKLY_PANEL_JS)
+                self.assertFalse(seen["hidden"])
+                self.assertLessEqual(seen["bottom"], seen["gridTop"], "the panel sits above the chart")
+                self.assertTrue(seen["brief"], "nothing private while locked")
+                self.assertEqual(expected["verdict"], seen["verdict"])
+                self.assertEqual([[row[key] for key in ("when", "value", "meta", "state", "key")] for row in expected["rows"]],
+                                 [[row[key] for key in ("when", "value", "meta", "state", "key")] for row in seen["rows"]])
+                for want, row in zip(expected["rows"], seen["rows"]):
+                    self.assertGreater(row["trackWidth"], 300)
+                    # 띠는 0.25~1%, 세로선은 변화 없음(0)이다.
+                    self.assertAlmostEqual(37.5, row["band"][0], delta=0.5)
+                    self.assertAlmostEqual(37.5, row["band"][1], delta=0.5)
+                    self.assertAlmostEqual(25.0, row["zero"][0] + row["zero"][1] / 2, delta=0.5)
+                    if want["bar"] is None:
+                        self.assertIsNone(row["bar"])
+                    else:
+                        self.assertAlmostEqual(want["bar"][0], row["bar"][0], delta=0.6)
+                        self.assertAlmostEqual(want["bar"][1], row["bar"][1], delta=0.6)
+                    # 막대만 보는 사람과 화면 낭독기를 위한 글.
+                    self.assertIn(want["when"], row["label"])
+                    self.assertIn(want["state"], row["label"])
+                    self.assertIn(want["meta"], row["label"])
+        # 이력이 9일뿐이면 기록이 있는 두 주만 줄로 나온다. 해가 다른 날짜에는 해를 붙인다.
+        self.assertEqual(["1/3~1/9", "2029/12/27~1/2"], [row["when"] for row in weekly_expectation(self.summaries["warming"])["rows"]])
+        # 가장 최근 주가 맨 위다. steady의 마지막 날은 2030-03-01이다.
+        self.assertEqual("2/23~3/1", weekly_expectation(self.summaries["steady"])["rows"][0]["when"])
+        # 최근 7일의 측정이 모자라면 그 사실을 안내의 첫머리에 적는다.
+        self.assertTrue(self.open_page("stale").text_content("#weeklyNote").startswith("최근 7일에 2회 쟀습니다(3회부터 판정)."))
+        self.assertNotIn("최근 7일에", self.open_page("steady").text_content("#weeklyNote"))
+        self.assertTrue(self.open_page("empty").evaluate("document.getElementById('weeklyPanel').hidden"))
+
+    def test_weekly_rate_panel_fits_a_phone(self) -> None:
+        for fixture in ("steady", "stale", "fast"):
+            with self.subTest(fixture=fixture):
+                page = self.open_page(fixture, width=360)
+                facts = page.evaluate("""() => {
+                  const panel = document.getElementById('weeklyPanel').getBoundingClientRect();
+                  const inside = (el) => { const r = el.getBoundingClientRect(); return r.left >= panel.left - 0.5 && r.right <= panel.right + 0.5; };
+                  const parts = [...document.querySelectorAll('#weeklyPanel .weekly-row > *, #weeklyVerdict, #weeklyNote')];
+                  return { outside: parts.filter((el) => !inside(el)).map((el) => el.className),
+                           overflow: document.documentElement.scrollWidth - window.innerWidth,
+                           track: document.querySelector('.weekly-track').clientWidth };
+                }""")
+                self.assertEqual([], facts["outside"])
+                self.assertLessEqual(facts["overflow"], 0)
+                self.assertGreater(facts["track"], 200)
+
+    def test_measurement_gap_is_marked_on_the_hero(self) -> None:
+        """측정이 사흘 넘게 끊기면 큰 숫자가 오래된 값이라는 것을 그 위에 표시하고, 인사이트는 공백부터 말한다."""
+        summary = self.summaries["stale"]
+        self.assertTrue(summary["insight"]["stale"])
+        self.assertFalse(summary["plateau"]["detected"] and "째" in summary["insight"]["lines"][0])
+        page = self.open_page("stale")
+        facts = page.evaluate(f"""() => {{
+          const norm = {NORMALIZE_COLOR_JS};
+          const root = getComputedStyle(document.documentElement);
+          const last = document.querySelector('.hero-last');
+          return {{
+            stale: document.querySelector('.hero').dataset.stale,
+            last: last.textContent.replace(/\\s+/g, ' ').trim(),
+            tag: [norm(getComputedStyle(last).backgroundColor), norm(getComputedStyle(last.querySelector('b')).color)],
+            number: norm(getComputedStyle(document.querySelector('.hero .title-num')).color),
+            strong: norm(root.getPropertyValue('--accent-strong').trim()), muted: norm(root.getPropertyValue('--muted').trim()),
+            white: norm('#fff'), headline: document.getElementById('insightHeadline').textContent,
+          }};
+        }}""")
+        self.assertEqual("true", facts["stale"])
+        self.assertEqual("마지막 측정 5일 전", facts["last"])
+        self.assertEqual([facts["strong"], facts["white"]], facts["tag"])
+        self.assertEqual(facts["muted"], facts["number"])
+        self.assertEqual("마지막 체중 측정(2/24) 뒤 5일이 지났습니다. 새 측정이 들어올 때까지 추세는 그날 값에 머뭅니다.", facts["headline"])
+        fresh = self.open_page("steady").evaluate(f"""() => {{
+          const norm = {NORMALIZE_COLOR_JS};
+          return [document.querySelector('.hero').dataset.stale, norm(getComputedStyle(document.querySelector('.hero .title-num')).color),
+                  norm(getComputedStyle(document.documentElement).getPropertyValue('--muted').trim())];
+        }}""")
+        self.assertEqual("false", fresh[0])
+        self.assertNotEqual(fresh[2], fresh[1])
+
+    def test_muscle_mass_tile(self) -> None:
+        current = self.summaries["muscle"]["current"]
+        self.assertEqual((59.4, -0.3), (current["muscleMassKg"], current["muscleMassDelta30d"]))
+        page = self.open_page("muscle")
+        self.assertEqual(["59.4", "−0.3kg / 30일"], [page.text_content("#muscleMass"), page.text_content("#muscleMassDelta")])
+        # 근육량을 보내지 않는 체중계: 값 자리는 줄표이고 변화는 비어 있다.
+        bare = self.open_page("steady")
+        self.assertEqual(["–", ""], [bare.text_content("#muscleMass"), bare.text_content("#muscleMassDelta")])
+        # 활동일수는 운동시간 타일의 보조 줄에 있다.
+        tile = bare.evaluate("document.getElementById('activeDays').closest('.tile').innerText.replace(/\\s+/g, ' ').trim()")
+        self.assertRegex(tile, r"^운동시간 [\d,.]+ .*활동 7일$")
+        self.assertEqual(6, bare.locator(".tiles-panel .tile").count())
+
+    def test_scenarios_shrink_when_the_forecast_is_weak(self) -> None:
+        """신뢰도가 낮거나 3개월 예측이 "변화 없음"보다 못하면 시나리오 카드를 작게 줄여 몸·활동 타일 아래로 내린다."""
+        cases = {"long": False, "warming": True, "longworse": True, "empty": False}
+        for fixture, compact in cases.items():
+            for width in (1440, 390):
+                with self.subTest(fixture=fixture, width=width):
+                    facts = self.open_page(fixture, width=width).evaluate("""() => {
+                      const panel = document.querySelector('.scenarios-panel');
+                      const cards = [...panel.querySelectorAll('.scenario')];
+                      const spark = panel.querySelector('.scenario-sparkline');
+                      return { compact: panel.classList.contains('is-compact'), top: panel.getBoundingClientRect().top,
+                               tilesTop: document.querySelector('.tiles-panel').getBoundingClientRect().top,
+                               cardTops: cards.map((card) => Math.round(card.getBoundingClientRect().top)),
+                               values: cards.map((card) => card.querySelector('.scenario-val').textContent),
+                               spark: spark ? getComputedStyle(spark).display : null,
+                               pressed: cards.filter((card) => card.getAttribute('aria-pressed') === 'true').length };
+                    }""")
+                    self.assertEqual(compact, facts["compact"])
+                    self.assertEqual(compact, facts["top"] > facts["tilesTop"], "compact scenarios sit below the tiles")
+                    self.assertEqual(3, len(facts["cardTops"]))
+                    if compact:
+                        self.assertEqual(1, len(set(facts["cardTops"])), "three small cards in one row")
+                        self.assertIn(facts["spark"], (None, "none"))
+                        # 줄여도 값과 선택은 그대로다.
+                        self.assertTrue(all(value.strip() for value in facts["values"]), facts["values"])
+
+    def test_private_brief_sits_under_the_weekly_panel_while_unlocked(self) -> None:
+        """잠금이 풀린 동안에만 주간 감량률 아래에 지금 용량, 다음 투약일, 증량 조건, 펜 사용량을 적는다. 내용은 꾸민 것이다."""
+        # steady(2030-01-01부터 60일, 마지막 날 3월 1일)에 주 1회 2.5mg 아홉 번(마지막 2월 26일)과 설정 메모.
+        # 펜 20mg은 240클릭이라 2.5mg이 30클릭이다. 여덟 번에 다 쓰고 아홉 번째가 새 펜의 첫 투약이다.
+        notes = [{"id": 900, "date": "2030-01-01", "title": "설정", "content": "단계: 2.5, 3.0, 3.5\n펜: 20mg"}]
+        notes += [{"id": i, "date": (date(2030, 1, 1) + timedelta(days=7 * i)).isoformat(), "title": "메모", "content": "2.5mg"}
+                  for i in range(9)]
+        envelope = private_log.encrypt({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
+        page = self.open_page("steady", fixed_time="2030-03-01T12:00:00+09:00",
+                              intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        self.assertTrue(page.locator("#privateBrief").is_hidden())
+        self.assertEqual("", page.text_content("#privateBrief"))
+        page.locator("#privateLog summary").click()
+        page.fill("#privateLogInput", PRIVATE_KEY)
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_selector("#privateBrief:not([hidden])", timeout=20000)
+        self.assertEqual("비공개", page.text_content("#privateBrief .weekly-private-tag"))
+        lines = page.locator("#privateBrief .weekly-private-text p").all_text_contents()
+        self.assertEqual([
+            "현재 2.5mg · 8.4주째 · 다음 투약 03.05 (화) · 4일 뒤",
+            "증량을 고려할 때입니다 · 단계표의 다음 용량 3mg · 20mg 펜 36클릭 (실제 약 3.000mg)",
+            "지금 펜: 02.26 (화) 개봉 · 3일째 · 남은 210클릭(지금 용량 7회분) · 03.28 (목)까지 사용",
+        ], lines)
+        inside = page.evaluate("""() => {
+          const panel = document.getElementById('weeklyPanel').getBoundingClientRect();
+          const brief = document.getElementById('privateBrief').getBoundingClientRect();
+          return brief.top >= panel.top && brief.bottom <= panel.bottom + 0.5 && brief.height > 0;
+        }""")
+        self.assertTrue(inside)
+        # "자세히"는 아래의 비공개 기록 패널을 연다.
+        page.locator("#privateLog summary").click()
+        self.assertFalse(page.evaluate("document.getElementById('privateLog').open"))
+        page.click("#privateBrief .weekly-private-more")
+        self.assertTrue(page.evaluate("document.getElementById('privateLog').open"))
+        # 같은 내용이 자세한 분석에도 있다.
+        analysis = page.text_content("#privateLogAnalysis")
+        self.assertIn("다음 투약 03.05 (화) · 4일 뒤", analysis)
+        self.assertIn("남은 210클릭(지금 용량 7회분)", analysis)
+        self.assertIn("첫 투약 뒤 8.4주: 추세 체중", analysis)
+        # 잠그면 사라진다.
+        page.click("#privateLogLock")
+        self.assertTrue(page.locator("#privateBrief").is_hidden())
+        self.assertEqual("", page.text_content("#privateBrief"))
 
     def test_no_console_warnings(self) -> None:
         """P8(W5): 콘솔 경고가 없다(Playwright가 서비스 워커를 막는다는 안내는 테스트 환경 탓이라 뺀다)."""

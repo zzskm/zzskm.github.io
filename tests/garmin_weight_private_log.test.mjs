@@ -13,8 +13,11 @@ const context = vm.createContext({
   Math, Map, Set, Array, Object,
 });
 context.globalThis = context;
+// 주간 감량률의 계산과 기준은 app.helpers.js에 있다. 화면에서도 그 파일이 먼저 실행된다.
+vm.runInContext(readFileSync(new URL('../garmin-weight/app.helpers.js', import.meta.url), 'utf8'), context);
 vm.runInContext(SOURCE, context);
-const { decryptEnvelope, doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, splitNotes, clicksFor, penFor, analyze, RULES } = context.window.GWPrivateLog;
+const { decryptEnvelope, doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, splitNotes, clicksFor, penFor, analyze, RULES,
+  penUsage, nextDoseOf, sinceStart } = context.window.GWPrivateLog;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test('파이썬이 암호화한 기록을 같은 비밀번호로 푼다', async () => {
@@ -159,4 +162,66 @@ test('투약 줄과 설정 줄이 한 메모에 있어도 둘 다 읽는다(사�
   assert.equal(clicksFor(10, pen).overPen, true);
   // 설정 줄의 숫자(단계표의 10.0mg 등)를 투약 용량으로 읽지 않는다.
   assert.equal(doseOf({ content: '단계: 2.5, 3.5\n펜: 1회분 = 7.5mg = 60클릭' }), null);
+});
+
+// ---------- 다음 투약일, 펜 사용량, 첫 투약 뒤의 변화 ----------
+const dayNumber = (isoDate) => Date.parse(`${isoDate}T00:00:00Z`) / 86400000;
+const USER_SETTINGS = '단계: 2.5, 3.5, 5.0, 6.0, 7.5, 10.0\n펜: 1회분 = 7.5mg = 60클릭';
+
+test('다음 투약일은 마지막 투약 7일 뒤다', () => {
+  const { doses } = splitNotes(weekly(2.5, 0, 14));
+  assert.deepEqual(plain(nextDoseOf(doses, dayNumber(iso(16)))), { date: iso(21), daysLeft: 5 });
+  assert.equal(nextDoseOf(doses, dayNumber(iso(21))).daysLeft, 0);
+  assert.equal(nextDoseOf(doses, dayNumber(iso(24))).daysLeft, -3);
+  assert.equal(nextDoseOf([], dayNumber(iso(24))), null);
+  // 분석은 오늘 날짜를 받아 같은 값을 낸다.
+  const a = analyze(summaryOf(20, plateauTrend), weekly(2.5, 0, 14), iso(16));
+  assert.deepEqual(plain(a.nextDose), { date: iso(21), daysLeft: 5 });
+});
+
+test('펜 사용량: 메모의 클릭 수를 더하고, 240클릭을 넘거나 새 펜이라고 적으면 새로 센다', () => {
+  const note = (day, content) => ({ id: day + 1, date: iso(day), title: '메모', content });
+  const notes = [note(0, `2.5mg/20클릭/왼\n${USER_SETTINGS}`), note(7, '2.5mg/20클릭/오'), note(14, '3.5mg/28클릭/왼')];
+  const { settings, doses } = splitNotes(notes);
+  const pen = penFor(settings);
+  let usage = plain(penUsage(doses, pen, dayNumber(iso(16))));
+  assert.deepEqual(usage, {
+    startDate: iso(0), usedClicks: 68, doses: 3, startAssumed: true, remainingClicks: 172, dosesLeft: 6,
+    daysOpen: 16, discardDate: iso(30), pastInUse: false,
+  });
+  // 첫 사용 뒤 30일이 지나면 표시한다.
+  assert.equal(penUsage(doses, pen, dayNumber(iso(30))).pastInUse, false);
+  assert.equal(penUsage(doses, pen, dayNumber(iso(31))).pastInUse, true);
+  // "새 펜"이라고 적은 투약에서 새로 센다. 펜을 연 날이 메모로 확인된 것이다.
+  const marked = splitNotes([...notes, note(21, '3.5mg/28클릭/오/새 펜')]).doses;
+  usage = plain(penUsage(marked, pen, dayNumber(iso(22))));
+  assert.deepEqual([usage.startDate, usage.usedClicks, usage.startAssumed, usage.daysOpen], [iso(21), 28, false, 1]);
+  // 남은 클릭으로 맞출 수 없는 투약도 새 펜이다: 60클릭씩 네 번이면 다 쓴다.
+  const full = splitNotes([note(0, `7.5mg/60클릭\n${USER_SETTINGS}`), note(7, '7.5mg'), note(14, '7.5mg'), note(21, '7.5mg'), note(28, '7.5mg')]).doses;
+  usage = plain(penUsage(full, pen, dayNumber(iso(28))));
+  assert.deepEqual([usage.startDate, usage.usedClicks, usage.remainingClicks, usage.dosesLeft], [iso(28), 60, 180, 3]);
+  // 클릭 수를 메모에도 적지 않았고 펜 설정도 없으면 셀 수 없다.
+  assert.equal(penUsage(splitNotes(weekly(2.5, 0, 14)).doses, null, dayNumber(iso(16))), null);
+  assert.equal(penUsage([], pen, dayNumber(iso(16))), null);
+});
+
+test('첫 투약 뒤의 변화: 추세 체중과 근육량, 줄어든 체중 가운데 근육의 몫', () => {
+  // 60일 동안 추세가 90kg에서 86kg으로 내려간다. 근육량은 사흘마다 재고 60kg에서 59.2kg으로 내려간다.
+  const summary = summaryOf(60, (i) => 90 - (4 * i) / 59);
+  summary.series.muscleMass = [];
+  for (let i = 0; i < 60; i += 3) summary.series.muscleMass.push({ date: iso(i), valueKg: 60 - (0.8 * i) / 57 });
+  const since = plain(sinceStart(splitNotes(weekly(2.5, 3, 52)).doses, summary, dayNumber(iso(59))));
+  assert.equal(since.startDate, iso(3));
+  assert.equal(since.days, 56);
+  assert.ok(Math.abs(since.weightChangeKg - (-4 * 56) / 59) < 1e-9);
+  assert.ok(Math.abs(since.muscleChangeKg - (-0.8 * 54) / 57) < 1e-9);  // 3일째와 57일째의 측정
+  assert.ok(Math.abs(since.muscleSharePct - (since.muscleChangeKg / since.weightChangeKg) * 100) < 1e-9);
+  // 근육량 계열이 없는 요약(예전 요약)과, 체중이 1kg도 안 줄었을 때.
+  const bare = plain(sinceStart(splitNotes(weekly(2.5, 3, 52)).doses, summaryOf(60, (i) => 90 - (4 * i) / 59), dayNumber(iso(59))));
+  assert.deepEqual([bare.muscleChangeKg, bare.muscleSharePct], [null, null]);
+  const small = plain(sinceStart(splitNotes(weekly(2.5, 50, 52)).doses, summary, dayNumber(iso(59))));
+  assert.ok(small.weightChangeKg > -1);
+  assert.equal(small.muscleSharePct, null);
+  // 투약한 날에는 아직 변화가 없다.
+  assert.equal(sinceStart(splitNotes(weekly(2.5, 59, 59)).doses, summary, dayNumber(iso(59))), null);
 });

@@ -66,13 +66,18 @@
   // 주간 감량이 체중의 1%를 넘으면 너무 빠르다. 3주 연속 주간 감량이 0.25% 미만이면 정체다.
   // 증량을 고려할 조건: 정체, 현재 용량 4주 이상(허가 용법의 최소 간격), 최근 3주 모두 1% 이하, 측정 충분.
   // 다음 용량은 계산하지 않는다. 설정 메모의 단계표(처방 의료진과 정한 것)에서 다음 칸을 읽는다.
-  const RULES = { fastPct: 1.0, plateauPct: 0.25, plateauWeeks: 3, minWeeksOnDose: 4, minWeighInsPerWeek: 3 };
+  // 주간 감량률의 계산과 기준은 공개 화면의 주간 감량률 패널과 같다(app.helpers.js).
+  const { WEEKLY_RULES, trendOn, weeklyLosses, weighInsPerWeek, dayNumber, dayIso, todayKst } = window.GWAppHelpers;
+  const RULES = { ...WEEKLY_RULES, minWeeksOnDose: 4 };
   // 펜과 클릭: 사용자의 계산기와 같은 기준(다회용 펜). 2.4 mL 펜, 1회 0.6 mL = 60클릭, 4회분.
   const PEN_TOTALS_MG = [10, 20, 30, 40];
   const CLICKS_PER_DOSE = 60;
   const DOSES_PER_PEN = 4;
-  const DAY_MS = 86400000;
-  const dayOf = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
+  // 펜 하나에 든 클릭 수(60클릭 × 4회분)와 첫 사용 뒤 쓸 수 있는 날 수(제조사 안내: 첫 사용 30일 뒤 폐기).
+  const PEN_TOTAL_CLICKS = CLICKS_PER_DOSE * DOSES_PER_PEN;
+  const PEN_IN_USE_DAYS = 30;
+  const DOSE_INTERVAL_DAYS = 7;
+  const dayOf = dayNumber;
 
   // 설정 메모: "단계: 2.5, 3.0, 3.5" 줄과 "펜: 20mg"(펜 총량) 줄. 둘 중 하나만 있어도 설정이다.
   function parseSettings(note) {
@@ -127,30 +132,78 @@
     return { clicks, mgActual: clicks * pen.mgPerClick, overPen: mg > pen.fixedMg + 1e-9 };
   }
 
-  // 그 날이나 그 앞 3일 안의 추세값. 없으면 null.
-  function trendOn(byDay, day) {
-    for (let back = 0; back <= 3; back += 1) {
-      const value = byDay.get(day - back);
-      if (Number.isFinite(value)) return value;
+  // 메모에 새 펜을 썼다고 적은 표시. 예: "2.5mg/20클릭/왼/새 펜".
+  const NEW_PEN = /새\s*펜|펜\s*교체/;
+
+  // 지금 쓰는 펜의 사용량. 펜은 기록의 첫 투약, "새 펜"이라고 적은 투약, 남은 클릭으로 맞출 수 없는 투약에서 새로 시작한다.
+  // 클릭 수는 메모에 적은 값을 쓰고, 없으면 설정의 펜으로 계산한다. 하나라도 알 수 없으면 null이다.
+  // today는 일 번호다. startAssumed는 펜을 언제 열었는지 메모로 확인되지 않았다는 뜻이다(기록의 첫 투약에서 시작).
+  function penUsage(doses, pen, today) {
+    if (!doses.length) return null;
+    let current = null;
+    for (const dose of doses) {
+      const clicks = dose.clicks || clicksFor(dose.mg, pen)?.clicks || null;
+      if (!clicks) return null;
+      const marked = NEW_PEN.test(doseText(dose.note));
+      if (!current || marked || current.usedClicks + clicks > PEN_TOTAL_CLICKS) {
+        current = { startDate: dose.date, usedClicks: 0, doses: 0, startAssumed: !marked && !current };
+      }
+      current.usedClicks += clicks;
+      current.doses += 1;
     }
-    return null;
+    const remainingClicks = PEN_TOTAL_CLICKS - current.usedClicks;
+    const lastClicks = doses[doses.length - 1].clicks || clicksFor(doses[doses.length - 1].mg, pen)?.clicks;
+    const daysOpen = today - dayOf(current.startDate);
+    return {
+      ...current,
+      remainingClicks,
+      dosesLeft: Math.floor(remainingClicks / lastClicks),
+      daysOpen,
+      discardDate: dayIso(dayOf(current.startDate) + PEN_IN_USE_DAYS),
+      pastInUse: daysOpen > PEN_IN_USE_DAYS,
+    };
   }
 
-  // 끝 날부터 7일씩 거슬러 주간 감량률(%)을 센다. 양수가 감량이다. weeks[0]이 가장 최근 주다.
-  function weeklyLosses(ewma, endDay, weeks) {
-    const byDay = new Map((ewma || []).filter((p) => Number.isFinite(p.valueKg)).map((p) => [dayOf(p.date), p.valueKg]));
-    const out = [];
-    for (let i = 0; i < weeks; i += 1) {
-      const end = trendOn(byDay, endDay - 7 * i);
-      const start = trendOn(byDay, endDay - 7 * (i + 1));
-      out.push(end === null || start === null ? null : ((start - end) / start) * 100);
-    }
-    return out;
+  // 마지막 투약 7일 뒤가 다음 투약일이다. daysLeft가 음수면 그만큼 지났다.
+  function nextDoseOf(doses, today) {
+    if (!doses.length) return null;
+    const day = dayOf(doses[doses.length - 1].date) + DOSE_INTERVAL_DAYS;
+    return { date: dayIso(day), daysLeft: day - today };
   }
 
-  function weighInsPerWeek(daily, endDay, weeks) {
-    const days = (daily || []).filter((p) => Number.isFinite(p.valueKg)).map((p) => dayOf(p.date));
-    return Array.from({ length: weeks }, (_, i) => days.filter((d) => d <= endDay - 7 * i && d > endDay - 7 * (i + 1)).length);
+  // 그 날이나 그 앞 14일 안에 잰 근육량. 없으면 null.
+  function muscleOn(series, day) {
+    let found = null;
+    for (const point of series || []) {
+      const d = dayOf(point.date);
+      if (d <= day && day - d <= 14 && Number.isFinite(point.valueKg)) found = point.valueKg;
+    }
+    return found;
+  }
+
+  // 첫 투약 뒤의 변화: 추세 체중과, 잰 값이 있으면 근육량. 체중이 1kg 넘게 줄었을 때만 그중 근육의 몫을 낸다.
+  function sinceStart(doses, summary, endDay) {
+    if (!doses.length) return null;
+    const startDay = dayOf(doses[0].date);
+    const byDay = new Map((summary?.series?.ewma || []).filter((p) => Number.isFinite(p.valueKg)).map((p) => [dayOf(p.date), p.valueKg]));
+    const from = trendOn(byDay, startDay);
+    const to = trendOn(byDay, endDay);
+    if (from === null || to === null || endDay <= startDay) return null;
+    const muscleSeries = summary?.series?.muscleMass || [];
+    const muscleFrom = muscleOn(muscleSeries, startDay);
+    const muscleTo = muscleOn(muscleSeries, endDay);
+    const lastMuscleDay = muscleSeries.length ? dayOf(muscleSeries[muscleSeries.length - 1].date) : null;
+    const hasMuscle = muscleFrom !== null && muscleTo !== null && lastMuscleDay > startDay;
+    const weightChangeKg = to - from;
+    const muscleChangeKg = hasMuscle ? muscleTo - muscleFrom : null;
+    return {
+      startDate: doses[0].date,
+      days: endDay - startDay,
+      weightChangeKg,
+      weightChangePct: (weightChangeKg / from) * 100,
+      muscleChangeKg,
+      muscleSharePct: muscleChangeKg !== null && weightChangeKg <= -1 && muscleChangeKg < 0 ? (muscleChangeKg / weightChangeKg) * 100 : null,
+    };
   }
 
   // 같은 용량이 이어진 구간들. 구간마다 평균 주간 감량률과 그 구간 메모를 붙인다.
@@ -175,7 +228,8 @@
   }
 
   // 화면에 보일 분석 전체. summary는 공개 요약(series.daily, series.ewma)이다.
-  function analyze(summary, notes) {
+  // today(YYYY-MM-DD, KST)는 다음 투약일과 펜 사용일을 세는 기준이다. 주지 않으면 실제 오늘이다.
+  function analyze(summary, notes, today = todayKst()) {
     const daily = summary?.series?.daily || [];
     const ewma = summary?.series?.ewma || [];
     const { settings, doses } = splitNotes(notes || []);
@@ -205,14 +259,19 @@
       const mg = settings.steps.find((step) => step > current.mg + 1e-9);
       next = mg === undefined ? { mg: null, atTop: true } : { mg, atTop: false, pen: clicksFor(mg, pen) };
     }
+    const todayDay = dayOf(today);
     return {
       settings, doses, periods, current, weeksOnDose, losses, weighIns, measuredEnough, plateau, tooFast, checks, consider,
       next, pen, currentClicks: current ? clicksFor(current.mg, pen) : null,
+      nextDose: nextDoseOf(doses, todayDay),
+      penUsage: penUsage(doses, pen, todayDay),
+      sinceStart: sinceStart(doses, summary, endDay),
     };
   }
 
   window.GWPrivateLog = {
-    decryptEnvelope, doseOf, noteClicksOf, fmtDose, fmtNoteDate, parseSettings, splitNotes, clicksFor, penFor, weeklyLosses, dosePeriods, analyze, RULES,
+    decryptEnvelope, doseOf, noteClicksOf, fmtDose, fmtNoteDate, parseSettings, splitNotes, clicksFor, penFor, weeklyLosses, dosePeriods,
+    penUsage, nextDoseOf, sinceStart, analyze, RULES,
   };
 
   if (typeof document === 'undefined') return;
@@ -304,8 +363,78 @@
     return `${pen.totalMg}mg 펜 ${result.clicks}클릭 (실제 약 ${result.mgActual.toFixed(3)}mg)`;
   }
 
+  const fmtShortDay = (iso) => fmtNoteDate(iso).slice(5);  // "12.10 (목)"
+  const signedKg = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}kg`;
+
+  function nextDoseText(next) {
+    if (!next) return null;
+    const when = next.daysLeft > 0 ? `${next.daysLeft}일 뒤` : next.daysLeft === 0 ? '오늘' : `${-next.daysLeft}일 지남`;
+    return { text: `다음 투약 ${fmtShortDay(next.date)} · ${when}`, warn: next.daysLeft < 0 };
+  }
+
+  function penText(usage) {
+    if (!usage) return null;
+    const opened = `${fmtShortDay(usage.startDate)} ${usage.startAssumed ? '첫 기록' : '개봉'}`;
+    const left = `남은 ${usage.remainingClicks}클릭(지금 용량 ${usage.dosesLeft}회분)`;
+    if (usage.pastInUse) {
+      return { text: `지금 펜: ${opened} · ${usage.daysOpen}일째 · ${left} · 사용 기한(첫 사용 뒤 ${PEN_IN_USE_DAYS}일) 지남`, warn: true };
+    }
+    return { text: `지금 펜: ${opened} · ${usage.daysOpen}일째 · ${left} · ${fmtShortDay(usage.discardDate)}까지 사용`, warn: false };
+  }
+
+  function sinceStartText(since) {
+    if (!since) return null;
+    const weeks = (since.days / 7).toFixed(1);
+    let text = `첫 투약 뒤 ${weeks}주: 추세 체중 ${signedKg(since.weightChangeKg)} (${pct(-since.weightChangePct)})`;
+    if (since.muscleChangeKg !== null) {
+      text += ` · 근육량 ${signedKg(since.muscleChangeKg)}`;
+      if (since.muscleSharePct !== null) text += ` (줄어든 체중의 ${since.muscleSharePct.toFixed(0)}%)`;
+    }
+    return { text, warn: false };
+  }
+
+  // 주간 감량률 패널 아래의 요약. 잠금이 풀린 동안에만 보인다. 자세한 내용은 아래의 비공개 기록 패널에 있다.
+  function renderBrief() {
+    const box = $('privateBrief');
+    if (!box) return;
+    box.replaceChildren();
+    const a = state.notes && state.summary ? analyze(state.summary, state.notes) : null;
+    box.hidden = !a || a.empty || !a.current;
+    if (box.hidden) return;
+    const lines = [];
+    let head = `현재 ${fmtDose(a.current.mg)} · ${a.weeksOnDose.toFixed(1)}주째`;
+    const next = nextDoseText(a.nextDose);
+    if (next) head += ` · ${next.text}`;
+    lines.push(node('p', 'weekly-private-head', head));
+    if (a.consider) {
+      let text = '증량을 고려할 때입니다';
+      if (a.next && !a.next.atTop) {
+        text += ` · 단계표의 다음 용량 ${fmtDose(a.next.mg)}`;
+        const clicks = clickText(a.next.pen, a.pen);
+        if (clicks) text += ` · ${clicks}`;
+      }
+      lines.push(node('p', 'weekly-private-consider', text));
+    } else {
+      const unmet = a.checks.filter((check) => !check.ok).map((check) => check.label);
+      lines.push(node('p', 'weekly-private-line', `증량 조건 ${a.checks.length - unmet.length}/${a.checks.length} · 남은 조건: ${unmet.join(', ')}`));
+    }
+    const pen = penText(a.penUsage);
+    if (pen) lines.push(node('p', pen.warn ? 'weekly-private-line is-warn' : 'weekly-private-line', pen.text));
+    const more = node('button', 'weekly-private-more', '자세히');
+    more.type = 'button';
+    more.addEventListener('click', () => {
+      const panel = $('privateLog');
+      if (!panel) return;
+      panel.open = true;
+      panel.scrollIntoView({ block: 'start' });
+    });
+    box.append(node('span', 'weekly-private-tag', '비공개'), node('div', 'weekly-private-text', undefined), more);
+    box.querySelector('.weekly-private-text').append(...lines);
+  }
+
   // 용량 분석. 공개 요약의 체중 추세와 푼 메모로 이 브라우저 안에서만 계산한다.
   function renderAnalysis() {
+    renderBrief();
     const box = $('privateLogAnalysis');
     if (!box) return;
     box.replaceChildren();
@@ -326,6 +455,10 @@
     if (lastDose?.clicks && a.currentClicks && !a.currentClicks.overPen && lastDose.clicks !== a.currentClicks.clicks) {
       box.append(node('p', 'private-log-warn',
         `최근 투약 메모에는 ${lastDose.clicks}클릭으로 적혀 있습니다. 지금 펜 기준 ${fmtDose(a.current.mg)}은 ${a.currentClicks.clicks}클릭입니다.`));
+    }
+
+    for (const line of [nextDoseText(a.nextDose), penText(a.penUsage), sinceStartText(a.sinceStart)]) {
+      if (line) box.append(node('p', line.warn ? 'private-log-warn' : 'private-log-note', line.text));
     }
 
     box.append(node('p', 'private-log-note', `주간 변화(추세 기준, 최근 주부터): ${a.losses.map(pct).join(' · ')} · 측정 ${a.weighIns.join(' · ')}회`));
@@ -458,6 +591,7 @@
     storeKey('', false);
     $('privateLogList')?.replaceChildren();
     $('privateLogAnalysis')?.replaceChildren();
+    renderBrief();
     $('privateLogInput').value = '';
     setMessage('');
     showUnlocked(false);

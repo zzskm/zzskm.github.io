@@ -3,9 +3,11 @@
 (() => {
   const SUMMARY_URL = './data/summary.json';
   const CONFIG_URL = './config.json';
-  // 예약 수집은 하루 2회이고 실행이 몇 시간씩 밀린다. 10월 이후 성공 간격의 최댓값이 23.3시간이었으므로
+  // 예약 수집은 하루 4회(2026-12-03 전에는 2회)이고 실행이 몇 시간씩 밀린다. 2회일 때 성공 간격의 최댓값이 23.3시간이었으므로
   // 24시간이 넘으면 한 번 이상 수집에 실패한 것으로 본다.
   const SYNC_LATE_HOURS = 24;
+  // 마지막 체중 측정 뒤 이만큼 지나면 측정이 끊긴 것으로 본다. 요약의 인사이트(sync_modeling.py)와 같은 기준이다.
+  const STALE_MEASUREMENT_DAYS = 3;
 
   const state = {
     summary: null,
@@ -115,13 +117,19 @@
     setText('bodyFatDelta', Number.isFinite(current.bodyFatDelta30d)
       ? `${current.bodyFatDelta30d > 0 ? '+' : ''}${current.bodyFatDelta30d.toFixed(1)}%p / 30일` : '');
     setText('visceralFat', Number.isFinite(current.visceralFat) ? String(current.visceralFat) : '–');
+    setText('muscleMass', Number.isFinite(current.muscleMassKg) ? current.muscleMassKg.toFixed(1) : '–');
+    setText('muscleMassDelta', Number.isFinite(current.muscleMassDelta30d)
+      ? `${current.muscleMassDelta30d > 0 ? '+' : current.muscleMassDelta30d < 0 ? '−' : '±'}${Math.abs(current.muscleMassDelta30d).toFixed(1)}kg / 30일` : '');
     setText('restingHr', Number.isFinite(rolling.last7RestingHrAvg) ? String(Math.round(rolling.last7RestingHrAvg)) : '–');
     {
       const elLast = el('lastEntry');
       if (elLast) {
         const daysSince = measurementAgeDays(topCoverage);
+        // 측정이 사흘 넘게 끊기면 큰 숫자가 오래된 값이라는 것을 위쪽 표시와 숫자 색으로 알린다(동기화 표시의 기준과 같다).
+        const hero = document.querySelector('.hero');
+        if (hero) hero.dataset.stale = Number.isFinite(daysSince) && daysSince >= STALE_MEASUREMENT_DAYS ? 'true' : 'false';
         if (Number.isFinite(daysSince)) {
-          elLast.textContent = daysSince <= 0 ? '오늘 측정' : `${Math.round(daysSince)}일 전`;
+          elLast.textContent = daysSince <= 0 ? '오늘' : `${Math.round(daysSince)}일 전`;
         } else if (last?.date) {
           elLast.textContent = fmtDateShort(last.date);
         } else {
@@ -660,7 +668,7 @@
       const failedItems = endpointLabels(failedEndpoints);
       const cov = state.summary.coverage;
       const daysSince = measurementAgeDays(cov);
-      const stale = Number.isFinite(daysSince) && daysSince >= 3;
+      const stale = Number.isFinite(daysSince) && daysSince >= STALE_MEASUREMENT_DAYS;
       const lowCoverage = cov && cov.last30Pct < 70;
       const syncText = syncAgeHours != null
         ? `동기화 ${syncAt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
