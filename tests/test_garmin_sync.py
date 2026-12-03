@@ -746,7 +746,10 @@ class MainTests(unittest.TestCase):
         stdout = io.StringIO()
         argv = ["--config", str(self.config), "--output-csv", str(self.csv), "--output-summary", str(self.summary),
                 "--previous-summary", str(self.summary), "--log-level", "ERROR"]
-        with mock.patch.object(sync_garmin, "build_client", side_effect=FakeApiError(429)), contextlib.redirect_stdout(stdout):
+        # 오늘을 고정한다: 실제 날짜가 CSV 끝(DAY)에서 멀어지면 창 넓힘 notice가 먼저 찍혔다(2026-12-03 실패).
+        with mock.patch.object(sync_garmin, "build_client", side_effect=FakeApiError(429)), \
+                mock.patch.object(sync_garmin, "today_kst", return_value=sync_garmin.date.fromisoformat(DAY)), \
+                contextlib.redirect_stdout(stdout):
             code = sync_garmin.main(argv)
         self.assertEqual(1, code)
         self.assertEqual("::error::garmin login failed error=FakeApiError status=429\n", stdout.getvalue())

@@ -863,6 +863,27 @@ class StrayMeasurementTests(unittest.TestCase):
         self.assertEqual(841.0, rows[30]["weight_kg"], "the caller's rows are not modified")
         self.assertEqual(0, sync_garmin.build_summary(_series_rows([84.0] * 40), {"targetWeightKg": 78})["modelDiagnostics"]["dataQuality"]["implausibleWeights"])
 
+    def test_excluded_body_composition_day_is_left_out(self) -> None:
+        # 2026-11-26: 다른 체중계로 잰 날 체지방이 29.3에서 35.9로 튀어 30일 변화 +6.7, kcal/kg 7700 → 8000이 됐다.
+        rows = _series_rows([84.2] * 40)
+        for row in rows:
+            row.update(body_fat_percent=29.3, visceral_fat=20.0)
+        rows[-1].update(body_fat_percent=35.9, visceral_fat=14.0, metabolic_age=44)
+        odd_day = rows[-1]["date"]
+        kept = sync_garmin.build_summary(rows, {"targetWeightKg": 78})
+        self.assertEqual((35.9, 14.0, 8000.0), (kept["current"]["bodyFatPercent"], kept["current"]["visceralFat"],
+                                                kept["modelDiagnostics"]["kcalPerKg"]))
+        config = {"targetWeightKg": 78, "excludedBodyComposition": {odd_day: "다른 체중계", "not-a-date": "버린다"}}
+        summary = sync_garmin.build_summary(rows, config)
+        self.assertEqual(29.3, summary["current"]["bodyFatPercent"])
+        self.assertEqual(0.0, summary["current"]["bodyFatDelta30d"])
+        self.assertEqual(20.0, summary["current"]["visceralFat"])
+        self.assertEqual(7700.0, summary["modelDiagnostics"]["kcalPerKg"])
+        self.assertEqual(84.2, summary["current"]["weightKg"], "the weight of that day is still used")
+        self.assertEqual(35.9, rows[-1]["body_fat_percent"], "the caller's rows are not modified")
+        self.assertEqual({odd_day}, sync_garmin.excluded_body_composition_dates(config))
+        self.assertEqual(set(), sync_garmin.excluded_body_composition_dates({"excludedBodyComposition": ["2026-11-26"]}))
+
 
 class IntervalShapeTests(unittest.TestCase):
     """재검토 MD3: 80% 띠는 주마다 그 기간 과거 오차의 80분위로 만든다. 9주차의 계단이 없다."""
