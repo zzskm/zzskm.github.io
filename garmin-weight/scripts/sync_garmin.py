@@ -1116,6 +1116,33 @@ FEATURE_DEFAULTS = {
 }
 
 
+# 다른 체중계로 잰 날처럼 체성분만 믿을 수 없는 날. 체중은 그대로 쓰고 이 필드만 요약과 모델에서 뺀다.
+BODY_COMPOSITION_FIELDS = ("body_fat_percent", "visceral_fat", "metabolic_age")
+
+
+def excluded_body_composition_dates(config: dict[str, Any]) -> set[str]:
+    """config.json의 excludedBodyComposition({"YYYY-MM-DD": "이유"})에서 날짜만 꺼낸다. 형식이 틀린 키는 버린다."""
+    configured = config.get("excludedBodyComposition")
+    if not isinstance(configured, dict):
+        return set()
+    dates = set()
+    for key in configured:
+        try:
+            dates.add(date.fromisoformat(str(key)).isoformat())
+        except ValueError:
+            continue
+    return dates
+
+
+def exclude_body_composition(rows: list[dict[str, Any]], config: dict[str, Any]) -> list[dict[str, Any]]:
+    """지정한 날의 체성분을 비운 행 목록. CSV의 값은 건드리지 않는다(설정에서 날짜를 지우면 되돌아온다)."""
+    dates = excluded_body_composition_dates(config)
+    if not dates:
+        return rows
+    return [{**row, **{name: None for name in BODY_COMPOSITION_FIELDS}} if row.get("date") in dates else row
+            for row in rows]
+
+
 def feature_flags(config: dict[str, Any]) -> dict[str, bool]:
     configured = config.get("features") if isinstance(config.get("features"), dict) else {}
     return {name: bool(configured.get(name, default)) for name, default in FEATURE_DEFAULTS.items()}
@@ -1245,6 +1272,7 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
     implausible_weights = sum(1 for row in rows if row.get("weight_kg") is not None and plausible_weight(row.get("weight_kg")) is None)
     if implausible_weights:
         rows = [{**row, "weight_kg": plausible_weight(row.get("weight_kg"))} for row in rows]
+    rows = exclude_body_composition(rows, config)
 
     all_dates = [row["date"] for row in rows]
     weights_by_date = {row["date"]: row.get("weight_kg") for row in rows}
