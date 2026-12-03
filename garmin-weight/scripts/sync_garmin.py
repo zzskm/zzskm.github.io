@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 LOGGER = logging.getLogger("garmin_weight")
@@ -82,6 +83,7 @@ def _load_sibling_module(module_name: str) -> Any:
 
 
 _modeling = _load_sibling_module("sync_modeling")
+_private_log = _load_sibling_module("private_log")
 build_smart_scenarios = _modeling.build_smart_scenarios
 compute_calibration = _modeling.compute_calibration
 kcal_per_kg = _modeling.kcal_per_kg
@@ -135,6 +137,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--stats-output", default=None, help="With --dry-run, write the JSON report here instead of stdout.")
     parser.add_argument("--probe-activities-since", default=None,
                         help="With --dry-run, count activities per month from this date (one range query, no values).")
+    parser.add_argument("--private-log", default="garmin-weight/data/private.enc.json",
+                        help="Encrypted log of the Garmin calendar notes. Written only when PRIVATE_LOG_KEY is set.")
+    parser.add_argument("--probe-calendar", action="store_true",
+                        help="With --dry-run, read this and last week's calendar and count its notes (structure only, no values).")
     parser.add_argument("--probe-dates", default=None,
                         help="With --dry-run, comma-separated dates (YYYY-MM-DD) to fetch instead of a range ending at --date.")
     parser.add_argument("--protect-existing", action="store_true",
@@ -298,6 +304,8 @@ CALL_STATUSES = (CALL_OK, CALL_EMPTY, CALL_FAILED)
 GARMIN_METHODS = (
     "get_stats", "get_heart_rates", "get_sleep_data", "get_body_composition", "get_activities_fordate",
     "get_activities_by_date", "get_training_readiness", "get_training_status", "login",
+    # probe 전용(캘린더 메모, 투약 기록 연동 준비). connectapi는 라이브러리에 함수가 없는 월·메모 조회에 쓴다.
+    "get_calendar_week", "get_calendar_year", "connectapi",
 )
 
 
@@ -1910,6 +1918,99 @@ def probe_activity_history(client: Any, since: str, until: str) -> dict[str, Any
     }
 
 
+PRIVATE_LOG_KEY_ENV = "PRIVATE_LOG_KEY"
+
+
+def update_private_log(client: Any, path: Path, window_start: date, today: date, log: CallLog,
+                       rebuild: bool = False) -> str:
+    """캘린더 메모를 암호화한 비공개 기록을 고친다(private_log.py). 키가 없으면 건너뛴다.
+
+    호출 집계는 따로 둔다: 요약의 sync 블록은 공개라서 메모 수가 드러나면 안 된다. 실행 주석에도 상태만 남긴다.
+    이 단계가 실패해도 체중 수집은 실패가 아니다.
+    """
+    passphrase = os.environ.get(PRIVATE_LOG_KEY_ENV, "")
+    if not passphrase:
+        return "skipped"
+    if log.stop_reason is not None:
+        annotate("warning", "garmin private log skipped; collection stopped early")
+        return "skipped"
+    private_calls = CallLog()
+
+    def call(name: str, fn: Any) -> tuple[Any, str]:
+        return safe_call(SimpleNamespace(**{name: fn}), name, log=private_calls)
+
+    try:
+        status = _private_log.update(path, passphrase, client, _private_log.refresh_months(window_start, today), call,
+                                     rebuild_on_bad_file=rebuild)
+    except Exception as exc:  # 기록 하나 때문에 체중 수집을 잃지 않는다. 예외 이름만 남긴다.
+        status = f"error={type(exc).__name__}"
+    level = "notice" if status in ("updated", "unchanged", "skipped") else "warning"
+    annotate(level, f"garmin private log {status}")
+    return status
+
+
+def _calendar_items(value: Any) -> list[dict[str, Any]]:
+    """응답 어디에 있든 itemType을 가진 객체(캘린더 항목)를 모은다."""
+    found: list[dict[str, Any]] = []
+    if isinstance(value, dict):
+        if "itemType" in value:
+            found.append(value)
+        for entry in value.values():
+            found.extend(_calendar_items(entry))
+    elif isinstance(value, list):
+        for entry in value:
+            found.extend(_calendar_items(entry))
+    return found
+
+
+def probe_calendar(client: Any, today: str) -> dict[str, Any]:
+    """캘린더 메모를 읽는 길을 확인한다(투약 기록 연동 준비). 구조와 개수만 남긴다.
+
+    제목, 날짜, 내용 같은 값은 남기지 않는다. 찾을 제목도 받지 않는다: probe 브랜치와 실행 주석은 공개라서
+    제목을 넘기면 무엇을 기록하는지가 드러난다. 그래서 메모(itemType note) 전체의 개수와 구조만 본다.
+    """
+    log = CallLog(keep_structures=True)
+    day = date.fromisoformat(today)
+    calls: dict[str, tuple[str, tuple[Any, ...]]] = {
+        "week": ("get_calendar_week", (today,)),
+        "previous_week": ("get_calendar_week", ((day - timedelta(days=7)).isoformat(),)),
+        "year": ("get_calendar_year", (day.year,)),
+    }
+    responses: dict[str, Any] = {}
+    statuses: dict[str, str] = {}
+    for name, (method, args) in calls.items():
+        value, status = safe_call(client, method, *args, log=log)
+        responses[name], statuses[name] = value, status
+    # 웹 캘린더가 쓰는 월 단위 조회. 라이브러리에 함수가 없어 경로를 직접 부른다(월은 0부터).
+    month_path = f"/calendar-service/year/{day.year}/month/{day.month - 1}"
+    month = SimpleNamespace(calendar_month=lambda: client.connectapi(month_path))
+    responses["month"], statuses["month"] = safe_call(month, "calendar_month", log=log)
+
+    items = [item for name in ("week", "previous_week", "month") for item in _calendar_items(responses[name])]
+    by_type: dict[str, int] = {}
+    for item in items:
+        kind = str(item.get("itemType"))
+        by_type[kind] = by_type.get(kind, 0) + 1
+    matches = [item for item in items if str(item.get("itemType")).lower() == "note"]
+    report: dict[str, Any] = {
+        "statuses": statuses,
+        "errors": log.errors,
+        "itemTypes": dict(sorted(by_type.items())),
+        "notes": len(matches),
+        "noteIds": len({item.get("id") for item in matches if item.get("id") is not None}),
+        "noteStructure": describe_structure(matches[0]) if matches else None,
+        "structures": log.structures,
+    }
+    note_id = next((item.get("id") for item in matches if isinstance(item.get("id"), int)), None)
+    if note_id is not None:
+        # 목록에 내용(참고)이 없으면 메모 하나를 따로 받아야 한다. 그 응답의 구조를 본다.
+        note = SimpleNamespace(calendar_note=lambda: client.connectapi(f"/calendar-service/note/{note_id}"))
+        value, status = safe_call(note, "calendar_note", log=log)
+        report["note"] = {"status": status, "structure": describe_structure(value) if value is not None else None,
+                          "contentLength": len(value.get("content") or "") if isinstance(value, dict) else None}
+    return report
+
+
 class InputError(ValueError):
     """실행 입력이 잘못됐다. 메시지는 공개 로그에 그대로 나가므로 입력 원문을 넣지 않는다."""
 
@@ -2058,6 +2159,8 @@ def main(argv: list[str] | None = None) -> int:
         probe = build_probe_report(result, existing_rows, auth, days)
         if args.probe_activities_since:
             probe["activityHistory"] = probe_activity_history(client, args.probe_activities_since, days[-1])
+        if args.probe_calendar:
+            probe["calendar"] = probe_calendar(client, days[-1])
         report = json.dumps(probe, ensure_ascii=False, indent=2)
         if args.stats_output:
             Path(args.stats_output).parent.mkdir(parents=True, exist_ok=True)
@@ -2083,6 +2186,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         write_rows(paths.csv, result.rows)
         rows = normalize_rows(result.rows)
+        update_private_log(client, Path(args.private_log), date.fromisoformat(days[0]), today, log,
+                           rebuild=protect)
     summary = build_summary(rows, config, today=today.isoformat())
     summary["sync"] = build_sync_block(log, auth, days, previous_sync, summary["generatedAt"],
                                        kept_days=[] if failed else result.kept_rows, today=today)

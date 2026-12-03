@@ -141,6 +141,8 @@ jobs:
           END_DATE: ${{ github.event.inputs.end_date || '' }}
           GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          # 캘린더 메모를 암호화하는 비밀번호(private_log.py). 비어 있으면 비공개 기록을 건너뛴다.
+          PRIVATE_LOG_KEY: ${{ secrets.GARMIN_DOSE_KEY }}
 
       # 수집이 실패해도 로그인 중에 토큰이 갱신됐을 수 있으므로 always()다. 바뀐 토큰만, main에서만 저장한다.
       - name: Encrypt tokens for the cache
@@ -194,7 +196,8 @@ jobs:
       - name: Commit and push data
         if: ${{ !cancelled() && steps.sync.outcome == 'success' && github.ref == 'refs/heads/main' }}
         env:
-          DATA_FILES: "garmin-weight/data/daily_metrics.csv garmin-weight/data/summary.json"
+          # private.enc.json은 암호문이다. 비공개 기록의 키가 없거나 메모가 없으면 파일이 없을 수 있다.
+          DATA_FILES: "garmin-weight/data/daily_metrics.csv garmin-weight/data/summary.json garmin-weight/data/private.enc.json"
           MAX_ATTEMPTS: "5"
         run: |
           set -euo pipefail
@@ -202,10 +205,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           stash="$RUNNER_TEMP/garmin-data"
           mkdir -p "$stash"
-          for f in $DATA_FILES; do cp "$f" "$stash/"; done
+          present=()
+          for f in $DATA_FILES; do
+            if [[ -f "$f" ]]; then cp "$f" "$stash/"; present+=("$f"); fi
+          done
 
           for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
-            git add $DATA_FILES
+            git add "${present[@]}"
             if git diff --staged --quiet; then
               echo "No data changes to commit."
               exit 0
@@ -219,7 +225,7 @@ jobs:
             sleep $((attempt * 2))
             git fetch -q --depth=1 origin main
             git reset -q --hard FETCH_HEAD
-            for f in $DATA_FILES; do cp "$stash/$(basename "$f")" "$f"; done
+            for f in "${present[@]}"; do cp "$stash/$(basename "$f")" "$f"; done
           done
 
           echo "::error::Push still failing after $MAX_ATTEMPTS attempts"

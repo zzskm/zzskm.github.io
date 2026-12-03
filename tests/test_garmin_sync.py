@@ -627,6 +627,50 @@ class StructureTests(unittest.TestCase):
         self.assertEqual({"a": "int", "<null>": True}, merged)
 
 
+class CalendarProbeTests(unittest.TestCase):
+    def test_probe_counts_notes_without_values(self) -> None:
+        note = {"itemType": "note", "id": 9876543, "title": SECRET, "date": "2026-12-02"}
+        workout = {"itemType": "workout", "id": 1, "title": "run", "date": "2026-12-01"}
+
+        class Client:
+            calls: list[str] = []
+
+            def get_calendar_week(self, cdate):
+                self.calls.append("week " + cdate)
+                return {"calendarItems": [note, workout]} if cdate == DAY else {"calendarItems": []}
+
+            def get_calendar_year(self, year):
+                self.calls.append("year")
+                return {"monthlyItems": []}
+
+            def connectapi(self, path):
+                self.calls.append(path)
+                if path.endswith("/note/9876543"):
+                    return {"id": 9876543, "noteName": SECRET, "content": SECRET + " extra", "date": "2026-12-02"}
+                return {"calendarItems": [note]}
+
+        client = Client()
+        report = sync_garmin.probe_calendar(client, DAY)
+        text = json.dumps(report, ensure_ascii=False)
+        for value in (SECRET, "9876543", "2026-12-02", "run"):
+            self.assertNotIn(value, text)
+        self.assertEqual({"note": 2, "workout": 1}, report["itemTypes"])  # 주와 달에 같은 메모가 두 번 잡힌다
+        self.assertEqual((2, 1), (report["notes"], report["noteIds"]))
+        self.assertEqual({"status": "ok", "contentLength": len(SECRET) + 6}, {k: report["note"][k] for k in ("status", "contentLength")})
+        self.assertIn("/calendar-service/year/2026/month/10", client.calls)  # 11월, 0부터 센다
+        self.assertEqual({"week": "ok", "previous_week": "ok", "year": "ok", "month": "ok"}, report["statuses"])
+
+    def test_probe_survives_failing_calls(self) -> None:
+        class Client:
+            def get_calendar_week(self, cdate):
+                raise FakeApiError(404)
+
+        report = sync_garmin.probe_calendar(Client(), DAY)
+        self.assertEqual("failed", report["statuses"]["week"])
+        self.assertEqual((0, None), (report["notes"], report["noteStructure"]))
+        self.assertNotIn("note", report)
+
+
 class MainTests(unittest.TestCase):
     """main()의 종료 코드, 주석, sync 블록, 파일 쓰기."""
 

@@ -5,6 +5,8 @@
 certifi==2026.10.23
 cffi==2.1.1
 charset-normalizer==3.5.3
+# private_log.py (encrypted calendar notes). Its closure (cffi, pycparser) is already pinned here.
+cryptography==51.0.0
 curl_cffi==0.17.0
 garminconnect==0.3.20
 idna==3.11

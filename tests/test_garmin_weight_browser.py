@@ -29,6 +29,12 @@ assert _spec.loader is not None
 sys.modules[_spec.name] = sync_garmin
 _spec.loader.exec_module(sync_garmin)
 
+_private_spec = importlib.util.spec_from_file_location("private_log_for_browser", ROOT / "garmin-weight" / "scripts" / "private_log.py")
+private_log = importlib.util.module_from_spec(_private_spec)
+assert _private_spec.loader is not None
+_private_spec.loader.exec_module(private_log)
+PRIVATE_KEY = "browser-test-passphrase"
+
 
 def _row(day: date, weight: float | None) -> dict:
     return {
@@ -1010,6 +1016,100 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.click("#reloadBtn")
         page.wait_for_function("document.getElementById('etaSub').textContent === '–'", timeout=10000)
         self.assertEqual("", page.evaluate(cell_title))
+
+    def test_private_log_unlocks_lists_and_marks_the_chart(self) -> None:
+        # steady는 2030-01-01부터 60일이다. 메모 하나는 차트 안, 하나는 용량이 없다.
+        notes = [{"id": 1, "date": "2030-02-10", "title": "테스트 메모", "content": "2.5mg 왼쪽"},
+                 {"id": 2, "date": "2030-02-17", "title": "테스트 메모", "content": "메모만"}]
+        envelope = private_log.encrypt({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
+        served = {"status": 200}
+
+        def serve_private(route) -> None:
+            if served["status"] == 200:
+                route.fulfill(json=envelope)
+            else:
+                route.fulfill(status=served["status"], body="missing")
+
+        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", serve_private)])
+        self.assertFalse(page.locator("#privateLogForm").is_visible(), "closed until the panel is opened")
+        page.locator("#privateLog summary").click()
+        page.fill("#privateLogInput", "wrong")
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_function("document.getElementById('privateLogMessage').dataset.tone === 'error'", timeout=20000)
+        self.assertEqual("비밀번호가 맞지 않습니다.", page.text_content("#privateLogMessage"))
+
+        page.fill("#privateLogInput", PRIVATE_KEY)
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_selector("#privateLogView:not([hidden])", timeout=20000)
+        items = page.locator(".private-log-item")
+        self.assertEqual(2, items.count())
+        self.assertIn("2030.02.17 (일)", items.nth(0).text_content(), "newest first")
+        self.assertIn("2.5mg", items.nth(1).locator(".private-log-dose").text_content())
+        self.assertEqual(0, items.nth(0).locator(".private-log-dose").count())
+        self.assertTrue(page.evaluate("Boolean(Chart.registry.plugins.get('gwPrivateMarkers'))"))
+        # 기억하지 않으면 이 탭에만 둔다. 새로고침하면 다시 열린다.
+        self.assertEqual([None, PRIVATE_KEY], page.evaluate(
+            "[localStorage.getItem('gw-private-log-key'), sessionStorage.getItem('gw-private-log-key')]"))
+        page.reload()
+        page.wait_for_selector("#privateLogView:not([hidden])", state="attached", timeout=20000)
+        self.assertEqual(2, page.locator(".private-log-item").count())
+
+        page.locator("#privateLog summary").click()  # 새로고침하면 패널은 다시 닫혀 있다
+        page.click("#privateLogLock")
+        self.assertTrue(page.locator("#privateLogForm").is_visible())
+        self.assertEqual(0, page.locator(".private-log-item").count())
+        self.assertEqual([None, None], page.evaluate(
+            "[localStorage.getItem('gw-private-log-key'), sessionStorage.getItem('gw-private-log-key')]"))
+
+        served["status"] = 404
+        page.fill("#privateLogInput", PRIVATE_KEY)
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_function("document.getElementById('privateLogMessage').dataset.tone === 'error'", timeout=20000)
+        self.assertEqual("아직 저장된 기록이 없습니다.", page.text_content("#privateLogMessage"))
+
+    def test_private_log_markers_follow_the_note_dates(self) -> None:
+        notes = [{"id": 1, "date": "2030-02-10", "title": "테스트 메모", "content": "2.5mg"}]
+        envelope = private_log.encrypt({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
+        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        page.locator("#privateLog summary").click()
+        page.fill("#privateLogInput", PRIVATE_KEY)
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_selector("#privateLogView:not([hidden])", timeout=20000)
+        # 플러그인이 그 날의 가로 위치에 선을 긋는지, 캔버스에 실제로 그린 호출로 확인한다.
+        drawn = page.evaluate("""async () => {
+          const chart = Chart.getChart('weightChart');
+          const calls = [];
+          const ctx = chart.ctx;
+          const moveTo = ctx.moveTo.bind(ctx);
+          ctx.moveTo = (x, y) => { calls.push(Math.round(x)); return moveTo(x, y); };
+          chart.update('none');
+          // 애니메이션 중이면 다음 프레임에 그린다.
+          for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
+          ctx.moveTo = moveTo;
+          const expected = Math.round(chart.scales.x.getPixelForValue(GWAppHelpers.dayNumber('2030-02-10')));
+          return { expected, hit: calls.includes(expected), calls: calls.slice(0, 40) };
+        }""")
+        self.assertTrue(drawn["hit"], drawn)
+
+    def test_private_log_shows_the_dose_analysis(self) -> None:
+        # steady(2030-01-01부터 60일)에 주 1회 2.5mg과 설정 메모. 판정 결과(정체 여부)는 다른 테스트(node)가 본다.
+        notes = [{"id": 900, "date": "2030-01-01", "title": "설정", "content": "단계: 2.5, 3.0, 3.5\n펜: 20mg"}]
+        notes += [{"id": i, "date": (date(2030, 1, 1) + timedelta(days=7 * i)).isoformat(), "title": "메모", "content": "2.5mg"}
+                  for i in range(9)]
+        envelope = private_log.encrypt({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
+        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        page.locator("#privateLog summary").click()
+        page.fill("#privateLogInput", PRIVATE_KEY)
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_selector("#privateLogAnalysis .private-log-now", timeout=20000)
+        now = page.text_content("#privateLogAnalysis .private-log-now")
+        self.assertIn("현재 2.5mg", now)
+        self.assertIn("20mg 펜 30클릭", now)
+        self.assertEqual(4, page.locator(".private-log-checks li").count())
+        self.assertEqual(2, page.locator(".private-log-periods tr").count(), "header and one period")
+        # 설정 메모는 목록에는 있지만 차트 표시와 투약 구간에는 들어가지 않는다.
+        self.assertEqual(10, page.locator(".private-log-item").count())
+        self.assertNotIn("단계:", page.text_content(".private-log-periods"))
 
     def test_no_console_warnings(self) -> None:
         """P8(W5): 콘솔 경고가 없다(Playwright가 서비스 워커를 막는다는 안내는 테스트 환경 탓이라 뺀다)."""

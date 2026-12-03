@@ -421,6 +421,22 @@ class CommitStepTests(unittest.TestCase):
         self.assertEqual(["chore: update garmin weight data", "someone else", "seed"],
                          self.git(self.origin, "log", "--format=%s", "main").splitlines())
 
+    def test_missing_private_log_is_skipped_and_a_new_one_is_committed(self) -> None:
+        # 비공개 기록(private.enc.json)은 키가 없거나 메모가 없으면 생기지 않는다. 없는 파일 때문에 스텝이 실패하면 안 된다.
+        private = "garmin-weight/data/private.enc.json"
+        runner_temp = self.tmp / "runner"
+        runner_temp.mkdir(exist_ok=True)
+        env = {**self.GIT_ENV, "RUNNER_TEMP": posix(runner_temp), "DATA_FILES": " ".join((*self.FILES, private)),
+               "MAX_ATTEMPTS": "5"}
+        self.write_data(self.work, "v2")
+        done = run_bash(self.script, env, cwd=self.work)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual(sorted(self.FILES), sorted(self.git(self.origin, "show", "--name-only", "--format=", "main").splitlines()))
+        (self.work / private).write_text("{}\n", encoding="utf-8", newline="\n")
+        done = run_bash(self.script, env, cwd=self.work)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual("{}", self.origin_file(private))
+
     def test_gives_up_after_the_last_attempt(self) -> None:
         hook = self.origin / "hooks" / "pre-receive"
         hook.parent.mkdir(exist_ok=True)

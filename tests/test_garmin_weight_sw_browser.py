@@ -26,7 +26,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "garmin-weight"
-APP_FILES = ("index.html", "app.js", "app.helpers.js", "enhancements.js", "style.css", "sw.js", "manifest.webmanifest", "config.json")
+# 워커가 설치 때 받는 셸 파일 수. sw.js의 SHELL_ASSETS에서 센다(파일이 늘 때 숫자를 고치지 않아도 되게).
+_SW_SOURCE = (APP / "sw.js").read_text(encoding="utf-8")
+SHELL_COUNT = len(re.findall(r"^\s+(?:'\./'|INDEX_URL|`\./)", _SW_SOURCE.split("const SHELL_ASSETS = [", 1)[1].split("];", 1)[0], re.M))
+APP_FILES = ("index.html", "app.js", "app.helpers.js", "enhancements.js", "private-log.js", "style.css", "sw.js", "manifest.webmanifest", "config.json")
 
 _spec = importlib.util.spec_from_file_location("sync_garmin_for_sw_browser", APP / "scripts" / "sync_garmin.py")
 sync_garmin = importlib.util.module_from_spec(_spec)
@@ -158,7 +161,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         page.evaluate("navigator.serviceWorker.ready.then(() => true)")
         expected_shell = f"gw-shell-{version}" if version else None
         page.wait_for_function(
-            """async (expected) => {
+            """async ([expected, shellCount]) => {
               const names = await caches.keys();
               const shell = names.find((n) => n.startsWith('gw-shell-') && (!expected || n === expected));
               if (!shell || !names.includes('gw-data-v1') || !names.includes('gw-runtime-v1')) return false;
@@ -168,8 +171,8 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
               // "하나 이상"만 보면 CSS만 들어온 순간에 통과해 버린다(Q5 브랜치의 CI에서 그렇게 실패했다).
               const runtime = await urls('gw-runtime-v1');
               const precached = ['chart.umd.js', 'pretendardvariable'].every((part) => runtime.some((url) => url.includes(part)));
-              return (await urls(shell)).length >= 13 && (await urls('gw-data-v1')).length >= 2 && precached;
-            }""", arg=expected_shell, timeout=30000)
+              return (await urls(shell)).length >= shellCount && (await urls('gw-data-v1')).length >= 2 && precached;
+            }""", arg=[expected_shell, SHELL_COUNT], timeout=30000)
         return page.evaluate(
             """async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (name) =>
               [name, (await (await caches.open(name)).keys()).map((r) => r.url)])))""")

@@ -21,6 +21,11 @@ on:
         description: Comma-separated dates (YYYY-MM-DD) to probe instead of the last N days
         required: false
         default: ""
+      calendar:
+        description: Also count calendar notes this and last week (structure only, no values)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -99,11 +104,14 @@ jobs:
           --stats-output "$RUNNER_TEMP/garmin-probe.json"
           --probe-activities-since "$ACTIVITIES_SINCE"
           ${PROBE_DATES:+--probe-dates "$PROBE_DATES"}
+          ${PROBE_CALENDAR:+--probe-calendar}
         env:
           PROBE_DAYS: ${{ inputs.days || '3' }}
           PROBE_DATES: ${{ inputs.dates || '' }}
           # 월별 활동 수만 센다(D1 판정용). 비우면 건너뛴다.
           ACTIVITIES_SINCE: ${{ inputs.activities_since || '' }}
+          # 캘린더 메모 읽기 확인(투약 기록 연동 준비). 메모 개수와 구조만 남긴다. 커밋 메시지에 [probe-calendar]가 있거나 수동 실행에서 켠다.
+          PROBE_CALENDAR: ${{ (inputs.calendar || contains(github.event.head_commit.message, '[probe-calendar]')) && '1' || '' }}
           GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
 

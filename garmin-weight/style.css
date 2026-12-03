@@ -1219,3 +1219,59 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ====================== PRIVATE LOG ====================== */
+.private-log { margin-top: 16px; }
+.private-log .details-body { padding: 20px 24px; gap: 12px; background: var(--panel-alt); }
+.private-log-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.private-log-form[hidden], #privateLogView[hidden] { display: none; }
+.private-log-label { font-size: 12px; font-weight: 800; color: var(--ink); }
+.private-log-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.private-log-remember { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.private-log-button {
+  padding: 8px 14px;
+  border: 2px solid var(--ink);
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+#privateLogView .private-log-button { background: #fff; color: var(--ink); margin-top: 12px; }
+.private-log-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.private-log-item { padding: 10px 12px; border: 1px solid var(--line); background: #fff; }
+.private-log-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.private-log-date { font-size: 12px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+.private-log-title { font-size: 14px; font-weight: 800; color: var(--ink); overflow-wrap: anywhere; }
+.private-log-dose { font-size: 12px; font-weight: 800; color: var(--accent-text); border: 1px solid currentColor; padding: 0 6px; }
+.private-log-content { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.private-log-empty { margin: 0; font-size: 13px; color: var(--muted); }
+.private-log-message { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); }
+.private-log-message:empty { display: none; }
+.private-log-message[data-tone="error"] { color: var(--accent-strong); }
+.private-log-analysis { display: grid; gap: 6px; margin-bottom: 14px; }
+.private-log-analysis:empty { display: none; }
+.private-log-now { margin: 0; font-size: 15px; font-weight: 800; color: var(--ink); }
+.private-log-note { margin: 0; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.private-log-warn { margin: 0; font-size: 12px; font-weight: 800; color: var(--accent-strong); }
+.private-log-checks { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; font-size: 12px; font-weight: 700; }
+.private-log-checks .is-ok { color: var(--ink); }
+.private-log-checks .is-no { color: var(--muted); }
+.private-log-consider { border: 2px solid var(--ink); background: #fff; padding: 10px 12px; display: grid; gap: 4px; }
+.private-log-consider p { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
+.private-log-consider .private-log-consider-title { font-size: 14px; font-weight: 800; }
+.private-log-consider .private-log-fine { font-size: 11px; color: var(--muted); }
+.private-log-periods { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.private-log-periods th, .private-log-periods td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.private-log-periods th { font-weight: 800; color: var(--muted); }
+.private-log-memo { overflow-wrap: anywhere; color: var(--ink-soft); }
