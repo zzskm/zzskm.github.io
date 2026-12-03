@@ -211,8 +211,88 @@
     return marksYear ? [fmtDateShort(iso), String(year)] : fmtDateShort(iso);
   }
 
+  // ---------- 주간 감량률 (2026-12-03) ----------
+  // 추세 체중(EWMA)의 7일 변화를 체중 대비 %로 본다. 양수가 감량이다. 기준(사용자가 정한 값):
+  // 주 1%를 넘으면 빠르다. 0.25% 미만이 3주 이어지면 정체다. 주 3회 이상 잰 주만 판정에 쓴다.
+  // 비공개 기록의 용량 분석(private-log.js)도 이 함수와 기준을 쓴다.
+  const WEEKLY_RULES = { fastPct: 1.0, plateauPct: 0.25, plateauWeeks: 3, minWeighInsPerWeek: 3 };
+
+  // 그 날이나 그 앞 3일 안의 추세값. 없으면 null.
+  function trendOn(byDay, day) {
+    for (let back = 0; back <= 3; back += 1) {
+      const value = byDay.get(day - back);
+      if (Number.isFinite(value)) return value;
+    }
+    return null;
+  }
+
+  const trendByDay = (ewma) => new Map((ewma || []).filter((p) => Number.isFinite(p.valueKg)).map((p) => [dayNumber(p.date), p.valueKg]));
+
+  // 끝 날부터 7일씩 거슬러 주간 감량률(%)을 센다. weeks[0]이 가장 최근 주다.
+  function weeklyLosses(ewma, endDay, weeks) {
+    const byDay = trendByDay(ewma);
+    const out = [];
+    for (let i = 0; i < weeks; i += 1) {
+      const end = trendOn(byDay, endDay - 7 * i);
+      const start = trendOn(byDay, endDay - 7 * (i + 1));
+      out.push(end === null || start === null ? null : ((start - end) / start) * 100);
+    }
+    return out;
+  }
+
+  function weighInsPerWeek(daily, endDay, weeks) {
+    const days = (daily || []).filter((p) => Number.isFinite(p.valueKg)).map((p) => dayNumber(p.date));
+    return Array.from({ length: weeks }, (_, i) => days.filter((d) => d <= endDay - 7 * i && d > endDay - 7 * (i + 1)).length);
+  }
+
+  // 한 주의 상태. 측정이 모자란 주는 값이 있어도 판정하지 않는다(unknown).
+  function weekState(lossPct, weighIns, rules = WEEKLY_RULES) {
+    if (lossPct === null || weighIns < rules.minWeighInsPerWeek) return 'unknown';
+    if (lossPct > rules.fastPct) return 'fast';
+    if (lossPct >= rules.plateauPct) return 'ok';
+    return lossPct <= -rules.plateauPct ? 'gain' : 'flat';
+  }
+
+  // 화면의 주간 감량률 패널이 쓰는 값. weeks[0]이 가장 최근 주다. endDay를 주지 않으면 요약의 마지막 날이다.
+  // plateau: true(정체) / false / null(측정이 모자라 판단할 수 없음). tooFast는 최근 주가 판정할 수 있고 1%를 넘었을 때다.
+  function weeklyRate(summary, weeks = 4, endDay = null) {
+    const daily = summary?.series?.daily || [];
+    const ewma = summary?.series?.ewma || [];
+    if (!daily.length) return null;
+    const end = endDay ?? dayNumber(daily[daily.length - 1].date);
+    const byDay = trendByDay(ewma);
+    const losses = weeklyLosses(ewma, end, weeks);
+    const counts = weighInsPerWeek(daily, end, weeks);
+    const rows = losses.map((lossPct, i) => {
+      const startKg = trendOn(byDay, end - 7 * (i + 1));
+      const endKg = trendOn(byDay, end - 7 * i);
+      return {
+        from: dayIso(end - 7 * (i + 1) + 1),
+        to: dayIso(end - 7 * i),
+        lossPct,
+        changeKg: startKg === null || endKg === null ? null : endKg - startKg,
+        weighIns: counts[i],
+        state: weekState(lossPct, counts[i]),
+      };
+    });
+    const judged = rows.slice(0, WEEKLY_RULES.plateauWeeks);
+    const measuredEnough = judged.length === WEEKLY_RULES.plateauWeeks && judged.every((week) => week.state !== 'unknown');
+    return {
+      weeks: rows,
+      measuredEnough,
+      plateau: measuredEnough ? judged.every((week) => week.lossPct < WEEKLY_RULES.plateauPct) : null,
+      tooFast: rows[0].state === 'fast',
+    };
+  }
+
   window.GWAppHelpers = {
     THEME,
+    WEEKLY_RULES,
+    trendOn,
+    weeklyLosses,
+    weighInsPerWeek,
+    weekState,
+    weeklyRate,
     fmtKg,
     fmtKgBare,
     fmtWeekly,

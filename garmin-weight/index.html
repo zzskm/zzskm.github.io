@@ -6,11 +6,11 @@
   <title>체중 대시보드</title>
   <!-- 공개 저장소·Pages라 누구나 볼 수 있다. 검색 노출만 막는다(2026-11-25 사용자 결정). -->
   <meta name="robots" content="noindex" />
-  <link rel="icon" href="./icons/icon.svg?v=20261203a" type="image/svg+xml" />
-  <link rel="icon" href="./icons/icon-192.png?v=20261203a" type="image/png" sizes="192x192" />
+  <link rel="icon" href="./icons/icon.svg?v=20261203b" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png?v=20261203b" type="image/png" sizes="192x192" />
   <!-- iOS 홈 화면 아이콘은 PNG만 쓴다(W5). -->
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261203a" sizes="180x180" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261203a" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261203b" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261203b" />
   <meta name="theme-color" content="#F5F2F0" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -24,7 +24,7 @@
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet" media="print" onload="this.media='all'" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
   <!-- 고정폭 글꼴은 700 굵기만 쓴다. Google Fonts CSS는 브라우저마다 달라 SRI를 걸 수 없다. -->
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" crossorigin="anonymous" />
-  <link rel="stylesheet" href="./style.css?v=20261203a" />
+  <link rel="stylesheet" href="./style.css?v=20261203b" />
 </head>
 <body>
   <div class="app" data-state="loading">
@@ -53,7 +53,7 @@
       <div class="hero-top">
         <span class="hero-badge hero-badge--neutral" id="statusBadge">불러오는 중</span>
         <span class="hero-status-reason" id="statusReason"></span>
-        <span class="hero-last">최근 <b id="lastEntry">–</b></span>
+        <span class="hero-last">마지막 측정 <b id="lastEntry">–</b></span>
       </div>
       <div class="hero-main">
         <h1 class="hero-title">
@@ -106,6 +106,26 @@
         <p class="insight-headline" id="insightHeadline"></p>
         <p class="insight-lines" id="insightLines"></p>
       </div>
+    </section>
+
+    <!-- 주간 감량률: 추세 체중의 7일 변화(%)를 최근 4주에 대해 보여 준다(enhancements.js). 기준은 app.helpers.js의 WEEKLY_RULES다.
+         비공개 기록이 열려 있으면 그 요약(#privateBrief)이 아래에 붙는다(private-log.js). -->
+    <section class="panel weekly-panel" id="weeklyPanel" hidden>
+      <div class="panel-head">
+        <div class="panel-head-bar">
+          <div class="panel-head-badge">W</div>
+          <div>
+            <p class="eyebrow eyebrow-tight">추세 체중 기준 · 최근 4주</p>
+            <h2 class="panel-head-title">주간 감량률</h2>
+          </div>
+          <p class="weekly-verdict" id="weeklyVerdict" role="status"></p>
+        </div>
+      </div>
+      <div class="weekly-body">
+        <ol class="weekly-rows" id="weeklyRows"></ol>
+        <p class="weekly-note" id="weeklyNote"></p>
+      </div>
+      <div id="privateBrief" class="weekly-private" hidden></div>
     </section>
 
     <div class="dashboard-grid">
@@ -291,6 +311,12 @@
             <span class="tile-sub" id="bodyFatDelta"></span>
           </div>
           <div class="tile">
+            <span class="tile-label">근육량</span>
+            <span class="tile-num" id="muscleMass">–</span>
+            <span class="tile-unit">KG</span>
+            <span class="tile-sub" id="muscleMassDelta"></span>
+          </div>
+          <div class="tile">
             <span class="tile-label">내장지방</span>
             <span class="tile-num" id="visceralFat">–</span>
             <span class="tile-unit">LV</span>
@@ -304,11 +330,7 @@
             <span class="tile-label">운동시간</span>
             <span class="tile-num" id="exerciseMinutes">–</span>
             <span class="tile-unit">분 · 7일</span>
-          </div>
-          <div class="tile">
-            <span class="tile-label">활동일수</span>
-            <span class="tile-num" id="activeDays">–</span>
-            <span class="tile-unit">일 · 7일</span>
+            <span class="tile-sub">활동 <span id="activeDays">–</span>일</span>
           </div>
           <div class="tile">
             <span class="tile-label">평균걸음</span>
@@ -386,10 +408,10 @@
   <!-- W1: async라 CDN이 늦거나 막혀도 페이지를 막지 않는다. app.js는 숫자를 먼저 보여 주고 차트는 이 스크립트가 오면 그린다.
        못 받으면 표시를 남긴다(onerror). app.js가 그 표시를 보고, 다시 불러올 때 같은 주소로 새 태그를 넣어 다시 받는다. -->
   <script async id="chartLib" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js" integrity="sha384-tgbB5AKnszdcfwcZtTfuhR3Ko1XZdlDfsLtkxiiAZiVkkXCkFmp+FQFh+V/UTo54" crossorigin="anonymous" onerror="this.dataset.failed='true'"></script>
-  <script defer src="./app.helpers.js?v=20261203a"></script>
-  <script defer src="./app.js?v=20261203a"></script>
-  <script defer src="./enhancements.js?v=20261203a"></script>
-  <script defer src="./private-log.js?v=20261203a"></script>
+  <script defer src="./app.helpers.js?v=20261203b"></script>
+  <script defer src="./app.js?v=20261203b"></script>
+  <script defer src="./enhancements.js?v=20261203b"></script>
+  <script defer src="./private-log.js?v=20261203b"></script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));}</script>
 </body>
 </html>

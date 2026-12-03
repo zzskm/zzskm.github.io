@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   // null과 빈 문자열은 숫자가 아니다(Number(null)은 0이라 그대로 넘기면 참이 된다).
   const isFiniteNumber = (v) => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
-  const { fmtWeekly, modelLabel } = window.GWAppHelpers;
+  const { fmtWeekly, modelLabel, weeklyRate, fmtDateShort, WEEKLY_RULES } = window.GWAppHelpers;
 
   function isLowConfidence(summary) {
     return summary?.modelDiagnostics?.confidence?.level === 'low';
@@ -61,6 +61,9 @@
     const caveat = longRangeCaveat(summary);
     const muted = lowConfidence || spread < 0.2;
     scenarios.classList.toggle('is-muted', muted);
+    // 신뢰도가 낮거나 3개월 예측이 "변화 없음"보다 못하면 카드를 작게 줄이고 몸·활동 타일 아래로 내린다.
+    // 예측을 숨기지는 않는다(값과 선택은 그대로다).
+    scenarios.closest('.scenarios-panel')?.classList.toggle('is-compact', hasWeights(summary) && (lowConfidence || Boolean(caveat)));
 
     // 안내 문구는 .scenarios 밖(패널 머리)에 있다. 예전에는 .scenarios 안에서 찾아 문구가 한 번도 바뀌지 않았다(재검토 FE3).
     const hint = $('scenariosHint');
@@ -219,7 +222,91 @@
     }
   }
 
+  // ---------- 주간 감량률 패널 ----------
+  // 체중 변화의 부호로 적는다: 감량 −0.42%, 증가 +0.30%. 반올림해서 0이면 ±0.00%다.
+  function fmtPctChange(lossPct) {
+    if (!Number.isFinite(lossPct)) return '–';
+    const magnitude = Math.abs(lossPct).toFixed(2);
+    if (Number(magnitude) === 0) return `±${magnitude}%`;
+    return `${lossPct > 0 ? '−' : '+'}${magnitude}%`;
+  }
+
+  const WEEK_STATE_LABELS = { fast: '빠름', ok: '적정', flat: '정체 수준', gain: '증가', unknown: '측정 부족' };
+  // 막대의 가로축: 감량률 −0.5%(증가)에서 +1.5%까지. 0은 왼쪽에서 25%에 있다.
+  const TRACK_MIN = -0.5;
+  const TRACK_MAX = 1.5;
+  const trackPos = (lossPct) => ((Math.max(TRACK_MIN, Math.min(TRACK_MAX, lossPct)) - TRACK_MIN) / (TRACK_MAX - TRACK_MIN)) * 100;
+
+  function weeklyVerdict(rate) {
+    const latest = rate.weeks[0];
+    const judged = rate.weeks.slice(0, WEEKLY_RULES.plateauWeeks);
+    if (rate.tooFast) return { tone: 'warn', text: `빠름 · 최근 7일 ${fmtPctChange(latest.lossPct)} (기준 ${WEEKLY_RULES.fastPct}%)` };
+    if (rate.plateau === null) {
+      const short = judged.filter((week) => week.state === 'unknown').length;
+      return { tone: 'unknown', text: `판단할 수 없음 · 최근 ${WEEKLY_RULES.plateauWeeks}주 중 ${short}주가 측정 ${WEEKLY_RULES.minWeighInsPerWeek}회 미만` };
+    }
+    if (rate.plateau) return { tone: 'warn', text: `정체 · ${WEEKLY_RULES.plateauWeeks}주 연속 ${WEEKLY_RULES.plateauPct}% 미만` };
+    return { tone: 'ok', text: `정체 아님 · 최근 7일 ${fmtPctChange(latest.lossPct)}` };
+  }
+
+  function weeklyRow(week, reference) {
+    const hasValue = week.weighIns > 0 && Number.isFinite(week.lossPct);
+    const when = `${fmtDateShort(week.from, reference)}~${fmtDateShort(week.to, reference)}`;
+    const track = node('span', 'weekly-track', null, [node('span', 'weekly-band'), node('span', 'weekly-zero')]);
+    if (hasValue) {
+      const bar = node('span', 'weekly-bar');
+      const zero = trackPos(0);
+      const at = trackPos(week.lossPct);
+      bar.style.left = `${Math.min(zero, at).toFixed(2)}%`;
+      bar.style.width = `${Math.max(Math.abs(at - zero), 0.8).toFixed(2)}%`;
+      track.appendChild(bar);
+    }
+    const value = hasValue ? fmtPctChange(week.lossPct) : '–';
+    const label = WEEK_STATE_LABELS[week.state];
+    const row = node('li', 'weekly-row', null, [
+      node('span', 'weekly-when', when),
+      track,
+      node('span', 'weekly-value', value),
+      node('span', 'weekly-meta', `측정 ${week.weighIns}회`),
+      node('span', 'weekly-state', label),
+    ]);
+    row.dataset.state = week.state;
+    const kg = hasValue && Number.isFinite(week.changeKg) ? `, 추세 체중 ${week.changeKg > 0 ? '+' : week.changeKg < 0 ? '−' : '±'}${Math.abs(week.changeKg).toFixed(2)}kg` : '';
+    const text = `${when}: ${hasValue ? `주간 변화 ${value}${kg}` : '변화를 알 수 없음'}, 측정 ${week.weighIns}회, ${label}`;
+    row.title = text;
+    track.setAttribute('role', 'img');
+    track.setAttribute('aria-label', text);
+    return row;
+  }
+
+  function renderWeeklyRate(summary) {
+    const panel = $('weeklyPanel');
+    if (!panel) return;
+    const rate = hasWeights(summary) ? weeklyRate(summary, 4) : null;
+    panel.hidden = !rate;
+    if (!rate) return;
+    const daily = summary.series.daily;
+    const reference = daily[daily.length - 1].date;
+    // 기록이 시작되기 전의 주는 줄로 만들지 않는다(이력이 4주에 못 미칠 때).
+    const shown = rate.weeks.filter((week) => week.to >= daily[0].date);
+    $('weeklyRows').replaceChildren(...shown.map((week) => weeklyRow(week, reference)));
+    const verdict = weeklyVerdict(rate);
+    const verdictEl = $('weeklyVerdict');
+    verdictEl.textContent = verdict.text;
+    verdictEl.dataset.tone = verdict.tone;
+    const recent = rate.weeks[0].weighIns;
+    const need = WEEKLY_RULES.minWeighInsPerWeek;
+    const lead = recent < need ? `최근 7일에 ${recent}회 쟀습니다(${need}회부터 판정). ` : '';
+    $('weeklyNote').replaceChildren(
+      node('span', 'weekly-note-lead', lead),
+      node('span', 'weekly-legend-swatch'),
+      document.createTextNode(` 색 띠는 주 ${WEEKLY_RULES.plateauPct}~${WEEKLY_RULES.fastPct}% 감량 구간, 세로선은 변화 없음입니다. `
+        + `${WEEKLY_RULES.plateauPct}% 미만이 ${WEEKLY_RULES.plateauWeeks}주 이어지면 정체, ${WEEKLY_RULES.fastPct}%를 넘으면 빠름으로 봅니다.`),
+    );
+  }
+
   function renderSummaryMode(summary) {
+    renderWeeklyRate(summary);
     renderScenarioState(summary);
     renderModelAudit(summary);
     renderPredictionGuard(summary);
