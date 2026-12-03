@@ -101,6 +101,7 @@ EXISTING = {
     "date": DAY, "weight_kg": 84.1, "weight_measure_count": 1, "exercise_minutes": 45.0, "exercise_calories": 400.0,
     "activity_count": 1, "steps": 7000, "sleep_hours": 6.5, "resting_hr": 60.0, "visceral_fat": 20.0, "metabolic_age": None,
     "body_fat_percent": 29.3, "sleep_score": 75, "training_load_acute": None, "exercise_source": "activity",
+    "muscle_mass_kg": None,
 }
 
 
@@ -396,7 +397,7 @@ class ExerciseSourceTests(unittest.TestCase):
             sync_garmin.write_rows(path, {DAY: {**EXISTING, "exercise_source": "intensity"},
                                           "2026-11-23": {**EXISTING, "date": "2026-11-23", "exercise_source": None}})
             text = path.read_text(encoding="utf-8")
-            self.assertTrue(text.splitlines()[0].endswith(",exercise_source"))
+            self.assertEqual(sync_garmin.CSV_HEADERS, text.splitlines()[0].split(","))
             rows = sync_garmin.load_existing_rows(path)
             path.write_text(text.replace(",intensity", ",bogus"), encoding="utf-8")
             bogus = sync_garmin.load_existing_rows(path)
@@ -1544,6 +1545,100 @@ class TrainingLoadTests(unittest.TestCase):
         report = sync_garmin.build_probe_report(result, {DAY: dict(self.WITH_LOAD)}, "token", [DAY])
         self.assertEqual({"value": 0, "none": 0, "failed": 0, "skipped": 1}, report["fields"]["training_load_acute"])
         self.assertEqual({"value": 1, "none": 0, "failed": 0}, report["fields"]["steps"])
+
+
+class RangeGarmin:
+    """체성분 기간 조회만 흉내 낸다. fail_on번째 호출부터 예외를 낸다."""
+
+    def __init__(self, items: list[dict], fail_on: int | None = None) -> None:
+        self.items = items
+        self.fail_on = fail_on
+        self.calls: list[tuple[str, str]] = []
+
+    def get_body_composition(self, start, end=None):
+        self.calls.append((start, end))
+        if self.fail_on is not None and len(self.calls) >= self.fail_on:
+            raise FakeApiError(500)
+        return {"dateWeightList": [item for item in self.items if start <= item["calendarDate"] <= end]}
+
+
+class MuscleMassTests(unittest.TestCase):
+    """근육량(2026-12-03): 체성분 응답의 그램 값을 kg으로 받고, 칸이 생기기 전의 날은 기간 조회로 채운다."""
+
+    WINDOW = ["2026-06-28", "2026-06-29", "2026-06-30"]
+
+    @staticmethod
+    def _rows(days: int = 150) -> dict[str, dict]:
+        """2026-02-01부터 150일(06-30까지). 사흘에 하루는 재지 않았고, 처음 20일은 체성분 없이 체중만 있다."""
+        first = sync_garmin.date(2026, 2, 1)
+        rows = {}
+        for i in range(days):
+            day = (first + sync_garmin.timedelta(days=i)).isoformat()
+            measured = i % 3 != 0
+            rows[day] = {**EXISTING, "date": day, "weight_kg": 84.0 if measured else None,
+                         "body_fat_percent": 29.0 if measured and i >= 20 else None}
+        return rows
+
+    @staticmethod
+    def _items(rows: dict[str, dict]) -> list[dict]:
+        items = []
+        for day, row in rows.items():
+            if row["body_fat_percent"] is not None:
+                items.append({"calendarDate": day, "weight": 84000.0, "muscleMass": 61000})
+        # 하루에 두 번 잰 날은 평균이다. 근육량이 없는 측정과 터무니없는 값은 버린다.
+        items.append({"calendarDate": "2026-03-02", "weight": 84000.0, "muscleMass": 62000})
+        items.append({"calendarDate": "2026-03-03", "weight": 84000.0, "muscleMass": None})
+        items.append({"calendarDate": "2026-03-05", "weight": 84000.0, "muscleMass": 900000})
+        return items
+
+    def test_grams_and_kg_are_both_read(self) -> None:
+        extract = sync_garmin.extract_body_metrics
+        self.assertEqual(61.23, extract({"totalAverage": {"weight": 83900.0, "muscleMass": 61234}})["muscle_mass_kg"])
+        self.assertEqual(61.2, extract({"totalAverage": {"weight": 83900.0, "muscleMass": 61.2}})["muscle_mass_kg"])
+        for raw in (None, 0, 5, 400000, "x"):
+            with self.subTest(raw=raw):
+                self.assertIsNone(extract({"totalAverage": {"weight": 83900.0, "muscleMass": raw}})["muscle_mass_kg"])
+
+    def test_daily_sync_stores_it_and_a_failed_call_keeps_the_old_value(self) -> None:
+        client = FakeGarmin()
+        client.get_body_composition = lambda day: {"totalAverage": {"weight": 83900.0, "muscleMass": 61234}, "dateWeightList": [{}]}
+        result, _ = _sync_one(client)
+        self.assertEqual(61.23, result.rows[DAY]["muscle_mass_kg"])
+        kept, _ = _sync_one(FakeGarmin(fail=("get_body_composition",)), existing={**EXISTING, "muscle_mass_kg": 60.5})
+        self.assertEqual(60.5, kept.rows[DAY]["muscle_mass_kg"])
+
+    def test_history_is_filled_from_range_queries(self) -> None:
+        rows = self._rows()
+        client = RangeGarmin(self._items(rows))
+        log = sync_garmin.CallLog()
+        stats = sync_garmin.backfill_muscle_mass(client, rows, self.WINDOW, log)
+        # 02-02부터 06-27까지를 60일씩 세 번에 받는다. 창(06-28~06-30)의 날은 하루치 수집이 맡는다.
+        self.assertEqual([("2026-02-02", "2026-04-02"), ("2026-04-03", "2026-06-01"), ("2026-06-02", "2026-06-27")], client.calls)
+        filled = {day for day, row in rows.items() if row["muscle_mass_kg"] is not None}
+        expected = {day for day, row in rows.items() if row["body_fat_percent"] is not None and day not in self.WINDOW}
+        self.assertEqual(expected, filled)
+        self.assertEqual({"status": "ok", "filled": len(expected), "calls": 3}, {k: stats[k] for k in ("status", "filled", "calls")})
+        self.assertEqual(61.5, rows["2026-03-02"]["muscle_mass_kg"], "two weigh-ins on a day are averaged")
+        self.assertEqual(61.0, rows["2026-03-05"]["muscle_mass_kg"], "an implausible value is ignored")
+        self.assertEqual({"ok": 0, "empty": 0, "failed": 0}, log.totals(), "range calls stay out of the sync statistics")
+        # 한 번 채워지면 다시 부르지 않는다.
+        again = RangeGarmin(self._items(rows))
+        self.assertEqual("skipped", sync_garmin.backfill_muscle_mass(again, rows, self.WINDOW, log)["status"])
+        self.assertEqual([], again.calls)
+
+    def test_a_failed_range_fills_nothing(self) -> None:
+        rows = self._rows()
+        client = RangeGarmin(self._items(rows), fail_on=2)
+        with self.assertLogs(sync_garmin.LOGGER, "WARNING"):
+            stats = sync_garmin.backfill_muscle_mass(client, rows, self.WINDOW, sync_garmin.CallLog())
+        self.assertEqual(("failed", 0), (stats["status"], stats["filled"]))
+        self.assertTrue(all(row["muscle_mass_kg"] is None for row in rows.values()))
+
+    def test_nothing_to_do_without_body_composition_days(self) -> None:
+        rows = {day: {**row, "body_fat_percent": None} for day, row in self._rows().items()}
+        client = RangeGarmin([])
+        self.assertEqual("skipped", sync_garmin.backfill_muscle_mass(client, rows, self.WINDOW, sync_garmin.CallLog())["status"])
+        self.assertEqual([], client.calls)
 
 
 if __name__ == "__main__":

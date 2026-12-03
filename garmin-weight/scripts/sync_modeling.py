@@ -830,15 +830,25 @@ def detect_plateau(
     threshold_kg_per_week: float = 0.05,
     min_days: int = 14,
     rows: list[dict[str, Any]] | None = None,
+    measured_until: str | None = None,
 ) -> dict[str, Any]:
     """EWMA가 14일 동안 평평하면(_is_flat_window) 정체다.
 
     durationDays는 실제로 이어진 정체 길이다: 끝에서부터 14일 창을 하루씩 뒤로 옮기며 모두 기준 안인 구간의 처음부터 센다(M7).
     예전에는 고정 창 양 끝의 차이라서 항상 13이었다.
     rows가 있으면(기능 스위치 plateauLoadClassification) 같은 기간 급성 부하로 glycogen/metabolic을 나눈다.
+
+    measured_until(마지막 체중 측정일)을 주면 그 날까지의 추세로만 판정한다. 측정이 없는 날의 EWMA는 앞의 값을
+    그대로 잇기 때문에, 측정이 며칠 끊기면 그 평평한 꼬리가 14일 창을 채워 정체가 아닌 구간도 정체로 나왔다
+    (2026-12-03: 7일 동안 측정이 없었는데 "16일째 평평"이라고 했다). 길이도 마지막 측정일까지만 센다.
+    추세 배지의 조건(요약의 마지막 날 기준 최근 7일 기울기)도 함께 만족해야 하는 것은 그대로다.
     """
     points = [p for p in ewma_series if p.get("valueKg") is not None]
     empty = {"detected": False, "startDate": None, "durationDays": 0, "weeklyChangeDelta": None, "type": None}
+    full_map = {p["date"]: p["valueKg"] for p in points}
+    latest_day = points[-1]["date"] if points else None
+    if measured_until is not None:
+        points = [p for p in points if p["date"] <= measured_until]
     if len(points) < min_days:
         return empty
 
@@ -847,6 +857,10 @@ def detect_plateau(
         return empty
     ewma_map = {p["date"]: p["valueKg"] for p in points}
     detected = _is_flat_window(points[-min_days:], ewma_map, threshold_kg_per_week)
+    if detected and latest_day != points[-1]["date"]:
+        # 측정 뒤로 이어 붙은 날이 있다. 배지가 보는 기울기(마지막 날 기준)도 평평해야 문구와 배지가 어긋나지 않는다.
+        raw, _ = _slope_over_window(full_map, date.fromisoformat(latest_day), RECENT_SLOPE_DAYS, min_points=RECENT_SLOPE_MIN_POINTS)
+        detected = raw is not None and abs(round(-raw * 7, 4)) < threshold_kg_per_week
     start_index = len(points) - min_days
     if detected:
         while start_index > 0 and _is_flat_window(points[start_index - 1:start_index - 1 + min_days], ewma_map, threshold_kg_per_week):
@@ -854,6 +868,8 @@ def detect_plateau(
 
     plateau_type: str | None = None
     if detected and rows:
+        if measured_until is not None:
+            rows = [r for r in rows if r["date"] <= measured_until]
         loads = [parse_int(r.get("training_load_acute")) for r in rows[-min_days:]]
         loads = [v for v in loads if v is not None]
         if len(loads) >= 7:
@@ -874,6 +890,8 @@ def detect_plateau(
 
 PRIOR_LOSS_KG = 1.0
 PRIOR_LOSS_LOOKBACK_DAYS = 56
+# 마지막 체중 측정 뒤 이만큼 지나면 측정이 끊긴 것으로 본다. 화면(app.js)의 기준과 같다.
+STALE_MEASUREMENT_DAYS = 3
 
 
 def classify_trend_state(
@@ -912,12 +930,17 @@ def build_insight(
     remaining_kg: float | None = None,
     weight_date: str | None = None,
     latest_date: str | None = None,
+    days_since: int | None = None,
 ) -> dict[str, Any]:
     """상태별 안내 문구. 프런트는 그대로 보여 준다(M7).
 
     current_kg는 가장 최근 측정값이고 weight_date는 그 날짜다. latest_date(요약의 마지막 날)와 같을 때만 "오늘"이라고 쓴다.
     아침 수집은 오늘 체중이 들어오기 전에 돌므로 대부분 어제나 그 전의 값이다(재검토 MD7).
+
+    days_since(마지막 측정 뒤 지난 날 수)가 STALE_MEASUREMENT_DAYS 이상이면 그 사실이 첫 줄이다(stale). 측정이 없는
+    동안의 추세는 마지막 값을 이은 것이라, 그동안 "변하지 않았다"는 말은 하지 않는다.
     """
+    stale = days_since is not None and days_since >= STALE_MEASUREMENT_DAYS
     lines: list[str] = []
     if ewma_kg is not None and current_kg is not None:
         diff = round(current_kg - ewma_kg, 2)
@@ -936,12 +959,16 @@ def build_insight(
     days = (plateau or {}).get("durationDays", 0)
     remaining = f" 목표까지 {remaining_kg:.1f}kg 남았습니다." if remaining_kg is not None and remaining_kg > 0 else ""
     if state == "plateau_after_loss":
+        flat = f"마지막 측정까지 {days}일 동안 추세가 평평했습니다" if stale else f"{days}일째 추세가 평평합니다"
         lines.append(
-            f"앞서 {trend['priorLossKg']:.1f}kg 줄어든 뒤 {days}일째 추세가 평평합니다. "
+            f"앞서 {trend['priorLossKg']:.1f}kg 줄어든 뒤 {flat}. "
             "감량 뒤 몸이 적응하는 흔한 구간일 수 있어요. 운동량이나 식단을 조금 바꿔 보세요."
         )
     elif state == "plateau_no_loss":
-        lines.append(f"{days}일째 체중 추세가 평평합니다.{remaining}")
+        if stale:
+            lines.append(f"마지막 측정까지 {days}일 동안 체중 추세가 평평했습니다.{remaining}")
+        else:
+            lines.append(f"{days}일째 체중 추세가 평평합니다.{remaining}")
     elif state == "gaining":
         rate = abs(weekly_loss_rate) if weekly_loss_rate is not None else None
         pace = f"주 {rate:.2f}kg씩 " if rate is not None else ""
@@ -951,7 +978,10 @@ def build_insight(
         else:
             lines.append(f"최근 추세가 {pace}늘고 있어 목표에서 멀어지는 중입니다. 식사량과 활동량을 점검해 보세요.")
     elif state == "maintaining":
-        lines.append(f"체중 추세가 거의 변하지 않고 있습니다(주 ±0.05kg 이내).{remaining}")
+        if not stale:
+            lines.append(f"체중 추세가 거의 변하지 않고 있습니다(주 ±0.05kg 이내).{remaining}")
+        elif remaining:
+            lines.append(remaining.strip())
     elif state == "losing" and intensity:
         level = intensity.get("level")
         pct = intensity.get("weeklyPct")
@@ -962,7 +992,11 @@ def build_insight(
         elif level == "conservative":
             lines.append("느리지만 꾸준히 줄고 있습니다. 오래 유지하기 좋은 속도입니다.")
 
-    return {"headline": lines[0] if lines else None, "lines": lines, "state": state}
+    if stale and weight_date is not None:
+        measured = date.fromisoformat(weight_date)
+        lines.insert(0, f"마지막 체중 측정({measured.month}/{measured.day}) 뒤 {days_since}일이 지났습니다. "
+                        "새 측정이 들어올 때까지 추세는 그날 값에 머뭅니다.")
+    return {"headline": lines[0] if lines else None, "lines": lines, "state": state, "stale": stale}
 
 
 OUTLIER_WINDOW_DAYS = 60
