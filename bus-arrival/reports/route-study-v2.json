@@ -507,6 +507,32 @@
       "eligible_for_alert_use": false
     },
     {
+      "route_id": 204000056,
+      "route_name": "4500",
+      "sta_order": 83,
+      "observed_days": 26,
+      "vehicle_events": 162,
+      "labelled_events": 156,
+      "matched": 89,
+      "nonmatched": 67,
+      "censored": 6,
+      "proxy_hit_rate": 0.571,
+      "target_absent_at_first_signal": 69,
+      "simultaneous_eta_pairs": 93,
+      "candidate_eta_before_target_eta": 44,
+      "median_simultaneous_lead_min": -0.22,
+      "forward_date_test": {
+        "status": "screening_only",
+        "test_events": 74,
+        "candidate_hit_rate": 0.568,
+        "time_only_hit_rate": 0.687,
+        "difference_pp": -11.9,
+        "train_days": 15,
+        "test_days": 11
+      },
+      "eligible_for_alert_use": false
+    },
+    {
       "route_id": 204000076,
       "route_name": "382",
       "sta_order": 55,
@@ -528,32 +554,6 @@
         "time_only_hit_rate": 0.617,
         "difference_pp": -16.4,
         "train_days": 16,
-        "test_days": 11
-      },
-      "eligible_for_alert_use": false
-    },
-    {
-      "route_id": 204000056,
-      "route_name": "4500",
-      "sta_order": 83,
-      "observed_days": 26,
-      "vehicle_events": 162,
-      "labelled_events": 155,
-      "matched": 89,
-      "nonmatched": 66,
-      "censored": 7,
-      "proxy_hit_rate": 0.574,
-      "target_absent_at_first_signal": 69,
-      "simultaneous_eta_pairs": 93,
-      "candidate_eta_before_target_eta": 44,
-      "median_simultaneous_lead_min": -0.22,
-      "forward_date_test": {
-        "status": "screening_only",
-        "test_events": 73,
-        "candidate_hit_rate": 0.575,
-        "time_only_hit_rate": 0.693,
-        "difference_pp": -11.7,
-        "train_days": 15,
         "test_days": 11
       },
       "eligible_for_alert_use": false
@@ -764,5 +764,5 @@
     }
   ],
   "warning": "ETA and 3100 disappearance are not real arrival ground truth. Same-day events correlate; date holdout is screening, not safety validation. Never use this study to delay or suppress existing alerts.",
-  "generated_at": "2026-12-04T19:02:18.882808+09:00"
+  "generated_at": "2026-12-04T19:03:14.348477+09:00"
 }
