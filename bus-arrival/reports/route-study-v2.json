@@ -8,9 +8,9 @@
   "arrival_truth": "target_api_derived_proxy_not_measured_arrival",
   "poll_coverage_max_gap_sec": 180,
   "window_minutes": 20,
-  "observed_station_list_polls": 3361,
+  "observed_station_list_polls": 3362,
   "prediction_poll_days": 53,
-  "discarded_signal_rows": 85567,
+  "discarded_signal_rows": 85597,
   "candidate_routes": [
     {
       "route_id": 204000017,
@@ -43,14 +43,14 @@
       "route_name": "350",
       "sta_order": 62,
       "observed_days": 27,
-      "vehicle_events": 541,
+      "vehicle_events": 542,
       "labelled_events": 509,
       "matched": 274,
       "nonmatched": 235,
-      "censored": 32,
+      "censored": 33,
       "proxy_hit_rate": 0.538,
       "target_absent_at_first_signal": 288,
-      "simultaneous_eta_pairs": 253,
+      "simultaneous_eta_pairs": 254,
       "candidate_eta_before_target_eta": 176,
       "median_simultaneous_lead_min": 3.67,
       "forward_date_test": {
@@ -69,16 +69,16 @@
       "route_name": "330",
       "sta_order": 51,
       "observed_days": 27,
-      "vehicle_events": 469,
+      "vehicle_events": 470,
       "labelled_events": 430,
       "matched": 221,
       "nonmatched": 209,
-      "censored": 39,
+      "censored": 40,
       "proxy_hit_rate": 0.514,
       "target_absent_at_first_signal": 271,
-      "simultaneous_eta_pairs": 198,
+      "simultaneous_eta_pairs": 199,
       "candidate_eta_before_target_eta": 131,
-      "median_simultaneous_lead_min": 2.51,
+      "median_simultaneous_lead_min": 2.48,
       "forward_date_test": {
         "status": "screening_only",
         "test_events": 198,
@@ -764,5 +764,5 @@
     }
   ],
   "warning": "ETA and 3100 disappearance are not real arrival ground truth. Same-day events correlate; date holdout is screening, not safety validation. Never use this study to delay or suppress existing alerts.",
-  "generated_at": "2026-12-04T18:20:44.045850+09:00"
+  "generated_at": "2026-12-04T18:21:41.073003+09:00"
 }
