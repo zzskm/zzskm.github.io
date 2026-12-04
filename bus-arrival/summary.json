@@ -94,7 +94,7 @@
     "quick_reappearance": 5,
     "overlapping_trip": 0,
     "alternate_source_rows": 3615,
-    "prediction_rows": 10726,
+    "prediction_rows": 10728,
     "arrival_rows": 281,
     "short_track_trips": 19,
     "reasons": {
@@ -107,7 +107,7 @@
     "matched_trips": 269,
     "eligible_trips": 255,
     "api_signal_trips": 2,
-    "no_bus_rows": 5002,
+    "no_bus_rows": 5004,
     "unmatched_vehicle_rows": 3615,
     "window_days": 42
   },
@@ -180,17 +180,17 @@
     ],
     "source": "historical_not_realtime"
   },
-  "generated_at": "2026-12-04T16:52:46.769156+09:00",
+  "generated_at": "2026-12-04T16:54:53.311873+09:00",
   "latest": {
-    "ts_kst": "2026-12-04T16:52:30+09:00",
+    "ts_kst": "2026-12-04T16:54:30+09:00",
     "vehId": "",
     "plateNo": "",
     "predict_sec": "",
     "remain_seat": "",
     "state_cd": "",
-    "flag": "",
+    "flag": "PASS",
     "location_no": "",
-    "source": "naver"
+    "source": "gbis_web"
   },
   "latest_valid": {
     "ts_kst": "2026-12-04T16:48:00+09:00",
@@ -208,9 +208,9 @@
     "min_predict_sec": 60,
     "avg_predict_sec": 624
   },
-  "prediction_samples": 15019,
+  "prediction_samples": 15021,
   "valid_prediction_samples": 7919,
-  "no_bus_samples": 7069,
+  "no_bus_samples": 7071,
   "invalid_samples": 31,
   "arrival_records": 458,
   "departure_reasons": {
@@ -478,28 +478,6 @@
     }
   },
   "recent_predictions": [
-    {
-      "ts_kst": "2026-12-04T16:36:00+09:00",
-      "vehId": "204003591",
-      "plateNo": "경기70아6517",
-      "predict_sec": "893",
-      "remain_seat": "44",
-      "state_cd": "0",
-      "flag": "PASS",
-      "location_no": "2",
-      "source": "official"
-    },
-    {
-      "ts_kst": "2026-12-04T16:36:30+09:00",
-      "vehId": "204003591",
-      "plateNo": "경기70아6517",
-      "predict_sec": "613",
-      "remain_seat": "44",
-      "state_cd": "",
-      "flag": "",
-      "location_no": "2",
-      "source": "naver"
-    },
     {
       "ts_kst": "2026-12-04T16:37:00+09:00",
       "vehId": "204003591",
@@ -807,6 +785,28 @@
       "flag": "",
       "location_no": "",
       "source": "naver"
+    },
+    {
+      "ts_kst": "2026-12-04T16:53:30+09:00",
+      "vehId": "",
+      "plateNo": "",
+      "predict_sec": "",
+      "remain_seat": "",
+      "state_cd": "",
+      "flag": "PASS",
+      "location_no": "",
+      "source": "gbis_web"
+    },
+    {
+      "ts_kst": "2026-12-04T16:54:30+09:00",
+      "vehId": "",
+      "plateNo": "",
+      "predict_sec": "",
+      "remain_seat": "",
+      "state_cd": "",
+      "flag": "PASS",
+      "location_no": "",
+      "source": "gbis_web"
     }
   ],
   "recent_arrivals": [
