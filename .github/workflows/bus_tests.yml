@@ -46,7 +46,7 @@ jobs:
         run: node scripts/check-node-runtime.mjs
       - name: Install test dependencies
         run: |
-          python -m pip install -c security-constraints.txt pytest playwright
+          python -m pip install -c security-constraints.txt pytest playwright cryptography
           python -m playwright install --with-deps chromium
       - name: Check Brotli runtime
         run: python scripts/check-brotli-runtime.py

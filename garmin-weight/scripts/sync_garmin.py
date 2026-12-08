@@ -130,8 +130,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="garmin-weight/config.json")
     parser.add_argument("--output-csv", default="garmin-weight/data/daily_metrics.csv")
-    parser.add_argument("--output-csv-enc", default="garmin-weight/data/daily_metrics.enc.json",
-                        help="Encrypted daily metrics envelope written instead of --output-csv when VAULT_ME_KEY is set.")
+    parser.add_argument("--output-csv-enc", default=None,
+                        help="Encrypted daily metrics envelope written instead of --output-csv when VAULT_ME_KEY is set. Defaults to --output-csv with .enc.json suffix.")
     parser.add_argument("--output-summary", default="garmin-weight/data/summary.json")
     # 문자열 기본값은 argparse가 type으로 바꾼다. 환경 변수가 숫자가 아니면 트레이스백 대신 사용법 오류가 난다.
     parser.add_argument("--backfill-days", type=int, default=os.getenv("BACKFILL_DAYS") or "3",
@@ -2218,11 +2218,18 @@ def configure_logging(level_name: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     configure_logging(args.log_level)
+    csv_path = Path(args.output_csv)
+    if args.output_csv_enc is None:
+        csv_enc_path: Path | None = csv_path.with_suffix(".enc.json")
+    elif args.output_csv_enc == "":
+        csv_enc_path = None
+    else:
+        csv_enc_path = Path(args.output_csv_enc)
     paths = Paths(
         config=Path(args.config),
-        csv=Path(args.output_csv),
+        csv=csv_path,
         summary=Path(args.output_summary),
-        csv_enc=Path(args.output_csv_enc) if args.output_csv_enc else None,
+        csv_enc=csv_enc_path,
     )
     try:
         vault_key = _vault.load_me_key_from_env()
