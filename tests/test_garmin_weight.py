@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import base64
 import csv
 import importlib.util
+import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "garmin-weight" / "scripts" / "sync_garmin.py"
@@ -459,6 +463,36 @@ class GarminWeightTests(unittest.TestCase):
         self.assertIn("biasKg", audit["models"]["kalman"]["7d"])
         self.assertEqual(diag["ciCalibration"]["hitRate"], audit["ciHitRate"]["hitRate"])
         self.assertNotIn("ciHitRateApprox", audit)
+
+    def test_model_audit_reads_sealed_data_with_the_me_key(self) -> None:
+        """운영 저장소처럼 설정과 이력이 봉인돼 있으면 VAULT_ME_KEY로 풀어 감사한다. 키가 없으면 빈 이력을 감사하지 않고 멈춘다."""
+        spec = importlib.util.spec_from_file_location("garmin_model_audit_sealed", MODULE_PATH.parent / "model_audit.py")
+        audit_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit_module)
+        vault = sync_garmin._vault
+        key = bytes(range(32))
+        env_key = {vault.VAULT_ME_KEY_ENV: base64.b64encode(key).decode("ascii"), vault.VAULT_ME_KID_ENV: "1"}
+        rows = {
+            day: _daily_row(day, round(84.0 - d * 0.01, 2))
+            for d in range(60)
+            for day in [(sync_garmin.date(2030, 1, 1) + sync_garmin.timedelta(days=d)).isoformat()]
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path, config_path = Path(tmp) / "daily_metrics.csv", Path(tmp) / "config.json"
+            sync_garmin.write_rows_encrypted(csv_path.with_suffix(".enc.json"), rows, (key, 1))
+            config_path.write_text(json.dumps(vault.encrypt_envelope(
+                key, scope="me", kid=1, name="garmin-weight/config.json", payload={"targetWeightKg": 78})), encoding="utf-8")
+            out_path = Path(tmp) / "audit.json"
+            argv = ["--csv", str(csv_path), "--config", str(config_path), "--output", str(out_path)]
+            with mock.patch.dict(os.environ, env_key):
+                audit_module.main(argv)
+            audit = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(60, audit["source"]["rows"])
+            self.assertTrue(audit["source"]["csv"].endswith("daily_metrics.enc.json"))
+            without_key = {name: value for name, value in os.environ.items() if not name.startswith("VAULT_ME_")}
+            with mock.patch.dict(os.environ, without_key, clear=True), self.assertRaises(SystemExit) as stop:
+                audit_module.main(argv)
+            self.assertIn("set VAULT_ME_KEY", str(stop.exception))
 
     def test_summary_generation_time(self) -> None:
         """P6 완료 기준: 258행은 1초, 1,095행은 5초 안에 요약을 만든다."""

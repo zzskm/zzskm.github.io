@@ -805,6 +805,40 @@ class MainTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(self.previous_sync, json.loads(self.summary.read_text(encoding="utf-8"))["sync"])
 
+    def seal_config_and_csv(self) -> None:
+        """설정과 이력을 일회용 키로 봉인하고 평문 CSV를 지운다(운영 저장소의 모양)."""
+        vault = sync_garmin._vault
+        key = bytes(range(32))
+        self.config.write_text(json.dumps(vault.encrypt_envelope(
+            key, scope="me", kid=1, name="garmin-weight/config.json", payload={"targetWeightKg": 78})), encoding="utf-8")
+        sync_garmin.write_rows_encrypted(self.csv.with_suffix(".enc.json"),
+                                         sync_garmin.load_existing_rows(self.csv), (key, 1))
+        self.csv.unlink()
+
+    def test_dry_run_without_the_vault_key_probes_with_defaults(self) -> None:
+        """probe는 me 범위 키 없이 돈다: 봉인된 설정·이력은 풀지 않고 기본값과 빈 이력으로 받아 본다."""
+        self.seal_config_and_csv()
+        sealed = {path: path.read_bytes() for path in (self.config, self.csv.with_suffix(".enc.json"), self.summary)}
+        report_path = self.tmp / "probe.json"
+        env = {name: value for name, value in sync_garmin.os.environ.items() if not name.startswith("VAULT_ME_")}
+        with mock.patch.dict(sync_garmin.os.environ, env, clear=True):
+            code, out = self.run_main(FakeGarmin(), "--dry-run", "--stats-output", str(report_path))
+        self.assertEqual(0, code, out)
+        self.assertIn("::notice::garmin config sealed; dry-run uses default settings", out)
+        self.assertIn("::notice::garmin daily metrics sealed; dry-run compares against an empty history", out)
+        self.assertEqual({"value": 3, "none": 0, "failed": 0}, json.loads(report_path.read_text(encoding="utf-8"))["fields"]["weight_kg"])
+        self.assertEqual(sealed, {path: path.read_bytes() for path in sealed})
+        self.assertFalse(self.csv.exists())
+
+    def test_sync_without_the_vault_key_still_refuses_sealed_config(self) -> None:
+        """기본값으로 넘어가는 것은 dry-run뿐이다. 실제 수집은 키 없이 봉인된 설정을 만나면 아무것도 쓰지 않는다."""
+        self.seal_config_and_csv()
+        env = {name: value for name, value in sync_garmin.os.environ.items() if not name.startswith("VAULT_ME_")}
+        with mock.patch.dict(sync_garmin.os.environ, env, clear=True):
+            code, out = self.run_main(FakeGarmin())
+        self.assertEqual(1, code)
+        self.assertIn("garmin config unreadable (VaultEnvelopeError)", out)
+
     def test_dry_run_writes_nothing_and_reports_counts_and_shapes(self) -> None:
         csv_before = self.csv.read_text(encoding="utf-8")
         summary_before = self.summary.read_text(encoding="utf-8")

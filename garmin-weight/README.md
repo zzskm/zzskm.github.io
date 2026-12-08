@@ -52,6 +52,8 @@ Garmin Connect에서 하루 집계(체중·체성분·걸음·심박·수면·�
 
 ## 로컬 실행
 
+저장소의 `config.json`과 일별 자료는 봉인돼 있다. 요약 다시 만들기와 모델 감사는 `VAULT_ME_KEY`(me 범위 키, base64)를 환경 변수로 줘야 읽는다. 받아 보기(`--dry-run`)는 키 없이 기본 설정과 빈 이력으로 돈다(probe 워크플로도 키를 받지 않는다).
+
 ```sh
 # 요약만 다시 만들기(CSV는 그대로). 커밋하지 말 것: 데이터 파일은 봇만 커밋한다.
 python garmin-weight/scripts/sync_garmin.py --skip-garmin --output-summary /tmp/summary.json
@@ -62,6 +64,7 @@ python garmin-weight/scripts/sync_garmin.py --dry-run --backfill-days 3 --stats-
 python garmin-weight/scripts/sync_garmin.py --dry-run --probe-dates 2026-11-19,2026-09-27 --stats-output /tmp/probe.json
 
 # 모델 감사(요약과 같은 숫자, 전체 통계). regimes에 감량 추세일 때와 그 밖으로 나눈 성적이 있다.
+# 봉인된 이력(daily_metrics.enc.json)을 VAULT_ME_KEY로 푼다. 출력은 개인 자료의 통계이므로 저장소 밖에 둔다.
 python garmin-weight/scripts/model_audit.py --output /tmp/audit.json
 
 # 테스트

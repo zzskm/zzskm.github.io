@@ -2237,14 +2237,25 @@ def main(argv: list[str] | None = None) -> int:
     except _vault.VaultEnvelopeError as exc:
         annotate("error", f"invalid VAULT_ME_KEY ({exc}); nothing written")
         return 1
+    # probe(--dry-run)는 받아 보기만 하므로 me 범위 키를 받지 않는다. 봉인된 설정과 이력은 풀지 않고
+    # 기본 설정과 빈 이력으로 진행한다(probe 결과는 공개 브랜치에 커밋되므로 키를 넘기지 않는 편이 낫다).
+    sealed_probe = args.dry_run and vault_key is None
     try:
-        config = load_maybe_encrypted_json(paths.config, vault_key, name="garmin-weight/config.json")
+        if sealed_probe and _vault.is_v2_envelope(load_json(paths.config)):
+            annotate("notice", "garmin config sealed; dry-run uses default settings")
+            config = {}
+        else:
+            config = load_maybe_encrypted_json(paths.config, vault_key, name="garmin-weight/config.json")
     except (_vault.VaultEnvelopeError, OSError, ValueError) as exc:
         annotate("error", f"garmin config unreadable ({type(exc).__name__}); nothing written")
         return 1
     previous_sync = load_previous_sync(Path(args.previous_summary), vault_key)
     try:
-        existing_rows = load_existing_rows_encrypted(paths.csv_enc, paths.csv, vault_key)
+        if sealed_probe and paths.csv_enc is not None and paths.csv_enc.exists():
+            annotate("notice", "garmin daily metrics sealed; dry-run compares against an empty history")
+            existing_rows = {}
+        else:
+            existing_rows = load_existing_rows_encrypted(paths.csv_enc, paths.csv, vault_key)
     except CsvFormatError as exc:
         # 못 읽은 이력 위에 쓰면 CSV가 새로 받은 며칠로 줄어든다. 아무것도 쓰지 않고 실패로 끝낸다.
         annotate("error", f"garmin csv unreadable ({exc}); nothing written")
