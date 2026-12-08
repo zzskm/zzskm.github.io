@@ -61,10 +61,12 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: bash tests/garmin_weight_ci.sh discover -s tests -p 'test_garmin*.py'
-      - name: Rebuild summary from committed CSV (smoke)
-        run: |
-          python garmin-weight/scripts/sync_garmin.py --skip-garmin --output-summary "$RUNNER_TEMP/summary.json"
-          python -c "import json,sys; s=json.load(open(sys.argv[1], encoding='utf-8')); assert s['series']['daily'], 'empty daily series'" "$RUNNER_TEMP/summary.json"
+      # 저장소의 설정·일별 자료는 me 범위 키로 봉인되어 있다. 이 잡에는 키를 넘기지 않고,
+      # 일회용 키로 봉인한 합성 자료로 같은 CLI 경로(--skip-garmin)를 끝까지 돌린다.
+      - name: Rebuild summary from synthetic encrypted data (smoke)
+        env:
+          PYTHONUTF8: '1'
+        run: python tests/garmin_weight_smoke.py
       - name: Front-end syntax check
         run: |
           for f in garmin-weight/app.js garmin-weight/app.helpers.js garmin-weight/enhancements.js garmin-weight/private-log.js garmin-weight/sw.js; do
