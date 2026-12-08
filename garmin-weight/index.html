@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>체중 대시보드</title>
+  <!-- 공개 저장소·Pages라 누구나 볼 수 있다. 검색 노출만 막는다(2026-11-25 사용자 결정). -->
+  <meta name="robots" content="noindex" />
+  <link rel="icon" href="./icons/icon.svg?v=20261208a" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png?v=20261208a" type="image/png" sizes="192x192" />
+  <!-- iOS 홈 화면 아이콘은 PNG만 쓴다(W5). -->
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261208a" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261208a" />
+  <meta name="theme-color" content="#F5F2F0" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="체중" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- W4: 쓰는 글자 범위만 받는 dynamic-subset(전체 2MB 대신). W3: integrity + crossorigin이면 서비스 워커가 저장할 수 있다.
+       jsDelivr가 즉석에서 만드는 .min 파일은 내용이 바뀔 수 있어 SRI를 걸 수 없으므로 원본 파일을 쓴다. -->
+  <!-- 글꼴 CSS 두 개는 화면을 막지 않게 읽는다: media="print"로 받고, 다 받으면 화면에 적용한다.
+       그냥 rel="stylesheet"면 CDN이 8초 늦을 때 첫 화면도 8초 늦었다(재검토 FE2). 그동안은 시스템 글꼴로 보인다. -->
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet" media="print" onload="this.media='all'" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
+  <!-- 고정폭 글꼴은 700 굵기만 쓴다. Google Fonts CSS는 브라우저마다 달라 SRI를 걸 수 없다. -->
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" crossorigin="anonymous" />
+  <link rel="stylesheet" href="../vault/vault.css?v=2" />
+  <link rel="stylesheet" href="./style.css?v=20261208a" />
+</head>
+<body>
+  <div class="app" data-state="loading">
+    <header class="topbar">
+      <div class="brandmark">
+        <div class="brand-icon"></div>
+        <span class="brand-text">체중 대시보드</span>
+      </div>
+      <div class="topbar-meta">
+        <div class="sync-pill" id="lastSync">
+          <div class="sync-label">마지막 동기화</div>
+          <div class="sync-text"><span class="sync-dot"></span>동기화 중…</div>
+        </div>
+        <button id="vaultLockBtn" class="vault-lock-btn" type="button" hidden>잠그기</button>
+        <button id="reloadBtn" class="icon-button" type="button" aria-label="다시 불러오기" title="다시 불러오기 (R)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 0 1 15.5-6.3L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-15.5 6.3L3 16" />
+            <path d="M3 21v-5h5" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <section id="vaultGate" class="panel vault-gate" hidden>
+      <div class="panel-head">
+        <div class="panel-head-bar">
+          <div class="panel-head-badge">L</div>
+          <div>
+            <p class="eyebrow eyebrow-tight">개인 기록</p>
+            <h2 class="panel-head-title">잠금 해제 필요</h2>
+          </div>
+        </div>
+      </div>
+      <div id="vaultGateEntry" class="vault-gate-body"></div>
+    </section>
+
+    <section class="hero">
+      <div class="hero-top">
+        <span class="hero-badge hero-badge--neutral" id="statusBadge">불러오는 중</span>
+        <span class="hero-status-reason" id="statusReason"></span>
+        <span class="hero-last">마지막 측정 <b id="lastEntry">–</b></span>
+      </div>
+      <div class="hero-main">
+        <h1 class="hero-title">
+          <span id="currentWeight" class="title-num">–</span><span class="title-unit">kg</span>
+        </h1>
+        <div class="stat-cells">
+          <div class="stat-cell">
+            <span class="stat-cell-label">추세 체중</span>
+            <span id="trendWeight" class="stat-cell-value">–</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-cell-label">주간 변화</span>
+            <span id="heroWeeklyChange" class="stat-cell-value">–</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-cell-label">목표까지</span>
+            <span id="toTarget" class="stat-cell-value">–</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-cell-label">목표 도달</span>
+            <span id="etaValue" class="stat-cell-value">–</span>
+            <span id="etaSub" class="stat-cell-sub">–</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-cell-label">목표 진행률</span>
+            <span id="goalProgressBig" class="stat-cell-value">–</span>
+          </div>
+          <div class="stat-cell stat-cell--confidence">
+            <span class="stat-cell-label">신뢰도</span>
+            <span id="predictionConfidence" class="stat-cell-value">–</span>
+            <span id="predictionError" class="stat-cell-sub">–</span>
+          </div>
+        </div>
+      </div>
+      <div class="hero-progress-strip">
+        <div class="hero-progress-bar">
+          <div class="hero-progress-fill" id="heroProgressFill" style="width:0%"></div>
+          <div class="hero-progress-track-labels">
+            <span id="heroProgressStart">시작 –</span>
+            <span id="heroProgressTarget">목표 –</span>
+          </div>
+          <div class="hero-progress-marker" id="heroProgressMarker" style="left:0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="insight-strip" id="insightCard" hidden>
+      <span class="insight-tag">인사이트</span>
+      <div class="insight-text">
+        <p class="insight-headline" id="insightHeadline"></p>
+        <p class="insight-lines" id="insightLines"></p>
+      </div>
+    </section>
+
+    <!-- 주간 감량률: 추세 체중의 7일 변화(%)를 최근 4주에 대해 보여 준다(enhancements.js). 기준은 app.helpers.js의 WEEKLY_RULES다.
+         비공개 기록이 열려 있으면 그 요약(#privateBrief)이 아래에 붙는다(private-log.js). -->
+    <section class="panel weekly-panel" id="weeklyPanel" hidden>
+      <div class="panel-head">
+        <div class="panel-head-bar">
+          <div class="panel-head-badge">W</div>
+          <div>
+            <p class="eyebrow eyebrow-tight">추세 체중 기준 · 최근 4주</p>
+            <h2 class="panel-head-title">주간 감량률</h2>
+          </div>
+          <p class="weekly-verdict" id="weeklyVerdict" role="status"></p>
+        </div>
+      </div>
+      <div class="weekly-body">
+        <ol class="weekly-rows" id="weeklyRows"></ol>
+        <p class="weekly-note" id="weeklyNote"></p>
+      </div>
+      <div id="privateBrief" class="weekly-private" hidden></div>
+    </section>
+
+    <div class="dashboard-grid">
+      <div class="dash-main">
+      <section class="panel chart-panel">
+      <div class="panel-head">
+      <div class="panel-head-bar">
+        <div class="panel-head-badge">A</div>
+        <div>
+          <p class="eyebrow eyebrow-tight">실측 · 추세 · 예측</p>
+          <h2 class="panel-title">체중 추세</h2>
+        </div>
+        <div class="panel-head-legend">
+          <span class="panel-head-legend-item"><span class="panel-head-legend-swatch"></span>실측</span>
+          <span class="panel-head-legend-item"><span class="panel-head-legend-swatch panel-head-legend-swatch--trend"></span>추세</span>
+          <span class="panel-head-legend-item"><span class="panel-head-legend-swatch panel-head-legend-swatch--forecast"></span><span data-legend="forecast">예측</span></span>
+          <span class="panel-head-legend-item"><span class="panel-head-legend-swatch panel-head-legend-swatch--target"></span>목표</span>
+          <span class="panel-head-legend-item" data-legend="muscle" hidden><span class="panel-head-legend-swatch panel-head-legend-swatch--muscle"></span>골격근</span>
+          <span class="panel-head-legend-item" data-legend="limited" title="추세에서 0.8kg 넘게 벗어난 측정은 추세에 일부만 반영합니다" hidden><span class="panel-head-legend-swatch panel-head-legend-swatch--limited"></span>일부 반영</span>
+        </div>
+      </div>
+        <div class="panel-controls">
+          <div class="seg" role="group" aria-label="기간">
+            <button class="seg-btn" data-range="30" type="button" aria-pressed="false">30일</button>
+            <button class="seg-btn is-active" data-range="60" type="button" aria-pressed="true">60일</button>
+            <button class="seg-btn" data-range="all" type="button" aria-pressed="false">전체</button>
+          </div>
+          <div class="chips" role="group" aria-label="표시 항목">
+            <label class="chip" data-series="ma7" title="EWMA(지수 가중 이동평균), 수분 변동 노이즈 제거">
+              <input type="checkbox" checked />
+              <span class="chip-swatch" style="--c:var(--ma7)"></span>
+              추세 (EWMA)
+            </label>
+            <label class="chip" data-series="ma14">
+              <input type="checkbox" />
+              <span class="chip-swatch" style="--c:var(--ma14)"></span>
+              14일 평균
+            </label>
+            <label class="chip" data-series="prediction" title="예측 중앙값 + 80% 신뢰 띠">
+              <input type="checkbox" checked />
+              <span class="chip-swatch" style="--c:var(--predict)"></span>
+              예측 · 신뢰띠
+            </label>
+            <label class="chip" data-series="muscle" title="체성분 체중계로 잰 골격근량(kg, 오른쪽 축)" hidden>
+              <input type="checkbox" checked />
+              <span class="chip-swatch" style="--c:var(--muscle)"></span>
+              골격근
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div id="predictionGuard" class="prediction-guard" hidden>
+        <div class="prediction-guard-inner">
+          <div class="prediction-guard-icon">!</div>
+          <div>
+            <p class="prediction-guard-title">예측 보류</p>
+            <p id="predictionGuardText" class="prediction-guard-sub">최근 측정률이 낮아 현재는 실제 체중과 추세를 먼저 봅니다.</p>
+          </div>
+        </div>
+        <span class="prediction-guard-note" id="predictionGuardNote"></span>
+      </div>
+
+      <div class="chart-wrap">
+        <canvas id="weightChart" aria-label="체중 추세 차트" role="img"></canvas>
+        <p class="chart-notice" id="chartNotice" role="status" hidden></p>
+      </div>
+      <div class="chart-legend-mobile" aria-hidden="true">
+        <span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-swatch--actual"></span>실측</span>
+        <span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-swatch--trend"></span>추세</span>
+        <span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-swatch--forecast"></span><span data-legend="forecast">예측</span></span>
+        <span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-swatch--target"></span>목표</span>
+        <span class="chart-legend-item" data-legend="muscle" hidden><span class="chart-legend-swatch chart-legend-swatch--muscle"></span>골격근</span>
+        <span class="chart-legend-item" data-legend="limited" hidden><span class="chart-legend-swatch chart-legend-swatch--limited"></span>일부 반영</span>
+      </div>
+    </section>
+
+      <section class="panel model-panel">
+        <div class="panel-head">
+          <div class="panel-head-bar">
+            <div class="panel-head-badge-sm">M</div>
+            <h2 class="panel-head-title-sm">모델 진단</h2>
+          </div>
+        </div>
+        <div class="coverage-block">
+          <div class="coverage-head">
+            <span class="coverage-label">측정률</span>
+            <span class="coverage-value">
+              <span id="summaryCoverageText">–</span>
+              <span id="summaryCoveragePct" class="coverage-sub">( – )</span>
+            </span>
+          </div>
+          <span class="summary-dots" id="summaryDots"></span>
+        </div>
+        <div class="coverage-grid">
+          <div class="coverage-cell">
+            <span class="coverage-cell-label">7일 범위</span>
+            <span class="coverage-cell-value" id="summaryRangeBox">–</span>
+          </div>
+          <div class="coverage-cell">
+            <span class="coverage-cell-label">7일 변화</span>
+            <span class="coverage-cell-value" id="summaryChange7d">–</span>
+          </div>
+          <div class="coverage-cell">
+            <span class="coverage-cell-label">28일 변화</span>
+            <span class="coverage-cell-value" id="summaryChange28d">–</span>
+          </div>
+          <div class="coverage-cell">
+            <span class="coverage-cell-label">14일 오차</span>
+            <span class="coverage-cell-value" id="summaryMae14d">–</span>
+          </div>
+        </div>
+        <div class="model-strip" id="modelStrip">
+          <div class="model-strip-head">
+            <span class="model-strip-tag">모델</span>
+            <span class="model-strip-tag-label">신뢰도 · 추세 · 검증</span>
+          </div>
+          <div class="model-strip-body">
+            <div class="model-strip-cell model-strip-cell--confidence">
+              <p class="label">모델 신뢰도</p>
+              <p id="modelConfidence" class="model-strip-main">–</p>
+            </div>
+            <div class="model-strip-cell model-strip-cell--trend">
+              <p class="label">추세 (주간 변화)</p>
+              <p id="modelTrend" class="model-strip-sub">–</p>
+            </div>
+            <div class="model-strip-cell model-strip-cell--validate">
+              <p class="label">검증</p>
+              <p id="modelValidate" class="model-strip-sub">–</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="dashboard-rail">
+      <section class="panel scenarios-panel">
+        <div class="panel-head">
+          <div class="panel-head-bar">
+            <div class="panel-head-badge">S</div>
+            <div>
+              <p class="eyebrow eyebrow-tight">3개월 뒤 예상 체중</p>
+              <h2 class="panel-head-title">시나리오</h2>
+            </div>
+          </div>
+          <p class="scenarios-hint" id="scenariosHint">선택한 강도가 차트 예측선과 신뢰 띠에 반영됩니다</p>
+        </div>
+        <div class="scenarios">
+          <div class="scenarios-grid">
+            <button class="scenario" data-scenario="optimistic" type="button" aria-pressed="false">
+              <span class="scenario-tag scenario-tag--aggressive">낙관</span>
+              <span id="scenarioOpt" class="scenario-val">–</span>
+              <span class="scenario-sub">운동 늘림</span>
+              <svg class="scenario-sparkline" data-spark="optimistic" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <span class="scenario-desc" id="scenarioOptDesc"></span>
+            </button>
+            <button class="scenario is-active" data-scenario="base" type="button" aria-pressed="true">
+              <span class="scenario-tag scenario-tag--standard">기준</span>
+              <span id="scenarioBase" class="scenario-val">–</span>
+              <span class="scenario-sub">현재 운동량 유지</span>
+              <svg class="scenario-sparkline" data-spark="base" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <span class="scenario-desc" id="scenarioBaseDesc"></span>
+            </button>
+            <button class="scenario" data-scenario="conservative" type="button" aria-pressed="false">
+              <span class="scenario-tag scenario-tag--conservative">보수</span>
+              <span id="scenarioCon" class="scenario-val">–</span>
+              <span class="scenario-sub">운동 줄임</span>
+              <svg class="scenario-sparkline" data-spark="conservative" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <span class="scenario-desc" id="scenarioConDesc"></span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel tiles-panel">
+        <div class="panel-head">
+          <div class="panel-head-inline">
+            <div class="panel-head-icon">B</div>
+            <div>
+              <p class="eyebrow eyebrow-tight">최신 측정 · 최근 7일</p>
+              <h2 class="panel-head-title">몸 · 활동</h2>
+            </div>
+          </div>
+        </div>
+        <div class="tiles">
+          <div class="tile">
+            <span class="tile-label">체지방률</span>
+            <span class="tile-num" id="bodyFat">–</span>
+            <span class="tile-unit">%</span>
+            <span class="tile-sub" id="bodyFatDelta"></span>
+          </div>
+          <div class="tile">
+            <span class="tile-label">근육량</span>
+            <span class="tile-num" id="muscleMass">–</span>
+            <span class="tile-unit">KG</span>
+            <span class="tile-sub" id="muscleMassDelta"></span>
+          </div>
+          <div class="tile">
+            <span class="tile-label">내장지방</span>
+            <span class="tile-num" id="visceralFat">–</span>
+            <span class="tile-unit">LV</span>
+          </div>
+          <div class="tile">
+            <span class="tile-label">안정심박</span>
+            <span class="tile-num" id="restingHr">–</span>
+            <span class="tile-unit">BPM</span>
+          </div>
+          <div class="tile">
+            <span class="tile-label">운동시간</span>
+            <span class="tile-num" id="exerciseMinutes">–</span>
+            <span class="tile-unit">분 · 7일</span>
+            <span class="tile-sub">활동 <span id="activeDays">–</span>일</span>
+          </div>
+          <div class="tile">
+            <span class="tile-label">평균걸음</span>
+            <span class="tile-num" id="stepsAvg">–</span>
+            <span class="tile-unit">천 보 · 7일</span>
+          </div>
+        </div>
+      </section>
+    </aside>
+    </div>
+
+    <details class="details-panel">
+      <summary>
+        <div class="panel-head-bar">
+          <span class="details-summary-badge">상세 정보</span>
+          <span class="details-summary-hint">예측 정확도 · 체중 감량 효과 · 데이터 품질</span>
+        </div>
+        <span class="details-summary-toggle" aria-hidden="true"></span>
+      </summary>
+      <div class="details-body">
+        <div class="detail-section">
+          <p class="label">예측 오차</p>
+          <div id="detailMae"></div>
+        </div>
+        <div class="detail-section">
+          <p class="label">감량 반응</p>
+          <div id="detailMetabolic"></div>
+        </div>
+        <div class="detail-section">
+          <p class="label">데이터 품질</p>
+          <div id="detailQuality"></div>
+        </div>
+        <div class="detail-section">
+          <p class="label">기간별 추세</p>
+          <div id="detailTrend"></div>
+        </div>
+      </div>
+    </details>
+
+    <!-- 비공개 기록: 암호화한 캘린더 메모(data/private.enc.json)를 비밀번호로 이 브라우저 안에서 푼다(private-log.js). -->
+    <details class="details-panel private-log" id="privateLog">
+      <summary>
+        <div class="panel-head-bar">
+          <span class="details-summary-badge">비공개 기록</span>
+          <span class="details-summary-hint">비밀번호가 있어야 보입니다</span>
+        </div>
+        <span class="details-summary-toggle" aria-hidden="true"></span>
+      </summary>
+      <div class="details-body">
+        <div id="privateLogVaultGate" class="private-log-vault-gate" hidden></div>
+        <form id="privateLogForm" class="private-log-form" autocomplete="on">
+          <input type="text" name="username" value="private-log" autocomplete="username" hidden />
+          <label class="private-log-label" for="privateLogInput">비밀번호</label>
+          <input id="privateLogInput" class="private-log-input" type="password" autocomplete="current-password" required />
+          <label class="private-log-remember"><input id="privateLogRemember" type="checkbox" /> 이 브라우저에 기억</label>
+          <button class="private-log-button" type="submit">열기</button>
+        </form>
+        <div id="privateLogView" hidden>
+          <div id="privateLogAnalysis" class="private-log-analysis"></div>
+          <ul id="privateLogList" class="private-log-list"></ul>
+          <p id="privateLogEmpty" class="private-log-empty" hidden>기록이 없습니다.</p>
+          <button id="privateLogLock" class="private-log-button" type="button">잠그기</button>
+        </div>
+        <p id="privateLogMessage" class="private-log-message" role="status"></p>
+      </div>
+    </details>
+
+    <footer class="foot">
+      <span id="statusLine">데이터를 불러오는 중입니다.</span>
+      <span>
+        <span class="kbd-hint-shortcuts">단축키: <kbd>R</kbd> 새로고침 · <kbd>1</kbd> 30일 · <kbd>2</kbd> 60일 · <kbd>3</kbd> 전체</span>
+      </span>
+    </footer>
+  </div>
+
+  <!-- W1: async라 CDN이 늦거나 막혀도 페이지를 막지 않는다. app.js는 숫자를 먼저 보여 주고 차트는 이 스크립트가 오면 그린다.
+       못 받으면 표시를 남긴다(onerror). app.js가 그 표시를 보고, 다시 불러올 때 같은 주소로 새 태그를 넣어 다시 받는다. -->
+  <script async id="chartLib" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js" integrity="sha384-tgbB5AKnszdcfwcZtTfuhR3Ko1XZdlDfsLtkxiiAZiVkkXCkFmp+FQFh+V/UTo54" crossorigin="anonymous" onerror="this.dataset.failed='true'"></script>
+  <script defer src="../vault/vault-core.js?v=2"></script>
+  <script defer src="../vault/vault.js?v=2"></script>
+  <script defer src="./app.helpers.js?v=20261208a"></script>
+  <script defer src="./app.js?v=20261208a"></script>
+  <script defer src="./enhancements.js?v=20261208a"></script>
+  <script defer src="./private-log.js?v=20261208a"></script>
+  <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));}</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>잠긴 데이터를 쓰는 페이지 (테스트)</title>
+</head>
+<body>
+<!-- 페이지는 공개이고 데이터 파일만 잠근 경우. 금고 폴더와 다른 깊이에 있어도 된다. -->
+<div id="gate"></div>
+<pre id="out"></pre>
+<script src="../../vault/vault-core.js"></script>
+<script src="../../vault/vault.js"></script>
+<script>
+  (async function show() {
+    const gate = document.getElementById('gate');
+    const out = document.getElementById('out');
+    try {
+      const data = await Vault.fetchJson('../../data/sample.enc.json');
+      gate.textContent = '';
+      out.textContent = JSON.stringify(data);
+    } catch (error) {
+      if (error.code === 'locked' || error.code === 'stale') Vault.mountEntry(gate, { onUnlocked: show });
+      else out.textContent = Vault.message(error);
+    }
+  })();
+</script>
+</body>
+</html>

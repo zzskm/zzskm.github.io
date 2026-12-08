@@ -1,0 +1,436 @@
+'use strict';
+
+(() => {
+  const M = window.PersonalDashboard;
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, '0');
+  const time = t => `${pad(t.h)}:${pad(t.m)}`;
+  const duration = mins => `${mins < 0 ? '−' : ''}${Math.floor(Math.abs(mins) / 60)}시간 ${pad(Math.abs(mins) % 60)}분`;
+  const set = (id, text) => { if ($(id).textContent !== String(text)) $(id).textContent = text; };
+  function read(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
+  function save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+  }
+  let state = M.normalize(read('wht.state.v2'));
+  let summary = null, config = null, range = 30, showPrediction = true, weightLoading = null, lastWeightAttempt = 0;
+  let weightEncrypted = false, weightGateMounted = false;
+  let previousWork = null;
+  // Dashboard and embedded bus widget use the same light-only color scheme.
+
+  // Bus notification state is initialized independently from the bus widget.
+  const R = window.AlertRuntime;
+  R.init(document);
+  window.ClockView.mount($('clock-view'));
+  function readinessIssues() {
+    const r = R.readiness(), issues = [];
+    if (R.state.permissionError) issues.push('OS 알림 권한 요청 실패');
+    else if (r.permission === 'default') issues.push('OS 알림 허용 필요');
+    else if (r.permission === 'denied') issues.push('OS 알림 차단 · 화면 알림만');
+    else if (r.permission === 'unsupported') issues.push('OS 알림 미지원 · 화면 알림만');
+    if (R.state.audioError) issues.push('소리 활성화 실패');
+    else if (r.sound === 'locked') issues.push('소리 켜기 필요');
+    else if (r.sound === 'unsupported') issues.push('소리 미지원');
+    return {r, issues};
+  }
+  function renderReadiness() {
+    const {issues} = readinessIssues();
+    set('alert-ready', issues.length ? issues.join(' · ') : '알림 준비됨');
+    $('alert-ready').classList.toggle('is-ready', !issues.length);
+  }
+  $('alert-ready').addEventListener('click', () => {
+    const {r} = readinessIssues();
+    if (r.sound === 'locked' || R.state.audioError) R.ensureAudio();
+    if (r.permission === 'default') R.requestPermission();
+    const note = r.permission === 'denied' ? '알림이 차단되어 있습니다. 브라우저 주소창의 사이트 설정에서 알림을 허용해 주세요.'
+      : r.permission === 'unsupported' ? '이 브라우저는 OS 알림을 지원하지 않아 화면 배너와 소리로만 알립니다.' : '';
+    set('alert-ready-note', note); $('alert-ready-note').hidden = !note;
+    setTimeout(renderReadiness, 200);
+  });
+  R.subscribe(renderReadiness); renderReadiness();
+
+  function syncInputs() {
+    $('work-start').value = time(state.start);
+    $('work-end').value = time(state.end);
+    $('work-base').value = state.baseH * 60 + state.baseM;
+    $('work-rest').value = state.breakH * 60 + state.breakM;
+    const enabled = state.notifyEnabled;
+    set('work-notify', `퇴근 알림 ${enabled ? '켜짐' : '꺼짐'}`);
+    $('work-notify').setAttribute('aria-pressed', String(enabled));
+  }
+  function commit(message = '설정을 저장했습니다.') {
+    const saved = save('wht.state.v2', state);
+    set('work-message', saved ? message : '브라우저 저장소를 사용할 수 없어 이 탭에서만 적용됩니다.');
+    previousWork = null;
+    syncInputs(); tick();
+  }
+  for (const [id, key] of [['work-start','start'],['work-end','end']]) {
+    $(id).addEventListener('change', () => {
+      if (!$(id).reportValidity()) return;
+      const [h,m] = $(id).value.split(':').map(Number);
+      state[key] = {h,m}; commit();
+    });
+  }
+  for (const key of ['start','end']) {
+    document.querySelectorAll(`[data-${key}-nudge]`).forEach(button => button.addEventListener('click', () => {
+      const delta = Number(button.getAttribute(`data-${key}-nudge`));
+      state[key] = M.nudgeTime(state[key], delta);
+      commit(`${key === 'start' ? '출근' : '퇴근'} ${time(state[key])} · ${Math.abs(delta)}분 ${delta < 0 ? '앞당겼습니다' : '늦췄습니다'}.`);
+    }));
+  }
+  for (const [id, prefix] of [['work-base','base'],['work-rest','break']]) {
+    $(id).addEventListener('change', () => {
+      if (!$(id).reportValidity()) return;
+      const n = Number($(id).value);
+      state[`${prefix}H`] = Math.floor(n / 60);
+      state[`${prefix}M`] = n % 60;
+      commit();
+    });
+  }
+  $('start-now').addEventListener('click', () => {
+    const now = new Date();
+    state.start = {h:now.getHours(),m:now.getMinutes()}; commit();
+  });
+  $('work-notify').addEventListener('click', async () => {
+    if (state.notifyEnabled) { state.notifyEnabled = false; commit(); return; }
+    if (!('Notification' in window)) { set('work-message', '이 브라우저에서는 OS 알림을 지원하지 않습니다.'); return; }
+    try {
+      const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+      if (permission !== 'granted') { set('work-message', '브라우저의 사이트 설정에서 알림을 허용해 주세요.'); return; }
+      state.notifyEnabled = true; commit();
+    } catch { set('work-message', '알림 권한을 확인할 수 없습니다.'); }
+  });
+  function notifyWork(view) {
+    const prev = previousWork;
+    previousWork = view;
+    if (!prev || prev.end.getTime() !== view.end.getTime() || !state.notifyEnabled) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const threshold = [0,60,300].find(n => prev.remain > n && view.remain <= n);
+    if (threshold === undefined) return;
+    const title = threshold === 0 ? '퇴근 시각입니다' : `${threshold / 60}분 뒤 퇴근`;
+    try { new Notification(title, {body:'오늘 하루 수고하셨습니다.',tag:'wht'}); } catch { /* OS notification unavailable */ }
+  }
+  function tick() {
+    const now = new Date(), view = M.work(state, now);
+    notifyWork(view);
+    if (document.hidden) return;
+    set('clock', `${pad(now.getHours())}:${pad(now.getMinutes())}`);
+    $('clock').dateTime = now.toISOString();
+    set('today', new Intl.DateTimeFormat('ko-KR', {year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(now));
+    set('work-state', {waiting:'출근 전',working:'근무 중',done:'오늘 근무 완료'}[view.phase]);
+    $('work-panel').dataset.phase = view.phase;
+    set('remain-label', view.phase === 'waiting' ? '오늘 예정된 근무 시간 · 휴게 포함' : view.phase === 'done' ? '오늘도 수고하셨습니다' : '퇴근까지 남은 시간');
+    set('remain', `${pad(Math.floor(view.remain / 3600))}:${pad(Math.floor(view.remain % 3600 / 60))}`);
+    set('remain-seconds', pad(view.remain % 60));
+    set('work-elapsed', `${duration(Math.floor(view.elapsed / 60))} 경과`);
+    set('work-percent', `${view.percent.toFixed(1)}%`);
+    $('work-fill').style.width = `${view.percent}%`;
+    $('work-progress').setAttribute('aria-valuenow', String(Math.round(view.percent)));
+    set('work-total', duration(view.workM));
+    set('work-extra', `${view.extraM >= 0 ? '+' : ''}${duration(view.extraM)}`);
+    set('work-break', duration(view.breakM));
+    if (view.workM < 0) set('work-message', '휴게시간이 전체 근무시간보다 깁니다. 설정을 확인해 주세요.');
+    document.title = view.phase === 'working' ? `${$('remain').textContent} · 오늘의 대시보드` : '오늘의 대시보드';
+  }
+  syncInputs(); tick();
+  setInterval(tick, 1000);
+
+  const fmt = (value, digits = 1) => Number.isFinite(value) ? value.toLocaleString('ko-KR', {minimumFractionDigits:digits,maximumFractionDigits:digits}) : '—';
+  // 부호를 붙인 값. 반올림하면 0이 되는 값에는 부호를 붙이지 않는다("−0.0 kg"이 나왔다).
+  const signed = (value, digits = 1, plus = '+', minus = '−') => {
+    const text = fmt(Math.abs(value), digits);
+    return `${Number(text) === 0 ? '' : value > 0 ? plus : minus}${text}`;
+  };
+  // 요약이 주는 예측 보류 사유는 내부 코드(insufficient_data)다. 화면에는 문장으로 적는다.
+  const DISABLED_REASONS = {insufficient_data:'예측에 필요한 자료가 부족합니다.'};
+  const disabledReason = code => (typeof code === 'string' && code && !/^[a-z0-9_]+$/.test(code)) ? code : (DISABLED_REASONS[code] || '예측에 필요한 자료가 부족합니다.');
+  const SYNC_LATE_HOURS = 24; // 체중 페이지와 같은 기준이다
+  function renderChart() {
+    const {actual:points,trend,prediction,band} = M.weightChart(summary, range, showPrediction), host = $('weight-chart');
+    document.querySelectorAll('[data-days]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === range)));
+    $('weight-prediction-toggle').setAttribute('aria-pressed', String(showPrediction));
+    set('weight-prediction-toggle', `예측 ${showPrediction ? '켜짐' : '꺼짐'}`);
+    document.querySelector('.legend-trend').hidden = !trend.length;
+    document.querySelector('.legend-prediction').hidden = !prediction.length;
+    document.querySelector('.legend-band').hidden = !band.length;
+    if (!points.length) {
+      host.textContent = '이 기간에 측정 기록이 없습니다.';
+      host.setAttribute('aria-label', '선택 기간에 체중 측정 기록 없음');
+      set('chart-start','—'); set('chart-end','—'); set('chart-caption','측정 기록 없음'); return;
+    }
+    const all = [...points,...trend,...prediction];
+    const values = [...all.map(p => p.valueKg),...band.flatMap(p => [p.lower,p.upper])];
+    const low = Math.min(...values) - .3, high = Math.max(...values) + .3;
+    const dates = all.map(p => p.date).sort();
+    const first = Date.parse(dates[0]), last = Date.parse(dates.at(-1));
+    const x = p => 8 + (Date.parse(p.date) - first) / (last - first || 1) * 432;
+    const y = value => 170 - (value - low) / (high - low) * 150;
+    const xy = list => list.map(p => `${x(p).toFixed(2)},${y(p.valueKg).toFixed(2)}`).join(' ');
+    const chartDate = value => value.slice(5).replace('-', '.');
+    const label = `${points[0].date}부터 ${points.at(-1).date}까지 실측 ${points.length}건.${trend.length ? ' 추세선 포함.' : ''}${prediction.length ? ` ${prediction.at(-1).date} 예측 ${fmt(prediction.at(-1).valueKg)}kg.${band.length ? ' 80% 신뢰띠 포함.' : ''}` : ''}`;
+    const line = (list, cls) => list.length ? `<polyline class="${cls}" points="${xy(list)}"/>${list.length === 1 ? `<circle class="${cls}" cx="${x(list[0])}" cy="${y(list[0].valueKg)}" r="3"/>` : ''}` : '';
+    const bandPoints = [...band.map(p => `${x(p)},${y(p.upper)}`),...band.slice().reverse().map(p => `${x(p)},${y(p.lower)}`)].join(' ');
+    const ticks = [high,(high + low) / 2,low];
+    // Every interpolated value is a finite number or an ISO date from validated points.
+    host.innerHTML = `<svg viewBox="0 0 500 190" preserveAspectRatio="none" aria-hidden="true">
+      ${ticks.map(v => `<path class="chart-grid" d="M0 ${y(v)}H448"/><text class="chart-axis" x="458" y="${y(v)+4}">${v.toFixed(1)}</text>`).join('')}
+      ${band.length > 1 ? `<polygon class="chart-band" points="${bandPoints}"/>` : ''}
+      <polygon class="chart-area" points="${x(points[0])},178 ${xy(points)} ${x(points.at(-1))},178"/>
+      ${line(points,'chart-line')}${line(trend,'chart-trend')}${line(prediction,'chart-prediction')}
+      ${points.map(p => `<circle class="chart-dot" cx="${x(p)}" cy="${y(p.valueKg)}" r="2.5"/>`).join('')}
+      ${prediction.length ? `<path class="chart-boundary" d="M${x(prediction[0])} 12V178"/>` : ''}
+      </svg>`;
+    host.setAttribute('aria-label', label);
+    set('chart-start', chartDate(dates[0])); set('chart-end', chartDate(dates.at(-1)));
+    set('chart-caption', prediction.length ? `과거 ${range}일 · 향후 2주 예측` : `최근 ${range}일 기록`);
+  }
+  function renderPrediction() {
+    const diag = summary.modelDiagnostics || {}, forecast = summary.predictions || {};
+    const enabled = diag.trend?.predictionEnabled !== false;
+    const loss = summary.rolling?.lossRateDetail?.blended;
+    set('weight-trend', Number.isFinite(loss) ? `${signed(loss, 2, '−', '+')} kg/주` : '자료 부족');
+    set('weight-month', enabled && Number.isFinite(forecast.oneMonthWeightKg) ? `${fmt(forecast.oneMonthWeightKg)} kg` : '예측 보류');
+    set('weight-quarter', enabled && Number.isFinite(forecast.threeMonthWeightKg) ? `${fmt(forecast.threeMonthWeightKg)} kg` : '예측 보류');
+    const available = enabled && (M.weightChart(summary).prediction.length > 0 || Number.isFinite(forecast.oneMonthWeightKg) || Number.isFinite(forecast.threeMonthWeightKg));
+    const confidence = diag.confidence || {};
+    const confidenceLabel = {low:'낮음',medium:'보통',high:'높음'}[confidence.level] || '미확인';
+    const reasons = Array.isArray(confidence.reasons) ? confidence.reasons.filter(r => typeof r === 'string').join(' · ') : '';
+    // 신뢰도 등급은 최근 측정과 2주 예측 오차로 매긴다. 3개월 값이 "변화 없음" 가정보다 나은지는 요약의 longRange가 따로 알려 준다.
+    // 등급이 높아도 3개월 값이 장기 추정이면 그렇게 적고 주의 색을 유지한다(garmin-weight 재검토 MD5).
+    const longRange = {worse_than_flat:"3개월 값은 장기 추정입니다(84일 검증에서 '변화 없음' 가정보다 오차가 큼).", unverified:'3개월 값은 장기 추정입니다(84일 검증 표본 부족).'}[diag.longRange?.status] || '';
+    set('weight-prediction-note', available ? `현재 운동량 유지 기준 · 최근 측정과 2주 예측 신뢰도 ${confidenceLabel}${reasons ? ` — ${reasons}` : ''}.${longRange ? ` ${longRange}` : ''} 자료 생성 시점의 참고용 예측입니다.` : `예측 보류 · ${disabledReason(diag.trend?.disabledReason)}`);
+    $('weight-prediction-note').classList.toggle('is-caution', !available || confidence.level !== 'high' || Boolean(longRange));
+    const activity = summary.rolling?.exerciseTrend;
+    set('weight-activity-trend', Number.isFinite(activity?.deltaPct) ? `운동 칼로리 ${signed(activity.deltaPct * 100)}% · 최근 7일 평균 / 이전 21일 평균` : '운동량 비교 자료가 아직 없습니다.');
+  }
+  function renderWeight() {
+    const c = summary.current || {}, r = summary.rolling || {}, change = M.weightChange(summary);
+    set('weight', fmt(c.weightKg));
+    set('weight-change', Number.isFinite(change) ? `${signed(change)} kg` : '—');
+    const p = M.points(summary, 30);
+    set('weight-period', p.length > 1 ? `${p[0].date.slice(5).replace('-','.')} → ${p.at(-1).date.slice(5).replace('-','.')}` : '최근 30일 변화');
+    const age = c.weightDate ? Math.floor((Date.parse(new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'})) - Date.parse(c.weightDate)) / 86400000) : null;
+    set('weight-measured', c.weightDate ? `${c.weightDate} 측정${age > 1 ? ` · ${age}일 전 기록` : ''}` : '측정 기록 없음');
+    set('weight-goal', config ? `${fmt(config.targetWeightKg)} kg` : '—');
+    set('weight-fat', `${fmt(c.bodyFatPercent)} %`);
+    set('weight-steps', `${fmt(r.last7StepsAvg,0)} 보`);
+    set('weight-exercise', `${fmt(r.last7ExerciseMinutes,0)} 분`);
+    // 수집 시각은 Garmin에서 마지막으로 받아 온 시각(sync.lastSuccessAt)이다. 요약을 만든 시각(generatedAt)은
+    // sync 블록이 없는 요약에서만 쓴다.
+    const syncStamp = Date.parse(summary.sync?.lastSuccessAt);
+    const stamp = Number.isFinite(syncStamp) ? syncStamp : Date.parse(summary.generatedAt);
+    const lateHours = Number.isFinite(stamp) ? Math.floor((Date.now() - stamp) / 3600000) : 0;
+    const generated = Number.isFinite(stamp) ? new Intl.DateTimeFormat('ko-KR', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'}).format(stamp) : '시각 미확인';
+    const late = lateHours > SYNC_LATE_HOURS;
+    set('weight-status', `${Number.isFinite(syncStamp) ? '동기화' : '자료 생성'} ${generated}${late ? ` · ${lateHours}시간째 수집 없음` : ''}${config ? '' : ' · 목표 설정 조회 실패'}`);
+    $('weight-status').classList.toggle('is-caution', late);
+    renderPrediction(); renderChart();
+  }
+  async function get(url, asText = false) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(url, {cache:'no-cache',signal:controller.signal});
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await (asText ? res.text() : res.json());
+    } finally { clearTimeout(timer); }
+  }
+  const isVaultEnvelope = (v) => Boolean(v && typeof v === 'object' && v.v === 2 && v.alg === 'A256GCM');
+  function showWeightLocked(error) {
+    summary = null; config = null;
+    $('weight-panel').dataset.locked = 'true';
+    const gate = $('weight-vault-gate');
+    gate.hidden = false;
+    set('weight-status', '잠금 해제 필요');
+    if (!weightGateMounted && window.Vault) {
+      weightGateMounted = true;
+      const lead = document.createElement('p');
+      lead.className = 'weight-vault-gate__lead';
+      lead.textContent = '체중 기록이 잠겨 있습니다. 코드를 넣으면 표시됩니다.';
+      const slot = document.createElement('div');
+      gate.replaceChildren(lead, slot);
+      const code = error && error.code;
+      const msg = code === 'stale' ? window.Vault.message(error)
+        : code === 'expired' ? '만료되었습니다. 코드를 다시 넣어 주세요.' : '';
+      window.Vault.mountEntry(slot, { message: msg, onUnlocked: () => { weightGateMounted = false; loadWeight(); } });
+    }
+  }
+  function hideWeightLocked() {
+    weightGateMounted = false;
+    delete $('weight-panel').dataset.locked;
+    const gate = $('weight-vault-gate');
+    if (gate) { gate.hidden = true; gate.replaceChildren(); }
+  }
+  async function unwrapWeight(raw, siteName) {
+    if (!isVaultEnvelope(raw)) return raw;
+    weightEncrypted = true;
+    if (!window.Vault) throw new Error('vault unavailable');
+    return window.Vault.decryptEnvelope(raw, siteName);
+  }
+  function loadWeight() {
+    if (weightLoading) return weightLoading;
+    lastWeightAttempt = Date.now();
+    $('weight-refresh').disabled = true;
+    weightLoading = (async () => {
+      const [s,c] = await Promise.allSettled([get('garmin-weight/data/summary.json'),get('garmin-weight/config.json')]);
+      let nextConfig = config;
+      let nextSummary = null;
+      let lockedError = null;
+      if (c.status === 'fulfilled') {
+        try { nextConfig = await unwrapWeight(c.value, 'garmin-weight/config.json'); }
+        catch (err) { if (err && err.name === 'VaultError' && ['locked','stale','expired'].includes(err.code)) lockedError = err; }
+      }
+      if (s.status === 'fulfilled') {
+        try { nextSummary = await unwrapWeight(s.value, 'garmin-weight/data/summary.json'); }
+        catch (err) { if (err && err.name === 'VaultError' && ['locked','stale','expired'].includes(err.code)) lockedError = err; }
+      }
+      if (lockedError) {
+        showWeightLocked(lockedError);
+        return;
+      }
+      hideWeightLocked();
+      config = nextConfig;
+      if (nextSummary && typeof nextSummary.current === 'object') {
+        summary = nextSummary; renderWeight();
+      } else {
+        set('weight-status', summary ? '새로고침 실패 · 마지막으로 받은 자료를 표시합니다.' : '체중 자료를 불러오지 못했습니다. 다시 시도해 주세요.');
+        if (!summary) { $('weight-chart').textContent = '자료 연결을 기다리고 있습니다.'; set('weight-measured', '자료 조회 실패'); set('weight-prediction-note','추세·예측 자료를 불러오지 못했습니다. 새로고침해 주세요.'); }
+      }
+    })().finally(() => { weightLoading = null; $('weight-refresh').disabled = false; });
+    return weightLoading;
+  }
+  window.addEventListener('vault:change', (event) => {
+    if (!weightEncrypted) return;
+    if (event.detail && event.detail.type === 'lock') {
+      weightGateMounted = false;
+      showWeightLocked({ code: 'locked' });
+    } else if (!event.detail?.local) {
+      weightGateMounted = false;
+      loadWeight();
+    }
+  });
+  $('weight-refresh').addEventListener('click', loadWeight);
+  $('weight-prediction-toggle').addEventListener('click', () => { showPrediction = !showPrediction; renderChart(); });
+  document.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { range = Number(b.dataset.days); renderChart(); }));
+
+  let busLoading = false;
+  async function loadBus() {
+    if (busLoading || $('bus-widget').shadowRoot) return;
+    busLoading = true; $('bus-error').hidden = true;
+    try {
+      const html = await get('bus-arrival/index.html', true);
+      const source = new DOMParser().parseFromString(html, 'text/html');
+      const main = source.querySelector('main');
+      if (!main || !window.BusApp || !window.BusAlarm || !window.BusDashboard) throw new Error('버스 구성요소 없음');
+      const css = source.querySelector('style').textContent.replace(/:root/g, ':host').replace(/\bbody\b/g, '.bus-body');
+      const body = document.createElement('div');
+      body.className = 'bus-body loading';
+      // The standalone page owns a native expandable diagnostics section and a settings drawer.
+      // Do not reparent either into a second closed details element.
+      main.querySelector('#alarm-banner')?.remove();
+      body.append(main);
+      const styles = document.createElement('style');
+      styles.textContent = css + `
+        /* Keep arrival-first behavior, using the containing desk's design tokens. */
+        :host {
+          color-scheme:light;
+          --bg:var(--desk-surface); --surface:var(--desk-surface); --surface-2:var(--desk-soft);
+          --ink:var(--desk-ink); --muted:var(--desk-muted); --line:var(--desk-line);
+          --brand:var(--desk-accent); --on-brand:#ffffff;
+          --wait:var(--desk-accent); --wait-soft:var(--desk-soft);
+          --go:var(--desk-accent); --go-soft:var(--desk-soft);
+          --warn:var(--desk-warm); --warn-soft:var(--desk-warn-soft);
+          --danger:var(--desk-danger); --danger-soft:var(--desk-danger-soft);
+          color:var(--ink);
+        }
+        .bus-body { box-sizing:border-box; padding:0; background:transparent; color:var(--ink);
+          font:14px/1.6 var(--sans); }
+        button,input { border-radius:var(--radius-control); }
+        button { font-size:12px; font-weight:550; }
+        .route-live-row { border-bottom-width:1px; }
+        .route-data-state .status-chip { background:var(--surface-2); }
+        .route-data-state .status-chip.stale,.route-data-state .status-chip.error,
+        .hero .readiness .pill.bad { color:var(--danger); }
+        .bus-body main { max-width:none; }
+        .route-header { margin:0 0 12px; }
+        .route-heading h1 { font-size:22px; }
+        .route-heading h1 strong { font-size:1.2em; }
+        .route-heading h1 span { font-size:12px; }
+        .route-subtitle { font-size:12px; margin:3px 0 9px; }
+        .route-header .detail-link { display:none; }
+        .route-live-row { padding:6px 0; gap:8px; }
+        .route-data-state { gap:4px 8px; }
+        .route-data-state .status-chip { font-size:12px; }
+        .route-data-state .freshness { font-size:11px; }
+        .route-header #refresh { margin:0; }
+        .hero { background:transparent; padding:0; }
+        .hero-times { padding-top:10px; margin-bottom:18px; }
+        .hero .arrival-label { font-size:12px; }
+        .arrival-main-time { font:500 clamp(52px,5.5vw,72px)/1.1 var(--mono); letter-spacing:-.075em; }
+        .hero .eta-row { margin-top:10px; }
+        .hero .eta-num { font-size:30px; }
+        .hero .eta-unit,.hero .eta-stops { font-size:12px; }
+        .hero .arrival-priority-note { font-size:11px; }
+        .verdict { border-radius:var(--radius-inset); padding:16px; }
+        .decision-heading { font-size:clamp(20px,2.4vw,25px); }
+        .departure-time-main { font-size:17px; }
+        .verdict #verdict-text { margin-top:8px; font-size:14px; }
+        .verdict .departure-context { font-size:12px; margin-top:12px; padding-top:10px; }
+        .hero .arrival-next { margin-top:14px; padding:11px 0; font-size:13px; gap:8px; }
+        .hero .arrival-next strong { font-size:19px; }
+        .hero .arrival-next span:last-child { font-size:12px; }
+        .hero-detail,.decision-note { font-size:12px; }
+        .hero-actions { margin:6px 0 0; }
+        .hero-settings { font-size:12px; }
+        /* Global dashboard header already exposes OS permission and sound readiness. */
+        #hero-alarm-perm,#hero-alarm-sound,.readiness .hero-time-label { display:none; }
+        .readiness { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0 0; padding:8px 0; }
+        .readiness .hero-next { font-size:11px; margin:0; }
+        .readiness .alarm-state { margin:0; }
+        .readiness .pill { background:var(--surface-2); color:var(--ink); border-color:var(--line); font-size:11px; }
+        .hero-evidence summary,.prediction-details > summary { font-size:12px; }
+        #alarm:not([hidden]) { width:min(96vw,620px); }
+        @media(max-width:599px) {
+          .route-heading h1 { font-size:20px; }
+          .route-heading h1 span { font-size:11px; }
+          .arrival-main-time { font-size:58px; }
+          .hero .eta-num { font-size:28px; }
+          .verdict { padding:16px; }
+          .decision-heading { font-size:21px; }
+        }
+        @media(max-width:359px) {
+          .route-heading h1 { font-size:18px; }
+          .route-settings span { display:none; }
+          .route-live-row { flex-wrap:wrap; }
+          .arrival-main-time { font-size:clamp(50px,18vw,65px); }
+          .hero .arrival-next { flex-wrap:wrap; }
+        }
+      `;
+      // Preserve document-level h1/main semantics in the containing dashboard.
+      const content = document.createElement('div'); content.append(...main.childNodes); body.replaceChildren(content);
+      const shadow = $('bus-widget').attachShadow({mode:'open'});
+      shadow.append(styles, body);
+      window.BusApp.mount(shadow, {body,baseUrl:'/feeds/bus-arrival/',manageTitle:false,pauseHiddenPaint:true,revealSettings:() => {}});
+      $('bus-widget').querySelector('p')?.remove();
+    } catch (error) {
+      $('bus-error').hidden = false;
+      $('bus-widget').querySelector('p')?.remove();
+    } finally { busLoading = false; }
+  }
+  $('bus-retry').addEventListener('click', loadBus);
+  loadBus(); loadWeight();
+  // Garmin publishes infrequently. Avoid polling it every minute alongside the bus.
+  setInterval(() => { if (!document.hidden) loadWeight(); }, 30 * 60000);
+  function onResume() {
+    tick();
+    if (Date.now() - lastWeightAttempt >= 30 * 60000) loadWeight();
+  }
+  document.addEventListener('visibilitychange', () => {
+    set('page-status', document.hidden ? '화면 갱신 대기 · 알림 유지' : '한 화면에 필요한 일상만.');
+    if (!document.hidden) onResume();
+  });
+  window.addEventListener('online', () => { loadWeight(); loadBus(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) onResume(); });
+  window.addEventListener('storage', e => {
+    if (e.key === 'wht.state.v2' || e.key === null) { state = M.normalize(read('wht.state.v2')); previousWork = null; syncInputs(); tick(); }
+  });
+})();

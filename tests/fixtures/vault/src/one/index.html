@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>테스트 페이지 하나</title>
+<link rel="stylesheet" href="one.css">
+<script defer src="late.js"></script>
+</head>
+<body>
+<!-- 잠금 테스트용 페이지. 실제 내용이 아니다. -->
+<h1 id="heading">테스트 페이지 하나</h1>
+<p id="marker">fixture-marker-me-0001</p>
+<p id="out"></p>
+<p><a id="home" href="../index.html">처음으로</a> <a id="abs" href="/elsewhere.html">다른 곳</a></p>
+<img id="dot" src="dot.svg" alt="" width="8" height="8">
+<script>
+  document.documentElement.dataset.inline = 'ran';
+</script>
+<script src="one.js"></script>
+</body>
+</html>

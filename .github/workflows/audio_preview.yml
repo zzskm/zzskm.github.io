@@ -1,0 +1,26 @@
+name: Audio Preview regression
+on:
+  pull_request:
+    paths:
+      - 'audio-preview.html'
+      - 'tests/audio_preview.test.mjs'
+      - '.github/workflows/audio_preview.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'audio-preview.html'
+      - 'tests/audio_preview.test.mjs'
+      - '.github/workflows/audio_preview.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+      - run: node --check tests/audio_preview.test.mjs
+      - run: node --test tests/audio_preview.test.mjs

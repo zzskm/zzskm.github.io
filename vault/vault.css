@@ -1,0 +1,218 @@
+/* 잠금 화면(vault/index.html)의 모양. 코드 입력 칸(.vault-entry)은 다른 페이지가 Vault.mountEntry로 쓸 때도 이 파일을 불러 쓸 수 있다. */
+:root {
+  color-scheme: light dark;
+  --vault-bg: #f5f4f0;
+  --vault-panel: #ffffff;
+  --vault-ink: #1d1c1a;
+  --vault-muted: #66635b;
+  --vault-line: #d9d6cf;
+  --vault-accent: #2c5a4d;
+  --vault-accent-ink: #ffffff;
+  --vault-focus: #2c5a4d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --vault-bg: #141513;
+    --vault-panel: #1e1f1c;
+    --vault-ink: #ecebe6;
+    --vault-muted: #a3a097;
+    --vault-line: #383932;
+    --vault-accent: #86c5ae;
+    --vault-accent-ink: #0f1f19;
+    --vault-focus: #86c5ae;
+  }
+}
+
+.vault-body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--vault-bg);
+  color: var(--vault-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+.vault {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 26rem;
+  margin: 0 auto;
+  padding: max(2.5rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+}
+
+.vault [hidden] { display: none; }
+
+.vault__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.vault__title {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.vault__lock {
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--vault-line);
+  border-radius: 0.625rem;
+  background: transparent;
+  color: var(--vault-ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.vault__lock:disabled { opacity: 0.6; cursor: default; }
+
+.vault__status {
+  margin: 0 0 1rem;
+  color: var(--vault-muted);
+}
+
+.vault__foot {
+  display: flex;
+  gap: 1.25rem;
+  margin-top: 2rem;
+  font-size: 0.9375rem;
+}
+
+.vault__foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--vault-muted);
+  text-underline-offset: 0.2em;
+}
+
+/* 코드 입력 칸 */
+.vault-entry {
+  display: grid;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  max-width: 26rem;
+  padding: 1.25rem;
+  border: 1px solid var(--vault-line);
+  border-radius: 0.875rem;
+  background: var(--vault-panel);
+  color: var(--vault-ink);
+  font-family: inherit;
+}
+
+.vault-entry__label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.vault-entry__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--vault-line);
+  border-radius: 0.625rem;
+  background: var(--vault-bg);
+  color: var(--vault-ink);
+  font: inherit;
+  /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
+  font-size: 1.0625rem;
+  letter-spacing: 0.04em;
+}
+
+.vault-entry__remember {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.vault-entry__remember[hidden] { display: none; }
+
+.vault-entry__remember input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--vault-accent);
+}
+
+.vault-entry__submit {
+  min-height: 3rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: var(--vault-accent);
+  color: var(--vault-accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vault-entry__submit:disabled,
+.vault-entry__input:disabled { opacity: 0.6; cursor: default; }
+
+.vault-entry__message {
+  min-height: 1.5rem;
+  margin: 0;
+  color: var(--vault-muted);
+  font-size: 0.9375rem;
+}
+
+.vault__lock:focus-visible,
+.vault__foot a:focus-visible,
+.vault-entry__input:focus-visible,
+.vault-entry__submit:focus-visible,
+.vault-entry__remember input:focus-visible,
+.vault-list__link:focus-visible {
+  outline: 2px solid var(--vault-focus);
+  outline-offset: 2px;
+}
+
+/* 목록 */
+.vault-list {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vault-list__link {
+  display: grid;
+  gap: 0.125rem;
+  min-height: 2.75rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--vault-line);
+  border-radius: 0.875rem;
+  background: var(--vault-panel);
+  color: var(--vault-ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.vault-list__title { font-weight: 600; }
+
+.vault-list__summary,
+.vault-list__scope {
+  color: var(--vault-muted);
+  font-size: 0.9375rem;
+}
+
+.vault-list__scope { font-size: 0.8125rem; }
+
+@media (hover: hover) {
+  .vault-list__link:hover { border-color: var(--vault-accent); }
+  .vault__lock:hover:not(:disabled) { border-color: var(--vault-ink); }
+}

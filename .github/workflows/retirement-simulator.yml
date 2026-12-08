@@ -1,0 +1,92 @@
+name: Retirement simulator
+on:
+  pull_request:
+    paths: ['retirement-simulator/**', 'retirement_simulator.html', 'tests/test_retirement_simulator_static.py', '.github/workflows/retirement-simulator.yml', '.node-version', 'scripts/check-node-runtime.mjs']
+  push:
+    branches: [main]
+    paths: ['retirement-simulator/**', 'retirement_simulator.html', '.github/workflows/retirement-simulator.yml', '.node-version', 'scripts/check-node-runtime.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: retirement-pages-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    # Playwright 1.51.1 cannot install browser deps on Ubuntu 26.04 (ubuntu-latest since 2026-11).
+    # Keep 24.04 until @playwright/test is upgraded. retirement-story.yml does the same.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+          check-latest: true
+      - name: Check Node runtime
+        run: node scripts/check-node-runtime.mjs
+      - run: npm ci --no-audit --no-fund
+        working-directory: retirement-simulator
+      - run: npm test && npm run build
+        working-directory: retirement-simulator
+      - run: npx playwright install --with-deps chromium && npm run test:e2e
+        working-directory: retirement-simulator
+      - name: Keep other static apps in the Pages artifact
+        run: |
+          mkdir _site
+          rsync -a --exclude='.git' --exclude='_site' --exclude='node_modules' --exclude='retirement-simulator' --exclude='tests' ./ _site/
+          mkdir _site/retirement-simulator
+          cp -r retirement-simulator/dist/. _site/retirement-simulator/
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pages-preview
+          path: _site
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: retirement-build
+          path: retirement-simulator/dist
+  publish:
+    name: Publish compiled app to branch-based Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    permissions:
+      contents: write
+      pages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+          check-latest: true
+      - name: Check Node runtime
+        run: node scripts/check-node-runtime.mjs
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: retirement-build
+          path: retirement-simulator/dist
+      - name: Publish only the compiled entry and generated assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Data sync workflows may advance main while this build runs.
+          source_paths=(retirement-simulator/app retirement-simulator/src retirement-simulator/scripts retirement-simulator/tests retirement-simulator/package.json retirement-simulator/package-lock.json retirement-simulator/.npmrc retirement-simulator/vite.config.js retirement-simulator/tailwind.config.js retirement-simulator/postcss.config.js .github/workflows/retirement-simulator.yml .node-version scripts/check-node-runtime.mjs)
+          git diff --quiet "$GITHUB_SHA" HEAD -- "${source_paths[@]}" || { echo "App sources advanced; a newer run must publish them."; exit 1; }
+          node retirement-simulator/scripts/publish-build.js
+          git add retirement-simulator/index.html retirement-simulator/assets
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'build(retirement): publish compiled Pages assets'
+            for attempt in 1 2 3; do
+              git fetch origin main
+              git diff --quiet "$GITHUB_SHA" origin/main -- "${source_paths[@]}" || { echo "App sources advanced; refusing stale output."; exit 1; }
+              git rebase origin/main
+              if git push origin HEAD:main; then break; fi
+              if [ "$attempt" = 3 ]; then exit 1; fi
+            done
+          fi
+          # GITHUB_TOKEN commits do not start a Pages build automatically.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"

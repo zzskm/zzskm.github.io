@@ -1,0 +1,74 @@
+name: vault tests
+
+# 잠금 공용 모듈(vault/)의 형식·봉인 도구·잠금 화면을 본다.
+# 페이지를 봉인한 커밋(vault/keys.json, vault/index.enc.json, vault/b/**)에서도 돈다:
+# 키 없이 볼 수 있는 것(정해진 파일만 있는지, 지금 형식으로 읽히는지)을 확인한다.
+on:
+  push:
+    paths:
+      - 'vault/**'
+      - 'scripts/vault_seal.mjs'
+      - 'tests/vault_*'
+      - 'tests/test_vault_*'
+      - 'tests/fixtures/vault/**'
+      - '.node-version'
+      - '.github/workflows/vault_tests.yml'
+  pull_request:
+    paths:
+      - 'vault/**'
+      - 'scripts/vault_seal.mjs'
+      - 'tests/vault_*'
+      - 'tests/test_vault_*'
+      - 'tests/fixtures/vault/**'
+      - '.node-version'
+      - '.github/workflows/vault_tests.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+          check-latest: true
+      - name: Check Node runtime
+        run: node scripts/check-node-runtime.mjs
+      - name: Syntax check
+        run: |
+          for f in vault/vault-core.js vault/vault.js vault/page.js scripts/vault_seal.mjs tests/fixtures/vault/make_fixture.mjs; do
+            node --check "$f"
+          done
+      # 형식과 암호(브라우저가 쓰는 파일 그대로), 봉인 도구(임시 폴더에서 실제로 돌린다).
+      # 여기서 쓰는 코드와 키는 모두 테스트용이다. 실제 금고의 코드와 키는 CI에 없다.
+      - name: Format and seal tool tests
+        run: node --test tests/vault_core.test.mjs tests/vault_seal.test.mjs
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Install Playwright
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.64.1
+          python -m playwright install --with-deps chromium
+      # 고정 픽스처(tests/fixtures/vault)로 만든 임시 사이트를 연다. 실제 금고 파일은 읽지 않는다.
+      - name: Lock screen in a real browser
+        env:
+          PYTHONUTF8: '1'
+          # Playwright가 없으면 건너뛰지 않고 실패하게 한다.
+          VAULT_REQUIRE_BROWSER_TESTS: '1'
+        run: python -m unittest -v tests.test_vault_browser

@@ -1,0 +1,1985 @@
+/* trip_2026_dec_china.styles.css - Shanghai on-site itinerary page.
+
+   Flat surfaces: a light grey page with white blocks on it, so blocks are told apart by tone
+   instead of frames. Lines are kept for controls (inputs, check boxes, choice cards) and for
+   dividers inside a list. Three colours carry meaning and nothing else is coloured:
+     accent (blue)  - where you are, what is on now, the main action
+     up (orange)    - cost going up, things still open
+     down (teal)    - cost going down, things done or confirmed
+   plus an amber note for cautions. No gradients, drop shadows, blur or emoji icons.
+
+   trip_2026_dec.styles.css was shared with another trip page and is not edited. This page uses its
+   base pieces (page type, header, dialog, link button, note text); its palette is re-declared on
+   this page's body below. */
+
+.shanghai-shell {
+  /* Names used by the shared sheet */
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --line: rgba(15, 23, 42, 0.14);
+  --line-soft: rgba(15, 23, 42, 0.08);
+  --text: #0f172a;
+  --body: #334155;
+  --muted: #586174;
+  --accent: #2563eb;
+  --accent-soft: #eff6ff;
+  --accent-tint: #f8fafc;
+  --active: #2563eb;
+  --active-text: #1d4ed8;
+  --big: #0f172a;
+  --link: #1d4ed8;
+  --band: #eef0f4;
+  --badge-bg: #fff4ed;
+  --badge-text: #c2410c;
+  --warn-bg: #fffbeb;
+  --warn-text: #92400e;
+  --info-bg: #eff6ff;
+  --info-text: #1e40af;
+  --up-bg: #fff4ed;
+  --up-text: #c2410c;
+  --shadow: none;
+
+  /* Names used by this sheet */
+  --line-ctl: #8a94a6;
+  --down-bg: #e7f5f3;
+  --down-text: #0f766e;
+  --signal: #c2410c;
+  --signal-soft: #fff4ed;
+  --ok: #0f766e;
+  --caution: #92400e;
+  --r-card: 14px;
+  --r: 8px;
+  --r-tag: 6px;
+  --tap-min: 44px;
+  --sh-green-bg: #e7f5f3;
+  --sh-green-text: #0f766e;
+  --sh-amber-bg: #fffbeb;
+  --sh-amber-text: #92400e;
+  --sh-red-bg: #fff4ed;
+  --sh-red-text: #c2410c;
+  --sh-bottom-nav-h: 60px;
+  --tl-time-w: 56px;
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  background: var(--bg);
+  /* Amounts, rates and times line up in columns. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Header: title and status on one line, trip facts below ---------- */
+.sh-topbar {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 14px 20px 12px;
+}
+
+.sh-topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sh-topbar h1 {
+  min-width: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.sh-pill-row {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+.sh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--r-tag);
+  background: var(--panel);
+  color: var(--body);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sh-pill.is-online::before,
+.sh-pill.is-offline::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.sh-pill.is-offline {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.sh-pill.is-offline::before {
+  background: var(--warn-text);
+}
+
+/* Dates, party, flights: secondary text */
+.sh-topbar-meta {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.sh-topbar-meta span {
+  white-space: nowrap;
+}
+
+.field-nav-btn:focus-visible,
+.field-mnav-btn:focus-visible,
+.day-tab-btn:focus-visible,
+.sh-btn:focus-visible,
+.sh-chip:focus-visible,
+.word-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Chinese breaks between characters; the page's Korean rule (break between words only) is undone for it. */
+.shanghai-shell [lang="zh-CN"] {
+  word-break: normal;
+}
+
+/* ---------- Footer: the link to the other trip ---------- */
+.sh-footer {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 8px 20px 32px;
+}
+
+.shanghai-shell .page-switch a,
+.shanghai-shell .close-btn {
+  border-radius: var(--r);
+}
+
+/* ---------- Itinerary shell ---------- */
+.field-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 20px 28px;
+}
+
+.field-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+/* Now / next: two tappable rows on one white block */
+.dash-now {
+  border-radius: var(--r-card);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.dash-now-line {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.dash-now-line + .dash-now-line {
+  border-top: 1px solid var(--line-soft);
+}
+
+button.dash-now-line {
+  cursor: pointer;
+}
+
+.dash-now-line.is-static {
+  display: block;
+  color: var(--muted);
+}
+
+.dash-now-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* One line: the full title is in the timetable below. */
+.dash-now-title {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-now-time {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.dash-now-tail {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dash-next-badge {
+  display: inline-block;
+  min-width: 3.2em;
+  padding: 1px 6px;
+  border-radius: var(--r-tag);
+  background: var(--band);
+  color: var(--body);
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.dash-next-badge.is-now {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Progress: one line of figures, opens to the four boxes */
+.dash-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap-min);
+  padding: 4px 2px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.dash-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.dash-fold-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  min-width: 0;
+}
+
+.dash-fold-item strong {
+  color: var(--text);
+}
+
+.dash-fold-arrow {
+  margin-left: auto;
+}
+
+.dash-fold[open] .dash-fold-arrow {
+  transform: rotate(180deg);
+}
+
+.dash-fold[open] > summary {
+  margin-bottom: 4px;
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dash-card {
+  border-radius: var(--r-card);
+  background: var(--panel);
+  padding: 12px 16px;
+  min-width: 0;
+}
+
+.dash-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.dash-value {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.dash-count {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dash-sub {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* One hotel per line, its taxi card at the right edge */
+.dash-stay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+
+.dash-stay + .dash-stay {
+  margin-top: 2px;
+}
+
+.dash-stay .link-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.dash-progress {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: var(--band);
+  overflow: hidden;
+}
+
+.dash-progress-bar {
+  height: 100%;
+  background: var(--accent);
+}
+
+/* ---------- Section tabs: underlined on desktop, bottom bar on phones ---------- */
+.field-nav-desktop {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.field-nav-btn {
+  min-height: var(--tap-min);
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.field-nav-btn:hover {
+  color: var(--text);
+}
+
+.field-nav-btn.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--active-text);
+}
+
+.field-nav-mobile {
+  display: none;
+}
+
+.mnav-ico svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Common components ---------- */
+.sh-card {
+  border-radius: var(--r-card);
+  background: var(--panel);
+  padding: 18px 20px;
+  margin-bottom: 12px;
+}
+
+.sh-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sh-card-head h2,
+.sh-card-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.sh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.sh-btn:hover {
+  border-color: var(--line-ctl);
+}
+
+.sh-btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.sh-btn.is-sm {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+.sh-btn.is-danger {
+  border-color: transparent;
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+
+.sh-chip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.sh-chip {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--band);
+  color: var(--body);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sh-chip.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Category tags: a soft block of tone */
+.sh-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-tag);
+  background: var(--band);
+  color: var(--body);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.sh-input,
+.sh-select,
+.sh-textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-ctl);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.sh-textarea {
+  min-height: 72px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.sh-input:focus-visible,
+.sh-select:focus-visible,
+.sh-textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Square check box, filled when done */
+#field-app input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 2px solid var(--line-ctl);
+  border-radius: var(--r-tag);
+  background: var(--panel) center / 18px 18px no-repeat;
+  cursor: pointer;
+}
+
+#field-app input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E");
+}
+
+#field-app input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Schedule: day tabs ---------- */
+/* One row for "all days" and the five days, pinned to the top while the timetable scrolls underneath. */
+.day-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.day-tab-btn {
+  min-height: 50px;
+  min-width: 0;
+  padding: 4px 2px 3px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.day-tab-btn strong {
+  font-size: 0.95rem;
+}
+
+.day-tab-btn small {
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.day-tab-btn.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.day-tab-btn.is-today small {
+  color: var(--active-text);
+  font-weight: 800;
+}
+
+/* ---------- Schedule: day header ---------- */
+.sch-head {
+  padding: 14px 0 10px;
+}
+
+.sch-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.35;
+}
+
+.sch-head-day {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* The key line of the day; tapping it opens the full overview. */
+.day-overview {
+  margin-top: 6px;
+}
+
+.day-overview > summary {
+  display: block;
+  cursor: pointer;
+  list-style: none;
+}
+
+.day-overview > summary::-webkit-details-marker {
+  display: none;
+}
+
+.day-highlight {
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--body);
+}
+
+.day-overview-more {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--link);
+}
+
+.day-overview-more::after {
+  content: " ▾";
+}
+
+.day-overview[open] .day-overview-more::after {
+  content: " ▴";
+}
+
+.day-overview p {
+  margin: 8px 0 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--body);
+}
+
+.day-stay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 0.86rem;
+}
+
+.day-stay-label {
+  flex: none;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.day-stay-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 700;
+}
+
+/* The day's forecast, read on the data's asOf date: same row shape as "오늘 밤", text may wrap. */
+.day-forecast {
+  align-items: baseline;
+  margin-top: 8px;
+}
+
+.day-forecast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.45;
+  color: var(--body);
+}
+
+.day-forecast-text small {
+  margin-left: 2px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* ---------- Schedule: timetable (one white block, rows divided by a hairline) ---------- */
+.tl-list {
+  border-radius: var(--r-card);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.tl-item {
+  border-bottom: 1px solid var(--line-soft);
+  /* A row scrolled to must clear the pinned day tabs. */
+  scroll-margin-top: 58px;
+}
+
+.tl-item:last-child {
+  border-bottom: 0;
+}
+
+.tl-row {
+  display: grid;
+  grid-template-columns: var(--tl-time-w) minmax(0, 1fr) 44px;
+  gap: 0 10px;
+  align-items: start;
+  padding: 14px 6px 2px 16px;
+}
+
+.tl-timecol,
+.tl-main {
+  cursor: pointer;
+}
+
+.tl-start {
+  display: block;
+  font-size: 1.08rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.tl-end {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.tl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-bottom: 2px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tl-flag {
+  padding: 0 6px;
+  border-radius: var(--r-tag);
+  background: var(--band);
+  color: var(--body);
+  font-weight: 800;
+}
+
+.tl-flag.is-now {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tl-fixed {
+  color: var(--signal);
+  font-weight: 800;
+}
+
+.tl-optional {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.tl-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.tl-place {
+  margin-top: 2px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.tl-memo {
+  margin: 6px 0 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--body);
+}
+
+.tl-memo.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* The whole 44px square takes the tap; the box inside is 24px. */
+.tl-checkwrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -8px;
+  cursor: pointer;
+}
+
+.tl-item.is-done .tl-row {
+  color: var(--muted);
+}
+
+.tl-item.is-done .tl-title {
+  text-decoration: line-through;
+}
+
+.tl-item.is-done .tl-memo,
+.tl-item.is-done .tl-extra {
+  display: none;
+}
+
+/* What is on now: a tint and an accent bar on the left edge */
+.tl-item.is-now {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.tl-item.is-now .tl-start {
+  color: var(--active-text);
+}
+
+/* Steps and reference notes sit under the text column */
+.tl-extra,
+.tl-foot {
+  margin-left: calc(var(--tl-time-w) + 26px);
+}
+
+.tl-extra {
+  padding: 6px 16px 0 0;
+}
+
+.tl-steps {
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: var(--r);
+  background: var(--bg);
+}
+
+.tl-item.is-now .tl-steps {
+  background: var(--panel);
+}
+
+.tl-steps li {
+  display: grid;
+  grid-template-columns: 5.8em minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.tl-step-time {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tl-step-text strong {
+  display: block;
+}
+
+.tl-step-detail {
+  display: block;
+  color: var(--body);
+}
+
+.tl-guide {
+  margin-top: 6px;
+}
+
+.tl-guide-block {
+  border-top: 1px solid var(--line-soft);
+  font-size: 0.86rem;
+}
+
+.tl-guide-block summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tl-guide-block summary::after {
+  content: "▾";
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--muted);
+}
+
+.tl-guide-block[open] summary::after {
+  content: "▴";
+}
+
+.tl-guide-block ul {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  line-height: 1.55;
+}
+
+.tl-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  padding-right: 16px;
+}
+
+/* Sentences for this item: the one filled control of the row, so it is found at a glance. */
+.tl-phrase-btn span {
+  padding: 5px 10px;
+  border-radius: var(--r-tag);
+  background: var(--accent);
+  color: #fff;
+  line-height: 1.3;
+}
+
+/* Places to pick from or to drop by: each opens its taxi card */
+.tl-cands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.tl-cands-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.tl-steps + .tl-cands {
+  margin-top: 8px;
+}
+
+.tl-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tl-more {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+/* How to get from the previous item: a grey band between two rows */
+.tl-transit {
+  display: grid;
+  grid-template-columns: var(--tl-time-w) minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: center;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--accent-tint);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--body);
+}
+
+.tl-transit-mark {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.tl-transit-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  color: var(--link);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+/* Expanded part of a row: grey ground, white boxes */
+.tl-body {
+  padding: 6px 16px 16px;
+  background: var(--bg);
+}
+
+.tl-addr-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 12px 14px;
+  border-radius: var(--r);
+  background: var(--panel);
+}
+
+.tl-addr-text {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.tl-addr-text strong {
+  display: block;
+  font-size: 1.02rem;
+}
+
+.tl-addr-text span {
+  font-size: 0.86rem;
+  color: var(--body);
+}
+
+.tl-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.tl-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 0.86rem;
+}
+
+/* A box inside a white block is grey; inside the grey expanded row it is white. */
+.tl-detail-box {
+  border-radius: var(--r);
+  background: var(--bg);
+  padding: 10px 12px;
+}
+
+.tl-body .tl-detail-box {
+  background: var(--panel);
+}
+
+.tl-detail-box small {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.tl-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.planb-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  background: var(--warn-bg);
+  color: var(--body);
+  font-size: 0.86rem;
+}
+
+.pay-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 0.86rem;
+  line-height: 1.6;
+}
+
+/* ---------- Schedule: all days on one screen ---------- */
+.ov-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.ov-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+}
+
+.ov-head h2 span {
+  margin-left: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ov-day {
+  margin-bottom: 12px;
+  border-radius: var(--r-card);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.ov-day-head {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 12px 16px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ov-day-date {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.ov-day.is-today .ov-day-date {
+  color: var(--active-text);
+}
+
+.ov-day-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.ov-day-stay {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.ov-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ov-row {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ov-row:last-child {
+  border-bottom: 0;
+}
+
+.ov-row-btn {
+  display: grid;
+  grid-template-columns: var(--tl-time-w) minmax(0, 1fr);
+  gap: 0 10px;
+  align-items: start;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 7px 16px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ov-time {
+  font-weight: 800;
+}
+
+.ov-time small {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.ov-title {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ov-place {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.ov-row.is-done .ov-row-btn {
+  color: var(--muted);
+}
+
+.ov-row.is-done .ov-title {
+  text-decoration: line-through;
+}
+
+.ov-row.is-now {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ov-row.is-now .ov-time {
+  color: var(--active-text);
+}
+
+/* Chinese address and memo: on paper only */
+.ov-print {
+  display: none;
+}
+
+/* ---------- Map tab ---------- */
+.place-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.place-card {
+  border-radius: var(--r-card);
+  background: var(--panel);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sh-card .place-card {
+  border-radius: var(--r);
+  background: var(--bg);
+}
+
+.place-card h3 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.place-zh {
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.place-addr {
+  font-size: 0.84rem;
+  color: var(--body);
+}
+
+.place-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* ---------- Small note under a line (contacts, payment methods) ---------- */
+.check-note {
+  margin-top: 2px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* ---------- Budget tab ---------- */
+.budget-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sh-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.sh-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.sh-table th,
+.sh-table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+}
+
+.sh-table th {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.sh-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.sh-table th.num,
+.sh-table td.num {
+  text-align: right;
+}
+
+.expense-form {
+  display: grid;
+  grid-template-columns: 110px 110px 1fr 120px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.expense-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.expense-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 2px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 0.88rem;
+}
+
+/* ---------- Notes & backup tab ---------- */
+.note-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.contact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.contact-item {
+  padding: 10px 12px;
+  border-radius: var(--r);
+  background: var(--bg);
+  font-size: 0.86rem;
+}
+
+/* ---------- Phrases tab ---------- */
+/* Words to say aloud: the Korean reading is the largest line, the Chinese is the smallest. */
+.word-group {
+  margin: 14px 0 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sh-card-head + .word-group {
+  margin-top: 0;
+}
+
+.word-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.word-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.word-card:hover {
+  background: var(--band);
+}
+
+.word-pron {
+  font-size: 1.12rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.word-ko {
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--body);
+}
+
+.word-zh {
+  margin-top: auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Sentences to show: situation, then the Chinese sentence large, then meaning and reading. */
+.phrase-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.phrase-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: var(--r);
+  background: var(--bg);
+}
+
+.phrase-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.phrase-head .sh-badge {
+  background: var(--panel);
+}
+
+.phrase-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+
+.phrase-zh {
+  margin: 0;
+  font-size: 1.22rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.phrase-ko {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--body);
+}
+
+.phrase-pron,
+.phrase-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.phrase-hint {
+  font-weight: 700;
+  color: var(--active-text);
+}
+
+.phrase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.phrase-zh,
+.word-zh,
+.phrase-big,
+.place-zh,
+.place-addr[lang="zh-CN"],
+.tl-addr-text {
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Pretendard", "Malgun Gothic", sans-serif;
+}
+
+/* ---------- Dialogs ---------- */
+/* The page behind an open dialog does not scroll. */
+.shanghai-shell:has(.modal:not(.hidden)) {
+  overflow: hidden;
+}
+
+/* Above the pinned day tabs and the bottom bar. */
+.shanghai-shell .modal {
+  z-index: 300;
+  overscroll-behavior: contain;
+}
+
+.shanghai-shell .modal-card {
+  max-height: 85vh;
+  max-height: 85dvh;
+  border-radius: var(--r-card);
+  background: #ffffff;
+  box-shadow: none;
+  overscroll-behavior: contain;
+}
+
+/* Taxi card: shown to the driver, outdoors. White ground, large black characters. */
+.taxi-card {
+  max-width: 560px;
+  padding: 20px;
+  color: #111111;
+  text-align: center;
+}
+
+.taxi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.taxi-prompt {
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: left;
+}
+
+/* Simplified Chinese in one typeface, not a mix of fallbacks. */
+.taxi-prompt,
+.taxi-zh-name,
+.taxi-zh-addr,
+.taxi-actions .sh-btn {
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", "Pretendard", "Malgun Gothic", sans-serif;
+}
+
+.taxi-zh-name {
+  margin: 0 0 12px;
+  font-size: clamp(1.75rem, 8vw, 2.25rem);
+  font-weight: 800;
+  line-height: 1.25;
+  color: #111111;
+}
+
+.taxi-zh-addr {
+  margin: 0 0 12px;
+  padding: 14px 0;
+  border-top: 2px solid #111111;
+  border-bottom: 2px solid #111111;
+  font-size: clamp(1.2rem, 5vw, 1.5rem);
+  font-weight: 700;
+  line-height: 1.4;
+  color: #111111;
+}
+
+.taxi-ko-sub {
+  margin: 0 0 16px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+/* Three equal actions along the bottom edge of the card */
+.taxi-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.taxi-actions .sh-btn {
+  min-height: 52px;
+  padding: 6px 4px;
+  flex-direction: column;
+  gap: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.taxi-actions .sh-btn small {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* Phrase card: one sentence shown to staff or a driver. Same white card as the taxi card;
+   the sentence sits in the middle, meaning and reading small underneath, actions at the bottom. */
+.phrase-sheet {
+  display: flex;
+  flex-direction: column;
+  max-width: 640px;
+  min-height: min(560px, 85vh);
+  min-height: min(560px, 85dvh);
+}
+
+.phrase-big {
+  margin: auto 0;
+  padding: 12px 0;
+  font-weight: 800;
+  line-height: 1.4;
+  color: #111111;
+}
+
+.phrase-big.is-short {
+  font-size: clamp(3rem, 16vw, 4.5rem);
+  line-height: 1.2;
+}
+
+.phrase-big.is-mid {
+  font-size: clamp(1.9rem, 8.5vw, 2.6rem);
+  line-height: 1.3;
+}
+
+.phrase-big.is-long {
+  font-size: clamp(1.5rem, 7vw, 2.1rem);
+}
+
+.phrase-sub {
+  margin-bottom: 14px;
+  padding-top: 12px;
+  border-top: 2px solid #111111;
+}
+
+.phrase-sub p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.phrase-sub-ko {
+  font-size: 0.92rem;
+  color: var(--body);
+}
+
+.phrase-sub-pron {
+  margin-top: 4px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.phrase-pager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.phrase-pager[hidden] {
+  display: none;
+}
+
+.phrase-pager .sh-btn {
+  min-height: 44px;
+}
+
+.phrase-pager .sh-btn:disabled {
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: default;
+}
+
+.phrase-count {
+  min-width: 4em;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.phrase-sheet-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* The free space of the card goes around the sentence only; the controls stay together at the bottom. */
+.shanghai-shell .phrase-sheet .taxi-actions {
+  margin-top: 0;
+}
+
+/* The browser's tap flash of the control that opened a card would show on top of the white card. */
+.tl-phrase-btn,
+.word-card,
+[data-phrase-open],
+[data-taxi-place] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Toast ---------- */
+.field-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  /* Above an open dialog, so "copied" is seen while the card is up. */
+  z-index: 400;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border-radius: var(--r);
+  background: var(--text);
+  color: #fff;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* ---------- Narrow screens ---------- */
+@media (max-width: 900px) {
+  .dash-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .place-grid,
+  .note-card-grid,
+  .contact-list,
+  .budget-summary-grid,
+  .phrase-list {
+    grid-template-columns: 1fr;
+  }
+
+  .expense-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .word-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .sh-topbar {
+    padding: 10px 12px 10px;
+  }
+
+  .sh-topbar h1 {
+    font-size: 1.15rem;
+  }
+
+  /* One line of facts: the flights are in the timetable and in the progress fold. */
+  .sh-meta-flights {
+    display: none;
+  }
+
+  .field-shell {
+    padding: 0 12px 20px;
+  }
+
+  .sh-card {
+    padding: 16px;
+  }
+
+  /* Every control a thumb has to hit is at least 44px tall. */
+  .sh-btn,
+  .sh-btn.is-sm,
+  .sh-chip,
+  .sh-input,
+  .sh-select {
+    min-height: var(--tap-min);
+  }
+
+  #field-app .link-btn,
+  #field-app a[href^="tel:"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
+  }
+
+  .field-nav-desktop {
+    display: none;
+  }
+
+  .field-nav-mobile {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 160;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+
+  .field-mnav-btn {
+    min-height: 56px;
+    padding: 4px 2px;
+    border: 0;
+    border-top: 3px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 700;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    cursor: pointer;
+  }
+
+  .field-mnav-btn.is-active {
+    border-top-color: var(--accent);
+    color: var(--active-text);
+  }
+
+  /* Room for the fixed bottom bar. */
+  .sh-footer {
+    padding: 8px 12px calc(var(--sh-bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 20px);
+  }
+
+  /* Day tabs and the timetable run edge to edge. */
+  .day-tabs,
+  .tl-list {
+    margin-left: -12px;
+    margin-right: -12px;
+  }
+
+  .tl-list {
+    border-radius: 0;
+  }
+
+  .tl-row {
+    padding-left: 12px;
+    padding-right: 4px;
+  }
+
+  .tl-transit,
+  .tl-body {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .tl-extra,
+  .tl-foot {
+    margin-left: calc(var(--tl-time-w) + 22px);
+    padding-right: 12px;
+  }
+
+  .tl-detail-grid,
+  .tl-edit-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ov-day-head,
+  .ov-row-btn {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  /* Dialogs come up from the bottom edge, within reach of the thumb. */
+  .shanghai-shell .modal-card {
+    max-height: 88vh;
+    max-height: 88dvh;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .taxi-card {
+    min-height: 62vh;
+    min-height: 62dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .taxi-actions {
+    margin-top: auto;
+  }
+
+  /* The phrase card fills the screen: nothing else is in view while it is shown to someone. */
+  .shanghai-shell .phrase-sheet {
+    min-height: 100vh;
+    min-height: 100dvh;
+    max-height: 100vh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .word-card {
+    min-height: 88px;
+  }
+
+  .phrase-zh {
+    font-size: 1.3rem;
+  }
+}
+
+/* ---------- Paper ---------- */
+@media print {
+  .shanghai-shell {
+    background: #fff;
+  }
+
+  .skip-link,
+  .sh-pill-row,
+  #field-dashboard,
+  .field-nav-desktop,
+  .field-nav-mobile,
+  .sh-footer,
+  .day-tabs,
+  .tl-foot,
+  .tl-checkwrap,
+  .tl-transit-link,
+  .sh-btn,
+  .field-toast,
+  .modal {
+    display: none !important;
+  }
+
+  .sh-topbar,
+  .field-shell {
+    max-width: none;
+    padding: 0;
+  }
+
+  .tl-list,
+  .day-tabs {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .ov-day {
+    border-top: 2px solid #000;
+    border-radius: 0;
+  }
+
+  .tl-memo.is-clamped {
+    display: block;
+    overflow: visible;
+  }
+
+  .ov-print {
+    display: block;
+    margin: 0 8px 6px calc(var(--tl-time-w) + 26px);
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: #333;
+  }
+
+  .ov-row,
+  .tl-item {
+    break-inside: avoid;
+  }
+
+  .ov-day-head {
+    break-after: avoid;
+  }
+}

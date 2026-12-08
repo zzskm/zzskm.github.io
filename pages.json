@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "groups": ["대시보드", "도구", "여행", "게임", "만들기", "보관"],
+  "pages": [
+    { "path": "dashboard.html", "title": "오늘의 대시보드", "group": "대시보드", "audience": "personal", "status": "active", "summary": "근무시간·체중·퇴근 버스를 한 화면에" },
+    { "path": "garmin-weight/index.html", "title": "체중 대시보드", "group": "대시보드", "audience": "personal", "status": "active", "summary": "체중 추세와 예측" },
+    { "path": "bus-arrival/index.html", "title": "3100 퇴근 버스", "group": "대시보드", "audience": "personal", "status": "active", "summary": "퇴근 버스 도착 예측과 출발 알림" },
+
+    { "path": "work_hours_calculator.html", "title": "근무시간 계산기", "group": "도구", "audience": "shared", "status": "active", "summary": "출퇴근 시각으로 근무시간 계산" },
+    { "path": "md_editor.html", "title": "마크다운 편집기", "group": "도구", "audience": "shared", "status": "active", "summary": "미리보기가 붙은 마크다운 편집기" },
+    { "path": "audio-preview.html", "title": "오디오 미리듣기", "group": "도구", "audience": "shared", "status": "active", "summary": "폴더의 오디오 파일을 훑어 듣고 골라 내보내기" },
+    { "path": "retirement-simulator/index.html", "title": "은퇴 현금흐름 시뮬레이터", "group": "도구", "audience": "shared", "status": "active", "summary": "은퇴 전후의 현금흐름 시뮬레이션" },
+    { "path": "retirement-story/index.html", "title": "은퇴 연대기", "group": "도구", "audience": "shared", "status": "active", "summary": "은퇴 현금흐름을 연대기로 보기" },
+    { "path": "retirement_simulator.html", "title": "은퇴 시뮬레이터로 이동", "group": "도구", "audience": "shared", "status": "hidden", "summary": "retirement-simulator/로 넘기는 옛 주소" },
+
+    { "path": "arcade/index.html", "title": "ARCADE", "group": "게임", "audience": "shared", "status": "active", "summary": "게임 5개 모음" },
+    { "path": "arcade/droppit/index.html", "title": "DROP // PIT", "group": "게임", "audience": "shared", "status": "hidden", "summary": "ARCADE에서 연다" },
+    { "path": "arcade/numsprint/index.html", "title": "NUMSPRINT", "group": "게임", "audience": "shared", "status": "hidden", "summary": "ARCADE에서 연다" },
+    { "path": "arcade/fragments/index.html", "title": "FRAGMENTS // PURGE", "group": "게임", "audience": "shared", "status": "hidden", "summary": "ARCADE에서 연다" },
+    { "path": "arcade/edgeflow/index.html", "title": "EDGEFLOW", "group": "게임", "audience": "shared", "status": "hidden", "summary": "ARCADE에서 연다" },
+    { "path": "arcade/deepshell/index.html", "title": "DEEP // SHELL", "group": "게임", "audience": "shared", "status": "hidden", "summary": "ARCADE에서 연다" },
+    { "path": "arcade/droppit/tool-icon.html", "title": "DROP // PIT 아이콘 도구", "group": "게임", "audience": "shared", "status": "hidden", "summary": "개발용 도구" },
+    { "path": "arcade/droppit/tool-symbol.html", "title": "DROP // PIT 심벌 보기", "group": "게임", "audience": "shared", "status": "hidden", "summary": "개발용 도구" },
+
+    { "path": "keyboard-46es/index.html", "title": "46es v5 조립 가이드", "group": "만들기", "audience": "shared", "status": "active", "summary": "핸드와이어드 키보드의 3D 조립 가이드" },
+
+    { "path": "archive/2026/trip_2026_dec_china/index.html", "title": "상하이 4박 5일", "group": "보관", "audience": "personal", "status": "archived", "summary": "2026-11-28–12-02 현지 일정표" },
+    { "path": "archive/2026/trip_2026_oct_danang/index.html", "title": "다낭 여행 견적", "group": "보관", "audience": "personal", "status": "archived", "summary": "2026-03 기준 견적" },
+    { "path": "archive/2026/devsupport_log/index.html", "title": "일일업무 · 학습일지", "group": "보관", "audience": "personal", "status": "archived", "summary": "일일 업무 일지 작성과 문서 내보내기" },
+    { "path": "archive/2026/isms-p/index.html", "title": "ISMS-P 심사원 자격 취득 가이드", "group": "보관", "audience": "shared", "status": "archived", "summary": "2026-01에 쓴 글" },
+    { "path": "archive/2026/sinbi-roulette/index.html", "title": "신비 룰렛", "group": "보관", "audience": "shared", "status": "archived", "summary": "목록에서 하나를 뽑는 룰렛" }
+  ],
+  "redirects": {
+    "trip_2026_dec_china.html": "archive/2026/trip_2026_dec_china/",
+    "trip_2026_oct_danang.html": "archive/2026/trip_2026_oct_danang/",
+    "devsupport_log.html": "archive/2026/devsupport_log/",
+    "isms-p.html": "archive/2026/isms-p/",
+    "sinbi-roulette.html": "archive/2026/sinbi-roulette/"
+  }
+}

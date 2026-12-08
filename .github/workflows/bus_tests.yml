@@ -1,0 +1,68 @@
+name: bus UI regression tests
+on:
+  pull_request:
+    paths:
+      - 'bus-arrival/**'
+      - 'tests/*bus*'
+      - 'tests/replay_alarm.mjs'
+      - 'dashboard*'
+      - 'tests/*dashboard*'
+      - '.github/workflows/bus_tests.yml'
+      - '.node-version'
+      - 'security-constraints.txt'
+      - 'scripts/check-*-runtime.*'
+  push:
+    branches: [main]
+    paths:
+      - 'bus-arrival/alarm.js'
+      - 'bus-arrival/alert-runtime.js'
+      - 'bus-arrival/dashboard.js'
+      - 'bus-arrival/app.js'
+      - 'bus-arrival/index.html'
+      - 'tests/*bus*'
+      - 'tests/replay_alarm.mjs'
+      - 'dashboard*'
+      - 'tests/*dashboard*'
+      - '.github/workflows/bus_tests.yml'
+      - '.node-version'
+      - 'security-constraints.txt'
+      - 'scripts/check-*-runtime.*'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+          check-latest: true
+      - name: Check Node runtime
+        run: node scripts/check-node-runtime.mjs
+      - name: Install test dependencies
+        run: |
+          python -m pip install -c security-constraints.txt pytest playwright
+          python -m playwright install --with-deps chromium
+      - name: Check Brotli runtime
+        run: python scripts/check-brotli-runtime.py
+      - name: Unit, replay and browser regressions
+        env:
+          BUS_REQUIRE_BROWSER_TESTS: '1'
+          DASHBOARD_SCREENSHOT_DIR: '/tmp/dashboard-preview'
+        run: |
+          python -m pytest tests/test_bus*.py tests/test_dashboard_browser.py
+          node --test tests/dashboard.test.mjs tests/bus_alarm.test.mjs tests/bus_safety.test.mjs tests/bus_dashboard.test.mjs
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: bus-ui-screenshots
+          path: |
+            /tmp/bus-ui-*.png
+            /tmp/dashboard-preview/*.png
+          if-no-files-found: ignore

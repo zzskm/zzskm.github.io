@@ -1,0 +1,53 @@
+name: site tests
+
+# 첫 화면의 페이지 목록(pages.json), 옛 주소 넘기기(404.html), 보관한 페이지, 옛 주소에 남긴 워커를 확인한다.
+# HTML 파일이 하나라도 바뀌면 돈다: 새 페이지가 pages.json에 빠졌는지 보기 위해서다.
+# 봇의 데이터 커밋은 HTML을 바꾸지 않으므로 이 워크플로를 깨우지 않는다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.html'
+      - 'pages.json'
+      - 'archive/**'
+      - 'trip_*'
+      - 'tests/pages_manifest.test.mjs'
+      - 'tests/trip_pages.test.mjs'
+      - '.node-version'
+      - 'scripts/check-node-runtime.mjs'
+      - '.github/workflows/site_tests.yml'
+  pull_request:
+    paths:
+      - '**.html'
+      - 'pages.json'
+      - 'archive/**'
+      - 'trip_*'
+      - 'tests/pages_manifest.test.mjs'
+      - 'tests/trip_pages.test.mjs'
+      - '.node-version'
+      - 'scripts/check-node-runtime.mjs'
+      - '.github/workflows/site_tests.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+          check-latest: true
+      - name: Check Node runtime
+        run: node scripts/check-node-runtime.mjs
+      # pages_manifest 테스트는 git ls-files로 추적 중인 HTML을 센다(체크아웃한 트리 그대로).
+      - name: Page list, old addresses, archive and old-address worker tests
+        run: node --test tests/pages_manifest.test.mjs tests/trip_pages.test.mjs

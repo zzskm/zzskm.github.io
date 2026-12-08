@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="ko" data-theme="light" data-store="46es-guide-v5">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>46es v5 · 3D Technical Assembly Guide</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%23F2EEE6'/><rect x='3' y='3' width='26' height='26' rx='2' fill='none' stroke='%23E8612C' stroke-width='2.5'/><text x='16' y='21' text-anchor='middle' font-family='monospace' font-size='13' font-weight='700' fill='%231E1E1E'>46</text></svg>">
+<meta name="description" content="46es v5 hand-wired keyboard 3D technical motion assembly guide. Geometry, dimensions, counts, and diagrams are generated directly from CAD.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one reading column (max 72rem) under a sticky section bar; figures and tables span the column, wide tables scroll inside their own box */
+:root{
+  --paper:#eef1f4; --surface:#ffffff; --sunk:#e5eaef; --ink:#1a2128; --muted:#56626e; --rule:#d3dae1; --rule-strong:#9ba7b3;
+  --accent:#0e6a75; --accent-ink:#ffffff; --accent-soft:#d8edef;
+  --ok:#2a7849; --ok-soft:#dcefe3; --warn:#94600a; --warn-soft:#f5e9d1; --risk:#ae352e; --risk-soft:#f6dedb; --wait:#5c6672; --wait-soft:#e2e7ec;
+  --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono","IBM Plex Sans KR",ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  --s-1:.8125rem; --s0:1rem; --s1:1.1875rem; --s2:1.5rem; --s3:2.25rem;
+  --radius:6px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#111519; --surface:#181d23; --sunk:#20272e; --ink:#e3e8ed; --muted:#9ba7b3; --rule:#2c343d; --rule-strong:#4b5663;
+    --accent:#4cb4bf; --accent-ink:#0a1a1c; --accent-soft:#15333a;
+    --ok:#5cc28a; --ok-soft:#173326; --warn:#e0a63a; --warn-soft:#3a2d12; --risk:#f07a70; --risk-soft:#3d1e1b; --wait:#a3adb8; --wait-soft:#252c33;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#111519; --surface:#181d23; --sunk:#20272e; --ink:#e3e8ed; --muted:#9ba7b3; --rule:#2c343d; --rule-strong:#4b5663;
+  --accent:#4cb4bf; --accent-ink:#0a1a1c; --accent-soft:#15333a;
+  --ok:#5cc28a; --ok-soft:#173326; --warn:#e0a63a; --warn-soft:#3a2d12; --risk:#f07a70; --risk-soft:#3d1e1b; --wait:#a3adb8; --wait-soft:#252c33;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion: no-preference){ html{scroll-behavior:smooth} }
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:var(--s0);line-height:1.65;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.wrap{max-width:72rem;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+a{color:var(--accent);text-underline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+.num,code{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+code{font-size:.86em;background:var(--sunk);padding:.05em .35em;border-radius:3px;overflow-wrap:anywhere}
+h1,h2,h3{text-wrap:balance;line-height:1.3}
+p{margin:0}
+.prose{max-width:44rem;display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:1.5rem}
+.stack > *{min-width:0}
+
+.mast{padding-block:2.25rem 1.5rem}
+.mast-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:.5rem 1.25rem}
+.mark{font-family:var(--f-mono);font-weight:600;font-size:clamp(2.5rem,7vw,3.75rem);letter-spacing:-.02em;line-height:1}
+.mark span{color:var(--accent)}
+.mast h1{font-size:clamp(1.375rem,3.2vw,var(--s3));margin:0;font-weight:700}
+.mast .sub{font-weight:500;font-size:.82rem;color:var(--muted);margin-top:.9rem}
+.mast .lede{margin-top:1rem;max-width:46rem;font-size:var(--s1)}
+.chips{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.25rem}
+.legend{display:flex;flex-wrap:wrap;gap:.35rem 1.1rem;margin-top:1rem;font-size:var(--s-1);color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:.4rem}
+.legend i{width:.8rem;height:.8rem;border-radius:2px;display:inline-block;border:1px solid var(--rule-strong)}
+.hero{margin-top:1.5rem}
+
+.pill{display:inline-flex;align-items:center;gap:.4rem;font-size:.75rem;font-weight:600;line-height:1.2;padding:.25rem .6rem;border-radius:999px;white-space:nowrap}
+.pill::before{content:"";width:.45rem;height:.45rem;border-radius:50%;background:currentColor;flex:none}
+.ok{color:var(--ok);background:var(--ok-soft)}
+.warn{color:var(--warn);background:var(--warn-soft)}
+.risk{color:var(--risk);background:var(--risk-soft)}
+.wait{color:var(--wait);background:var(--wait-soft)}
+
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--rule)}
+.bar nav{display:flex;gap:.25rem;overflow-x:auto;scrollbar-width:none;padding-block:.5rem}
+.bar nav::-webkit-scrollbar{display:none}
+.bar a{flex:none;text-decoration:none;color:var(--muted);font-size:.875rem;font-weight:500;padding:.35rem .7rem;border-radius:999px}
+.bar a:hover{color:var(--ink);background:var(--sunk)}
+.bar a.on{color:var(--accent-ink);background:var(--accent)}
+
+section{padding-block:2.75rem;border-top:1px solid var(--rule);scroll-margin-top:3.25rem}
+section:first-of-type{border-top:0}
+.src{font-weight:500;font-size:.78rem;color:var(--muted);margin-bottom:.5rem}
+h2{font-size:var(--s2);margin:0 0 1rem;font-weight:700}
+h3{font-size:var(--s1);margin:0;font-weight:600}
+
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
+.sum > div{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:1.1rem 1.25rem;display:grid;gap:.5rem;align-content:start;min-width:0}
+.sum .k{font-weight:500;font-size:.8rem;color:var(--muted)}
+.sum .big{font-family:var(--f-mono);font-size:1.6rem;font-weight:600;line-height:1.15}
+.sum ol{margin:0;padding-left:1.2rem;display:grid;gap:.35rem}
+
+figure{margin:0;min-width:0}
+figure img{display:block;width:100%;height:auto;border-radius:var(--radius);border:1px solid var(--rule);background:#e8ecf0}
+figcaption{font-size:var(--s-1);color:var(--muted);margin-top:.45rem;line-height:1.55}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem}
+.figs.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.figs.one{grid-template-columns:minmax(0,1fr)}
+
+.layers{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
+.layers li{display:grid;grid-template-columns:6.5rem minmax(0,1fr);gap:.75rem;align-items:baseline;padding:.55rem .75rem;background:var(--surface);border:1px solid var(--rule);border-left:6px solid var(--sw,var(--rule-strong));border-radius:var(--radius)}
+.layers .z{font-family:var(--f-mono);font-size:.82rem;color:var(--muted)}
+.layers b{font-weight:600}
+
+.tbl{overflow-x:auto;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+.tbl.wide table{min-width:920px}
+.tbl.mid table{min-width:700px}
+th,td{padding:.65rem .8rem;border-bottom:1px solid var(--rule);vertical-align:top;text-align:left}
+tr:last-child td{border-bottom:0}
+th{font-weight:600;font-size:.8rem;background:var(--sunk)}
+td .num{white-space:nowrap}
+td small{display:block;color:var(--muted);font-size:.8rem;margin-top:.15rem}
+.note{font-size:var(--s-1);color:var(--muted);max-width:54rem}
+
+.callout{border:1px solid var(--warn);background:var(--warn-soft);border-radius:var(--radius);padding:.9rem 1.1rem;display:grid;gap:.35rem;max-width:54rem}
+.callout b{color:var(--warn)}
+
+.progress{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin-bottom:1rem;font-size:.9rem;color:var(--muted)}
+.meter{flex:1 1 10rem;max-width:16rem;height:6px;border-radius:999px;background:var(--sunk);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .2s}
+.reset{font:inherit;font-size:.8rem;color:var(--muted);background:transparent;border:1px solid var(--rule-strong);border-radius:999px;padding:.2rem .7rem;cursor:pointer}
+.reset.arm{color:var(--risk);border-color:var(--risk)}
+.tick{display:inline-flex;align-items:center;gap:.45rem;font-size:.85rem;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap}
+.tick input{width:1.05rem;height:1.05rem;accent-color:var(--ok);margin:0}
+
+.issues{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}
+.issue{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem 1rem;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:.9rem 1.1rem}
+.issue .head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.issue p{grid-column:1 / -1;font-size:.92rem}
+.issue.done{opacity:.6}
+
+.phase{font-weight:600;font-size:.82rem;color:var(--muted);margin:1.75rem 0 .75rem}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:1rem}
+.step{display:grid;grid-template-columns:3rem minmax(0,1fr);gap:.25rem 1rem;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:1.1rem 1.25rem}
+.step.done{border-color:var(--ok)}
+.no{font-family:var(--f-mono);font-size:1.5rem;font-weight:600;line-height:1.2;color:var(--accent)}
+.step.done .no{color:var(--ok)}
+.sbody{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:.6rem}
+.sbody > *{min-width:0}
+.shead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 1rem}
+.sgrid{display:grid;gap:1rem}
+.sgrid.fig{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start}
+.sgrid > *{min-width:0}
+.sbody ul{margin:0;padding-left:1.15rem;display:grid;gap:.3rem}
+.sbody li{min-width:0;overflow-wrap:anywhere}
+.lines{display:grid;gap:.35rem;font-size:.9rem}
+.lines div{display:grid;grid-template-columns:4.6rem minmax(0,1fr);gap:.5rem}
+.lines .lb{font-weight:600;font-size:.78rem;color:var(--muted);padding-top:.15rem}
+.lines .lb.fx{color:var(--warn)}
+
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));gap:.5rem}
+.m{background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:.55rem .7rem;display:grid;gap:.3rem;align-content:start}
+.m .id{font-family:var(--f-mono);font-weight:600;font-size:.85rem}
+.m .nm{font-size:.82rem;line-height:1.4}
+.m .pill{justify-self:start;white-space:normal}
+
+.log{list-style:none;padding:0;display:grid;gap:0;border-left:2px solid var(--rule);margin:0 0 0 .3rem}
+.log li{position:relative;padding:.35rem 0 .9rem 1.25rem;display:grid;gap:.15rem}
+.log li::before{content:"";position:absolute;left:-.42rem;top:.75rem;width:.7rem;height:.7rem;border-radius:50%;background:var(--surface);border:2px solid var(--accent)}
+.log .d{font-family:var(--f-mono);font-size:.75rem;color:var(--muted)}
+.log .x::before{border-color:var(--rule-strong)}
+
+footer{border-top:1px solid var(--rule);padding-block:2rem 3rem;color:var(--muted);font-size:var(--s-1)}
+footer p+p{margin-top:.5rem}
+
+@media (max-width: 900px){
+  .sgrid.fig{grid-template-columns:minmax(0,1fr)}
+  .figs.three{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width: 760px){
+  .sum{grid-template-columns:minmax(0,1fr)}
+  .figs,.figs.three{grid-template-columns:minmax(0,1fr)}
+  .step{grid-template-columns:2.2rem minmax(0,1fr);padding:1rem}
+  .no{font-size:1.2rem}
+  .layers li{grid-template-columns:minmax(0,1fr);gap:.15rem}
+  .lines div{grid-template-columns:minmax(0,1fr);gap:0}
+}
+.diagrams{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:.75rem;margin-top:1rem}.diagrams figure{margin:0;border:1px solid var(--rule);border-radius:var(--radius);overflow:hidden;background:#fff}.diagrams figure.wide{grid-column:1/-1}.diagrams img{display:block;width:100%;height:auto}.diagrams figcaption{font-size:var(--s-1);line-height:1.45;padding:.45rem .6rem;color:var(--muted)}
+</style>
+<link rel="stylesheet" href="motion/motion.css">
+</head>
+<body class="motion-page">
+<section id="motion-stage" class="motion-stage" aria-label="46es v5 3D Technical Assembly Guide">
+  <div class="stage-frame" id="stage-frame">
+    <div id="motion-canvas" class="motion-canvas" aria-label="46es v5 3D interactive assembly canvas"></div>
+    <svg id="motion-overlay" class="motion-overlay" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="stage-header" aria-hidden="true">
+      <div class="brand-tag"><span class="brand-code">46ES-V5</span><span class="brand-sep">/</span><span id="hud-phase-code" class="phase-code">01 · DIM + EXPLODE</span><span class="rc-badge" style="margin-left:8px;padding:2px 7px;border-radius:3px;background:rgba(245,158,11,0.18);border:1px solid rgba(245,158,11,0.55);color:#fbbf24;font-size:10px;letter-spacing:0.06em;font-weight:600">RC · 주문 1 실물 검증 대기</span></div>
+      <div id="hud-telemetry" class="hud-telemetry" hidden></div>
+      <div class="header-right">
+        <div id="hud-cam-chip" class="hud-cam-chip" hidden>FREE ORBIT</div>
+        <div class="time-readout"><span id="hud-time-big">00.0</span><span class="unit">s</span><span class="time-total">/ 36.0s</span></div>
+      </div>
+    </div>
+    <div id="hud-bolt-tag" class="hud-bolt-tag" hidden aria-hidden="true"></div>
+    <div id="hud-pick" class="hud-pick" hidden aria-live="polite"></div>
+    <div id="hud-legend" class="hud-legend" hidden aria-label="Scene legend"></div>
+    <div id="hud-bom" class="hud-bom" hidden aria-label="BOM inventory grid">
+      <div class="bom-head">
+        <span class="bom-title">BOM</span>
+        <div id="bom-legend" class="bom-legend" aria-label="Assembly step groups"></div>
+        <span id="bom-total-badge" class="bom-total">—</span>
+      </div>
+      <div id="bom-grid" class="bom-grid"></div>
+    </div>
+    <div id="hud-report-panel" class="hud-report-panel" hidden aria-label="Build verification report">
+      <div id="report-legend" class="report-legend" aria-label="Assembly step breakdown"></div>
+      <div id="hud-report" class="hud-report">
+        <div class="rep-cell"><span class="rep-k">ENVELOPE</span><strong id="rep-env" class="rep-v">—</strong><span id="rep-env-sub" class="rep-sub">—</span></div>
+        <div class="rep-cell"><span class="rep-k">3D PRINT</span><strong id="rep-print" class="rep-v">—</strong><span id="rep-print-sub" class="rep-sub">—</span></div>
+        <div class="rep-cell"><span class="rep-k">FASTENERS</span><strong id="rep-fast" class="rep-v">—</strong><span id="rep-fast-sub" class="rep-sub">—</span></div>
+        <div class="rep-cell"><span class="rep-k">KEYS · LAYOUT</span><strong id="rep-keys" class="rep-v">—</strong><span id="rep-keys-sub" class="rep-sub">—</span></div>
+        <div class="rep-cell"><span class="rep-k">MATRIX · WIRE</span><strong id="rep-matrix" class="rep-v">—</strong><span id="rep-matrix-sub" class="rep-sub">—</span></div>
+        <div class="rep-cell rep-ok"><span class="rep-k">CAD FIT</span><strong id="rep-fit" class="rep-v">—</strong><span id="rep-fit-sub" class="rep-sub">—</span></div>
+      </div>
+    </div>
+    <div id="motion-loading" class="motion-loading" role="status"><span class="load-code">46ES-V5</span><span id="motion-status-text">LOADING CAD</span></div>
+    <div id="motion-fallback" class="motion-fallback" hidden>
+      <img id="motion-fallback-img" src="img/hero.png" alt="46es v5 assembly">
+      <div class="fallback-badge">WEBGL UNAVAILABLE · STATIC CAD FALLBACK</div>
+    </div>
+  </div>
+  <div class="control-bar" role="region" aria-label="Sequence and 3D inspection controls">
+    <div class="ctrl-row ctrl-row-1">
+      <button id="btn-play" class="ctrl-play" type="button" aria-label="Play or pause" aria-pressed="false" title="Play / Pause (Space)">▶</button>
+      <button id="btn-speed" class="ctrl-speed" type="button" aria-label="Playback speed" title="Toggle speed (0.5× / 1× / 1.5×)">1×</button>
+      <div class="scrubber-wrap">
+        <input id="timeline-scrubber" class="scrubber" type="range" min="0" max="36" step="0.05" value="0" aria-label="Timeline scrubber (seconds)">
+        <div class="phase-ticks"><button type="button" class="phase-tick" data-seek="0.00" style="left:0.000%" title="Jump to 01 · DIM (0.0s)">0s</button><button type="button" class="phase-tick" data-seek="4.05" style="left:11.250%" title="Jump to 01 · BUILD (4.0s)">4s</button><button type="button" class="phase-tick" data-seek="11.00" style="left:30.556%" title="Jump to 02 · X-RAY (11.0s)">11s</button><button type="button" class="phase-tick" data-seek="16.00" style="left:44.444%" title="Jump to 03 · CORE (16.0s)">16s</button><button type="button" class="phase-tick" data-seek="20.00" style="left:55.556%" title="Jump to 04 · SEAT (20.0s)">20s</button><button type="button" class="phase-tick" data-seek="26.00" style="left:72.222%" title="Jump to 05 · BOM (26.0s)">26s</button><button type="button" class="phase-tick" data-seek="32.00" style="left:88.889%" title="Jump to 06 · REPORT (32.0s)">32s</button><button type="button" class="phase-tick" data-seek="36.00" style="left:100.000%" title="Jump to END (36.0s)">36s</button></div>
+      </div>
+      <span id="ctrl-time" class="ctrl-time">00.0s</span>
+      <button id="btn-spec" class="ctrl-spec" type="button" title="Open and scroll to Spec, BOM & SVG Diagrams">SPEC ↓</button>
+    </div>
+    <div class="ctrl-row ctrl-row-2">
+      <div class="mob-drawer-bar">
+        <button id="btn-mob-layers" class="mob-drawer-btn" type="button" aria-expanded="false">LAYERS ▾</button>
+        <button id="btn-mob-view" class="mob-drawer-btn" type="button" aria-expanded="false">VIEW ▾</button>
+      </div>
+      <div id="layer-toggles" class="ctrl-group layer-toggles" role="group" aria-label="Layer visibility toggles"><button type="button" id="btn-layers-all" class="layer-btn layer-all" data-layer="all" aria-pressed="true" title="Show all layers">ALL</button><button type="button" class="layer-btn" data-layer="case" aria-pressed="true" title="PSD60 Case Housing (Hotkey: C) · Shift/DblClick: Solo">CASE</button><button type="button" class="layer-btn" data-layer="mounts" aria-pressed="true" title="Mounts & Rear Rests · Shift/DblClick: Solo">MNT</button><button type="button" class="layer-btn" data-layer="wiring" aria-pressed="true" title="Controller, Bracket, USB, Diodes & Matrix Wires · Shift/DblClick: Solo">WIRE</button><button type="button" class="layer-btn" data-layer="plate" aria-pressed="true" title="3-Layer Split Plate & Spine · Shift/DblClick: Solo">PLT</button><button type="button" class="layer-btn" data-layer="switches" aria-pressed="true" title="46 MX 5-Pin Switches · Shift/DblClick: Solo">SW</button><button type="button" class="layer-btn" data-layer="cover" aria-pressed="true" title="3 SLA Clear Resin Covers · Shift/DblClick: Solo">CVR</button><button type="button" class="layer-btn" data-layer="keycaps" aria-pressed="true" title="46 OEM Keycaps · Shift/DblClick: Solo">CAP</button><button type="button" class="layer-btn" data-layer="bolts" aria-pressed="true" title="32 Fasteners (M3 Inserts, M3×10, M2 Screws & Nuts) · Shift/DblClick: Solo">BOLT</button><button type="button" class="layer-btn" data-layer="magnets" aria-pressed="true" title="10 Neodymium Ø3×2 Magnets · Shift/DblClick: Solo">MAG</button></div>
+      <div id="view-toggles" class="ctrl-group view-toggles" role="group" aria-label="Camera presets and inspection tools">
+        <button type="button" class="view-btn" data-preset="iso" aria-pressed="false" title="Isometric View">ISO</button>
+        <button type="button" class="view-btn" data-preset="top" aria-pressed="false" title="Top View">TOP</button>
+        <button type="button" class="view-btn" data-preset="front" aria-pressed="false" title="Front View">FRT</button>
+        <button type="button" class="view-btn" data-preset="side" aria-pressed="false" title="Side View">SID</button>
+        <button type="button" class="view-btn" data-preset="bottom" aria-pressed="false" title="Bottom Underside View">BTM</button>
+        <span class="ctrl-sep" aria-hidden="true"></span>
+        <button type="button" id="btn-turntable" class="tool-btn" aria-pressed="false" title="Auto 360° Turntable">⟳</button>
+        <button type="button" id="btn-explode" class="tool-btn" aria-pressed="false" title="Manual Exploded View (Hotkey: E)">EXP</button>
+        <button type="button" id="btn-xray" class="tool-btn" aria-pressed="false" title="Manual X-Ray Inspection (Hotkey: X)">XRAY</button>
+        <button type="button" id="btn-reset-view" class="tool-btn" title="Reset Camera & Layers (Hotkey: R)">↺</button>
+      </div>
+      <div id="step-toggles" class="ctrl-group step-toggles" role="group" aria-label="Manual assembly steps"><button type="button" class="step-btn" data-step="1" aria-pressed="false" title="G1-BASE · BASE (Hotkey: 1)"><span class="step-lbl-full">STEP 1</span><span class="step-lbl-short">S1</span></button><button type="button" class="step-btn" data-step="2" aria-pressed="false" title="G2-CORE · CORE (Hotkey: 2)"><span class="step-lbl-full">STEP 2</span><span class="step-lbl-short">S2</span></button><button type="button" class="step-btn" data-step="3" aria-pressed="false" title="G3-PLATE · PLATE (Hotkey: 3)"><span class="step-lbl-full">STEP 3</span><span class="step-lbl-short">S3</span></button><button type="button" class="step-btn" data-step="4" aria-pressed="false" title="G4-SW · SWITCHES (Hotkey: 4)"><span class="step-lbl-full">STEP 4</span><span class="step-lbl-short">S4</span></button><button type="button" class="step-btn" data-step="5" aria-pressed="false" title="G5-COVER · COVERS (Hotkey: 5)"><span class="step-lbl-full">STEP 5</span><span class="step-lbl-short">S5</span></button><button type="button" class="step-btn" data-step="6" aria-pressed="false" title="G6-KEYCAP · KEYCAPS (Hotkey: 6)"><span class="step-lbl-full">STEP 6</span><span class="step-lbl-short">S6</span></button></div>
+    </div>
+  </div>
+</section>
+<div class="ref-shell">
+<details id="reference-docs" class="reference-docs">
+  <summary><span>SPEC · BOM · DIAGRAMS</span><span class="ref-meta">46es v5 · 535 CAD bodies · <span class="rc-badge" style="padding:1px 6px;border-radius:3px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.5);color:#d97706;font-size:11px;font-weight:600">RC · 주문 1 실물 검증 대기</span></span></summary>
+  <div class="ref-body wrap">
+    <section id="parts"><p class="src">근거 · model/print_v5/README.md · tools/coupon_v5.py</p><h2>부품과 구매품</h2><div class="stack"><div class="tbl wide"><table><thead><tr><th>출력 부품</th><th>수량</th><th>부피</th><th>X × Y × Z mm</th><th>출력 방향</th><th>내용</th></tr></thead><tbody><tr><td>좌 mount pair<small><code>MOUNT_L_PAIR_V3</code></small></td><td class="num">1</td><td class="num">5.7 cm³</td><td class="num">30 × 90 × 8</td><td>자유(MJF) · STL은 밑면이 아래</td><td>주문 1 · H05·H01 ↔ SO1·SO2. USB 아웃렛을 피해 꺾인다</td></tr><tr><td>우 mount pair<small><code>MOUNT_R_PAIR_V3</code></small></td><td class="num">1</td><td class="num">6.1 cm³</td><td class="num">45 × 92 × 8</td><td>자유 · STL은 밑면이 아래</td><td>주문 1 · H06·H04 ↔ SO5·SO4 (Y≤94 절단으로 후면 내벽 여유 확보)</td></tr><tr><td>중앙 mount<small><code>MOUNT_H02_SO3_MIN_V2</code></small></td><td class="num">1</td><td class="num">2.4 cm³</td><td class="num">15 × 50 × 8</td><td>자유 · STL은 밑면이 아래</td><td>주문 1 · H02 ↔ SO3. spine이 프레임 윗면에 직접 얹힘</td></tr><tr><td>앞 mount<small><code>MOUNT_H03_SO6_MIN_V2</code></small></td><td class="num">1</td><td class="num">3.1 cm³</td><td class="num">69 × 11 × 8</td><td>자유 · STL은 밑면이 아래</td><td>주문 1 · H03 ↔ SO6. 단일 연속 보강 리브 적용, 굽힘·층간 확인 1순위</td></tr><tr><td>plate 왼쪽<small><code>PLATE_L_SPLIT_V1</code></small></td><td class="num">1</td><td class="num">38.3 cm³</td><td class="num">148 × 95 × 8</td><td>자유, 판을 수평으로 요청 · STL은 윗면이 아래</td><td>주문 2 · 3층. SO1·SO2·SO3·SO6 카운터보어, 앞 이음 tab · v5: 앞 가장자리 받침 + 다리 자석 포켓 Ø3.3. 뒤 플랜지는 받침 블록 ①②에 얹힌다</td></tr><tr><td>plate 오른쪽<small><code>PLATE_R_SPLIT_V1</code></small></td><td class="num">1</td><td class="num">40.5 cm³</td><td class="num">154 × 95 × 8</td><td>자유, 판을 수평으로 요청 · STL은 윗면이 아래</td><td>주문 2 · 3층. SO4·SO5 카운터보어, 앞 이음 포켓·너트 포켓 · v5: 앞 가장자리 받침 + 다리 자석 포켓 Ø3.3. 뒤 플랜지는 받침 블록 ③에 얹힌다</td></tr><tr><td>spine<small><code>PLATE_SPINE_V1</code></small></td><td class="num">1</td><td class="num">1.8 cm³</td><td class="num">31 × 49 × 5</td><td>자유 · STL은 윗면이 아래</td><td>주문 2 · M2 4개와 너트로 두 조각을 잇는다. 배선 홈 3곳</td></tr><tr><td>컨트롤러 브래킷<small><code>CTRL_BRACKET_SPLIT_V1</code></small></td><td class="num">1</td><td class="num">1.6 cm³</td><td class="num">36 × 26 × 8</td><td>자유 · STL은 지붕이 아래</td><td>주문 2 · plate에 M2 2개. Pro Micro는 나사 없이 끝 립과 스냅 암으로 잡는다. 걸림은 스냅 시험편 결과로 고른다</td></tr><tr><td>스냅 시험편(자리 A·B·C)<small><code>CTRL_SNAP_TRIAL</code></small></td><td class="num">1</td><td class="num">4.9 cm³</td><td class="num">36 × 83 × 8</td><td>자유 · STL은 지붕이 아래</td><td>주문 1 · 브래킷 자리 3개를 레일끼리 이은 한 부품(떼어 쓰지 않는다). 형상은 브래킷과 같고 걸림만 다르다. A 얕게(암 0.25, 끝 0.7), B 현행(0.4, 0.98), C 깊게(0.55, 1.2)</td></tr><tr><td>뒤 받침 블록<small><code>REAR_REST_1_V5, REAR_REST_2_V5, REAR_REST_3_V5</code></small></td><td class="num">3</td><td class="num">1.0 cm³</td><td class="num">14 × 4 × 7</td><td>자유(MJF) · STL은 밑면이 아래</td><td>주문 2 · 같은 형상 3개(14 × 4 × 4.5, L자 턱 포함 총 높이 7.0 stacked 결합). 케이스 뒤 벽 보스 ①②③ 위에 패드로 붙여 plate 뒤 플랜지 노치에 끼워 받친다. 남는 틈은 패드 두께로 맞춘다</td></tr><tr><td>커버 L<small><code>COVER_L_DRAFT_TBD</code></small></td><td class="num">1</td><td class="num">15.6 cm³</td><td class="num">102 × 95 × 7</td><td>업체가 정함(레진, 받침은 보스 쪽 아랫면) · STL은 윗면이 아래</td><td>주문 2(v5 승인 후 다시 내보냄) · 8001 투명 레진 · SO1·SO2 보스 · 두께 6 · 아래 다리 끝 자석 포켓 Ø3.2</td></tr><tr><td>커버 T<small><code>COVER_T_DRAFT_TBD</code></small></td><td class="num">1</td><td class="num">14.2 cm³</td><td class="num">86 × 95 × 8</td><td>업체가 정함(레진, 받침은 보스 쪽 아랫면) · STL은 윗면이 아래</td><td>주문 2(v5 승인 후 다시 내보냄) · 8001 투명 레진 · SO3·SO6 보스 · 두께 6 · 앞 이음 나사머리 회피 포켓(Ø4.6×0.6)</td></tr><tr><td>커버 R<small><code>COVER_R_DRAFT_TBD</code></small></td><td class="num">1</td><td class="num">15.8 cm³</td><td class="num">129 × 95 × 8</td><td>업체가 정함(레진, 받침은 보스 쪽 아랫면) · STL은 윗면이 아래</td><td>주문 2(v5 승인 후 다시 내보냄) · 8001 투명 레진 · SO4·SO5 보스 · 두께 6 · 아래 다리 끝 자석 포켓 Ø3.2</td></tr><tr><td>이음 쿠폰 L(단독 탭)<small><code>SEAM_COUPON_L</code></small></td><td class="num">1</td><td class="num">1.9 cm³</td><td class="num">29 × 22 × 5</td><td>자유, 판을 수평으로 요청 · STL은 윗면이 아래</td><td>주문 1 · L쪽 단독 탭. B 쿠폰 +Y 가장자리에 통합된 R 포켓 3종(S1 0.15/4.0 · S2 0.25/4.2 · S3 0.35/4.4)에 번갈아 끼워 M2×5 + 너트로 비교한다</td></tr></tbody></table></div><p class="note">부피와 크기는 모델에서 읽은 값이다(합계 152.7 cm³). JLC3DP 최소 부품 크기 30 × 30 × 10보다 작은 부품: 중앙 mount, 앞 mount, 컨트롤러 브래킷, 뒤 받침 블록, 이음 쿠폰 L(단독 탭). 두께가 10보다 얇은 부품: 좌 mount pair, 우 mount pair, plate 왼쪽, plate 오른쪽, spine, 스냅 시험편(자리 A·B·C), 커버 L, 커버 T, 커버 R. 접수 가능 여부를 업체에 확인한다.</p><div class="tbl mid"><table><thead><tr><th>구매품</th><th>수량</th><th>규격·후보</th><th>정할 것</th></tr></thead><tbody><tr><td>M3 열압입 인서트</td><td class="num">6</td><td>보유품: 원형 황동 M3, 외경 Ø5 × 높이 4(20개 중 6개). mount 보스 구멍 Ø4.2 × 깊이 5에 인두로 넣고 윗면을 보스 윗면에 맞춘다</td><td>구멍 지름은 B 쿠폰 행 D(4.0 / 4.2 / 4.4 / 4.6)로 확인. 2026-11-12 전의 황동 육각 지지대·아래 M3×5는 쓰지 않는다</td></tr><tr><td>M3 버튼헤드</td><td class="num">6</td><td>보유품: 흑철색 둥근머리 육각 M3×10(100개). 머리 Ø5.7 × 1.65급(ISO 7380)이어야 plate 카운터보어에 앉는다. plate·인서트·프레임 관통 구멍을 지나 끝이 mount 밑으로 0.5 나온다. 투명 커버 아래로 머리가 보인다</td><td>커버 자석이 머리에 붙어야 한다(흑색 산화 합금강). 스테인리스(A2 흑색)면 불가. 보스 탭으로 확인</td></tr><tr><td>M2×6 버튼헤드</td><td class="num">6</td><td>브래킷 2 + spine 4. ISO 7380, 머리 Ø3.5–3.8 × 1.3. M3와 같은 버튼헤드 묶음으로 산다</td><td>와셔 없음</td></tr><tr><td>M2×5 버튼헤드</td><td class="num">1</td><td>앞 이음 1. M2×5 ISO 7380. 머리 높이 1.3 이하(머리 자리 깊이 1.4)</td><td>위에서 아래로</td></tr><tr><td>M2 너트</td><td class="num">7</td><td>DIN 934, 맞변 4 × 높이 1.6</td><td>포켓 맞변 4.2, 깊이 1.8(spine)·2.55(브래킷, 아래가 열림). 앞 이음은 닫힌 포켓 맞변 4.0 × 깊이 1.3에 눌러 끼움</td></tr><tr><td>케이스 나사</td><td class="num">6</td><td>PSD60 기존 나사(M2, 1차 실측 호칭경 2). 머리 자리 Ø4.4 × 1</td><td>주문 1 mount로 길이·머리 확인</td></tr><tr><td>네오디뮴 자석</td><td class="num">10</td><td>Ø3 × 2, N52(없으면 N35). 커버 보스 포켓 6(Ø3.2 × 2.1, 상대는 강철 나사머리) + v5 아래 다리 자석 2쌍(커버 Ø3.2 × 2.1 / plate Ø3.3 × 2.1, 자석끼리). 투명 에폭시로 접착. 니켈 도금 일반품(알리·쿠팡)이면 된다. 시험·예비 포함 20개 묶음</td><td>흡착력은 보스 탭으로. 다리 쌍은 극성 표시</td></tr><tr><td>투명 2액형 에폭시</td><td class="num">—</td><td>커버·plate 자석 접착(투명 커버에 순간접착제 금지) + 앞 이음 tab 접착(선택)</td><td>자석은 조립 전, 이음은 가조립 누름 시험 뒤</td></tr><tr><td>뒤 받침 블록 패드</td><td class="num">3 (+시험분)</td><td>양면 점착 박판·탄성 패드(예: 양면테이프, 얇은 실리콘·포론 시트). 뒤 받침 블록 밑면 ↔ 케이스 뒤 벽 보스 윗면, 공칭 틈 0.5</td><td>조립에서 블록 윗면 ↔ 플랜지 틈을 재어 두께 결정(블록이 높으면 간다). 보스 위치·높이는 사진 추정(M22, 주문 2 전에 측정)</td></tr><tr><td>spine 밑 shim</td><td class="num">시험분</td><td>절연 박판</td><td>공칭 틈 0.05에 맞춰 0–0.1</td></tr><tr><td>스위치</td><td class="num">46</td><td>Gateron KS-3 Milky Yellow Pro, 5핀, MX 호환</td><td>걸쇠 위치·폭(M19)</td></tr><tr><td>키캡</td><td class="num">46</td><td>OEM 프로파일. 1u 43 · 1.25u 1 · 2.25u 1 · 2u 1. 스태빌라이저 없음</td><td>키캡 하단·스트로크(M17)</td></tr><tr><td>Pro Micro</td><td class="num">1</td><td>33 × 18, ATmega32U4, Micro-B, 높이 4(1차 실측)</td><td>보드 변형(M15)</td></tr><tr><td>USB inside 케이블</td><td class="num">1</td><td>r2에서 쓰던 것(C 암 아웃렛 ↔ Pro Micro 플러그). 아웃렛은 케이스에 이미 접착</td><td>추가 구매 없음</td></tr><tr><td>다이오드 · 배선</td><td class="num">46</td><td>4행 × 12열 매트릭스, 신호선 16</td><td>점유 높이·경로(M14)</td></tr></tbody></table></div><p class="note">공구: 2 mm 육각 렌치(M3 ISO 7380), 1.3 mm 육각 렌치(M2 ISO 7380), 케이스 나사용 드라이버, 핀셋(너트), 캘리퍼, 바늘줄, 사포, 투명 2액형 에폭시, 글루스틱 또는 핫글루, 납땜 도구.</p></div></section><section id="tests"><p class="src">근거 · docs/design.md · docs/validation.md · model/measurements.csv</p><h2>주문 1 시험</h2><div class="stack"><p class="note">주문 1 시험물(B 쿠폰, 보스 탭, 이음 쿠폰 L, mount 4개, 스냅 시험편)로 맞춤을 확인한 뒤 주문 2를 넣는다.</p><div class="tbl wide"><table><thead><tr><th>시험</th><th>출력물</th><th>확인과 채택 기준</th><th>상태</th></tr></thead><tbody><tr><td>스위치 홀</td><td>B 쿠폰 행 C</td><td>Gateron Milky Yellow 삽입력, 걸쇠, 키캡 뽑을 때 딸려 나오는지, 플랜지가 평평하게 앉는지와 홀 가장자리 처짐 → <code>TBD_sw_hole</code>. 행 C는 v5 plate와 같은 상부층 1.7 / 걸쇠 1.5 / 하부 1.8이므로 실제 키캡까지 끼워 끝까지 눌러 본다</td><td><span class="pill wait">주문 1 전</span></td></tr><tr><td>나사·포켓·인서트 보스</td><td>B 쿠폰 행 D</td><td>M2·M3 구멍 통과, 카운터보어(5.8 / 6.0 / 6.2)에 버튼헤드가 앉는지, 실제 mount와 같은 Ø8 보스(총 높이 8, 구멍 깊이 5, Ø4.2는 SO4와 같은 1.56 mm 절삭 벽)에 M3 인서트가 수직으로 열압입되고 외벽 팽창·균열 없이 M3×10을 조였다 풀어도 돌지 않는지</td><td><span class="pill wait">주문 1 전</span></td></tr><tr><td>커버 보스·자석·베젤</td><td>보스 탭 + B 쿠폰 카운터보어</td><td>보스 끼움, 보스 벽(1.1)이 깨지지 않는지, 1.1 × 18 × 6 mm 얇은 베젤 살의 강도·휨, Ø3 자석이 평면 포켓 3.2 / 3.3 / 3.4(레진)와 B 쿠폰 다리 자석 포켓 3.2 / 3.3 / 3.4(MJF) 중 어디에 맞는지, 자석을 붙이고 보유 흑색 M3×10을 넣은 상태에서 뒤집어도 붙어 있는지, 레진의 투명도·기포·받침 자국과 자석이 비쳐 보이는 모습. 외관면의 로고 음각(1.0× 높이 2.4·획 0.60·살 0.30 / 1.3× 높이 3.12·획 0.78·살 0.39, 깊이 0.5)이 메워지지 않고 살이 남아 읽히는지 → 커버 L 로고 크기</td><td><span class="pill wait">주문 1 전</span></td></tr><tr><td>축척 오차</td><td>B 쿠폰 외곽</td><td>145.35 × 43.5 × 5(보스 포함 8)를 재어 오차율을 구하고 plate 외곽 틈을 다시 본다</td><td><span class="pill wait">주문 1 전</span></td></tr><tr><td>컨트롤러 스냅</td><td>스냅 시험편(자리 A·B·C) + 실제 Pro Micro</td><td>맨보드로 끼움·해제 → 16선 납땜 후 끼움·해제(plate·mount를 단 상태의 암 접근은 주문 2 브래킷으로), USB 쪽 당김에 모서리 턱, 끝 립이 부품에 닿지 않는지, 10회 탈착 뒤 암 균열·처짐 → 걸림 깊이 선택(A 0.25 / B 0.4 / C 0.55)</td><td><span class="pill wait">주문 1 전</span></td></tr><tr><td>앞 이음</td><td>이음 쿠폰 L + B 쿠폰 R 포켓 3종(S1·S2·S3)</td><td>단독 L 탭을 B 쿠폰 +Y 가장자리의 R 포켓 3종(S1 0.15/4.0 · S2 0.25/4.2 · S3 0.35/4.4)에 번갈아 끼워 나사 없이 5회 완전 착좌, 조인 뒤 윗면 단차(0.20 이하)·흔들림·10회 탈착 변화를 비교한다. 너트를 눌러 끼운 뒤 나사를 빼고 뒤집어 흔들어 빠지지 않는지, 조일 때 헛돌지 않는지 → 이음 여유·포켓 맞변 선택</td><td><span class="pill wait">주문 1 전</span></td></tr><tr><td>케이스 체결</td><td>mount 4개(실부품)</td><td>케이스 나사 6곳이 장공 안에서 들어가는지(조립 시 PLATE_L 선체결로 H03 정렬), 인서트가 보스에서 돌거나 뽑히지 않는지, 앞 mount(68.6) 단일 연속 보강 리브 굽힘, 뒤 mount R(Y≤94) 후면 내벽 여유·보스 ④ 안착, H05 플랜지 노치 헤드룸</td><td><span class="pill wait">주문 1 전</span></td></tr><tr><td>중앙·컨트롤러·스위치</td><td>주문 2 부품</td><td>이음부 닫힘과 shim, 1·23번 스위치 다리 절단과 Pro Micro 모서리, 실제 스위치·다이오드·키캡 스트로크와 커버 간섭</td><td><span class="pill wait">주문 2 후</span></td></tr></tbody></table></div></div></section><section id="diagrams"><p class="src">자동 생성 · guide/diagrams.py</p><h2>배선 · 핀맵 · 기구 도면 (SVG)</h2><div class="diagrams"><figure class="wide"><a href="img/diagrams/wiring-map.svg"><img src="img/diagrams/wiring-map.svg" width="1191" height="607" loading="lazy" alt="아랫면 배선 지도(모듈을 뒤집은 상태). 같은 색 키를 한 행 선으로, 같은 C 번호를 한 열 선으로 잇는다."></a><figcaption>아랫면 배선 지도(모듈을 뒤집은 상태). 같은 색 키를 한 행 선으로, 같은 C 번호를 한 열 선으로 잇는다.</figcaption></figure><figure><a href="img/diagrams/pinmap-1.svg"><img src="img/diagrams/pinmap-1.svg" width="728" height="536" loading="lazy" alt="납땜면(plate 쪽) — 전선을 붙이는 면. 패드 5–12번 양쪽 16곳만 쓴다."></a><figcaption>납땜면(plate 쪽) — 전선을 붙이는 면. 패드 5–12번 양쪽 16곳만 쓴다.</figcaption></figure><figure><a href="img/diagrams/pinmap-2.svg"><img src="img/diagrams/pinmap-2.svg" width="728" height="536" loading="lazy" alt="부품면(케이스 바닥 쪽) — 브래킷에 끼운 뒤 보이는 면. RST를 GND에 두 번 대면 기록 모드."></a><figcaption>부품면(케이스 바닥 쪽) — 브래킷에 끼운 뒤 보이는 면. RST를 GND에 두 번 대면 기록 모드.</figcaption></figure><figure><a href="img/diagrams/diode.svg"><img src="img/diagrams/diode.svg" width="620" height="250" loading="lazy" alt="다이오드는 검은 띠가 행 선 쪽(펌웨어 COL2ROW)."></a><figcaption>다이오드는 검은 띠가 행 선 쪽(펌웨어 COL2ROW).</figcaption></figure><figure><a href="img/diagrams/magnet-polarity-1.svg"><img src="img/diagrams/magnet-polarity-1.svg" width="300" height="210" loading="lazy" alt="① plate 받침 포켓 2곳에 먼저 붙인다(같은 극이 위)."></a><figcaption>① plate 받침 포켓 2곳에 먼저 붙인다(같은 극이 위).</figcaption></figure><figure><a href="img/diagrams/magnet-polarity-2.svg"><img src="img/diagrams/magnet-polarity-2.svg" width="300" height="210" loading="lazy" alt="② 짝 자석을 붙여 둔 채 윗면에 점을 찍는다."></a><figcaption>② 짝 자석을 붙여 둔 채 윗면에 점을 찍는다.</figcaption></figure><figure><a href="img/diagrams/magnet-polarity-3.svg"><img src="img/diagrams/magnet-polarity-3.svg" width="300" height="210" loading="lazy" alt="③ 점 찍은 면이 포켓 바닥으로 가게 커버 다리 끝에 붙인다. 보스 자석 6개는 극성 무관."></a><figcaption>③ 점 찍은 면이 포켓 바닥으로 가게 커버 다리 끝에 붙인다. 보스 자석 6개는 극성 무관.</figcaption></figure><figure><a href="img/diagrams/snap-1.svg"><img src="img/diagrams/snap-1.svg" width="579" height="209" loading="lazy" alt="① 모듈을 뒤집어 놓고 +X 끝을 기울여 끝 립 아래로 넣는다(측면)."></a><figcaption>① 모듈을 뒤집어 놓고 +X 끝을 기울여 끝 립 아래로 넣는다(측면).</figcaption></figure><figure><a href="img/diagrams/snap-2.svg"><img src="img/diagrams/snap-2.svg" width="579" height="209" loading="lazy" alt="② USB 쪽을 누르면 양옆 암이 벌어졌다가 PCB 긴 변 위로 걸린다."></a><figcaption>② USB 쪽을 누르면 양옆 암이 벌어졌다가 PCB 긴 변 위로 걸린다.</figcaption></figure><figure><a href="img/diagrams/snap-3.svg"><img src="img/diagrams/snap-3.svg" width="384" height="209" loading="lazy" alt="단면. 점선은 끼울 때 벌어진 암(바깥으로 0.7), 립은 PCB 가장자리를 0.4 덮는다."></a><figcaption>단면. 점선은 끼울 때 벌어진 암(바깥으로 0.7), 립은 PCB 가장자리를 0.4 덮는다.</figcaption></figure><figure><a href="img/diagrams/snap-4.svg"><img src="img/diagrams/snap-4.svg" width="625" height="416" loading="lazy" alt="모듈을 뒤집은 상태. 빼기: 양옆 암 끝을 벌리고 USB 쪽을 들어 −X로. 빨간 점은 처음 끼우기 전에 자르는 1·23번 스위치 다리."></a><figcaption>모듈을 뒤집은 상태. 빼기: 양옆 암 끝을 벌리고 USB 쪽을 들어 −X로. 빨간 점은 처음 끼우기 전에 자르는 1·23번 스위치 다리.</figcaption></figure><figure class="wide"><a href="img/diagrams/test-grid.svg"><img src="img/diagrams/test-grid.svg" width="812" height="400" loading="lazy" alt="키를 하나씩 눌러 표의 칸을 지운다. 빈 칸(빗금)은 키가 없는 자리."></a><figcaption>키를 하나씩 눌러 표의 칸을 지운다. 빈 칸(빗금)은 키가 없는 자리.</figcaption></figure><figure class="wide"><a href="img/diagrams/keycaps.svg"><img src="img/diagrams/keycaps.svg" width="899" height="336" loading="lazy" alt="폭이 다른 키캡 3개의 자리(위에서 봄)."></a><figcaption>폭이 다른 키캡 3개의 자리(위에서 봄).</figcaption></figure></div></section>
+    <footer class="ref-foot"><p>현행 근거: <code>docs/design.md</code>, <code>docs/validation.md</code>, <code>model/print_v5/README.md</code>, <code>model/measurements.csv</code>. 이 페이지는 <code>guide/build_guide.py</code>가 <code>guide_v5.json</code>에서 만든다.</p><p>모델 <code>46es_assembly_review_v5.sc</code>(SHA-256 c4da25b3a297): 바디 535, 피처 686, 스케치 246, 타임라인 오류 0, 경고 1. 렌더 1장·SVG·GLB는 CAD에서 자동 생성(2026-11-22).</p></footer>
+  </div>
+</details>
+</div>
+<noscript><div class="ref-shell wrap"><p>JavaScript가 필요합니다. 아래 참고 표와 SVG 도면을 이용하세요.</p></div></noscript>
+<script type="module" src="motion/controller.js"></script>
+</body>
+</html>

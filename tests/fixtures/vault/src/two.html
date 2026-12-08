@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>테스트 페이지 둘</title>
+</head>
+<body>
+<!-- 잠금 테스트용 페이지. 실제 내용이 아니다. -->
+<h1 id="heading">테스트 페이지 둘</h1>
+<p id="marker">fixture-marker-family-0002</p>
+<button type="button" id="lock">잠그기</button>
+<script>
+  document.documentElement.dataset.inline = 'ran';
+  // 잠긴 페이지 안에서 잠그는 방법: 열어 준 화면의 Vault가 그대로 남아 있다.
+  document.getElementById('lock').addEventListener('click', () => { window.Vault.lock(); });
+</script>
+</body>
+</html>
