@@ -145,7 +145,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--probe-activities-since", default=None,
                         help="With --dry-run, count activities per month from this date (one range query, no values).")
     parser.add_argument("--private-log", default="garmin-weight/data/private.enc.json",
-                        help="Encrypted log of the Garmin calendar notes. Written only when PRIVATE_LOG_KEY is set.")
+                        help="Encrypted log of the Garmin calendar notes. Written only when VAULT_ME_KEY "
+                             "(or, for the legacy v1 format, PRIVATE_LOG_KEY) is set.")
     parser.add_argument("--probe-calendar", action="store_true",
                         help="With --dry-run, read this and last week's calendar and count its notes (structure only, no values).")
     parser.add_argument("--probe-dates", default=None,
