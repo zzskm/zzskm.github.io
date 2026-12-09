@@ -143,6 +143,13 @@ test('보관한 페이지: noindex, 보관 표시, 자기 폴더 안의 파일�
   }
 });
 
+test('개인 페이지(audience personal)는 검색에 나오지 않는다', () => {
+  // 3100 퇴근 버스 페이지에만 빠져 있었다(2026-12-09 점검).
+  for (const page of manifest.pages.filter((p) => p.audience === 'personal')) {
+    assert.match(read(page.path), /<meta name="robots" content="noindex"/, `noindex in ${page.path}`);
+  }
+});
+
 test('index.html과 me/index.html: pages.json으로 역할별 목록을 그리고 외부로 요청하지 않는다', () => {
   const html = read('index.html');
   assert.match(html, /<meta name="robots" content="noindex"/);
