@@ -2,12 +2,13 @@
 
 // 자산 버전은 여기 한 곳에서 정한다. index.html과 manifest의 ?v= 값이 이것과 같아야 한다
 // (tests/test_garmin_weight.py가 검사한다). 자산을 바꾸면 이 값을 올린다. 셸 캐시 이름만 이 값에서 나온다.
-const ASSET_VERSION = '20261209a';
+const ASSET_VERSION = '20261209b';
 const CACHE_PREFIX = 'gw-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${ASSET_VERSION}`;
 // 요약·설정(data)과 CDN 자산(runtime)의 캐시는 버전을 올려도 남긴다. 버전과 함께 지우면 버전을 올린 직후의
 // 오프라인에서 보여 줄 요약이 없다(재검토 FE5). CDN 주소는 스스로 버전을 가진다. 형식이 바뀔 때만 숫자를 올린다.
-const DATA_CACHE = `${CACHE_PREFIX}data-v1`;
+// v2: 요약과 비공개 기록의 주소가 /feeds/garmin-weight/data/로 바뀌었다(2026-12-09). v1에 남은 옛 주소의 사본은 다시 쓸 일이 없다.
+const DATA_CACHE = `${CACHE_PREFIX}data-v2`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-v1`;
 const CURRENT_CACHES = [SHELL_CACHE, DATA_CACHE, RUNTIME_CACHE];
 
@@ -30,7 +31,9 @@ const SHELL_ASSETS = [
 ];
 // 설치할 때 미리 받아 두는 것. 첫 방문의 요청은 워커가 맡기 전에 나가므로, 미리 받지 않으면 한 번 방문한 직후의
 // 오프라인에서 요약도 차트도 없다. 받지 못해도 설치는 계속한다.
-const DATA_ASSETS = ['./data/summary.json', './config.json'];
+// 수집 결과는 zzskm/feeds의 data 브랜치가 /feeds/garmin-weight/data/로 낸다(같은 출처). 설정은 이 폴더에 있다.
+const FEEDS_DATA = '../feeds/garmin-weight/data/';
+const DATA_ASSETS = [`${FEEDS_DATA}summary.json`, './config.json'];
 // index.html이 쓰는 주소와 글자 하나까지 같아야 한다(tests/garmin_weight_sw.test.mjs가 검사한다).
 const CDN_ASSETS = [
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js',
@@ -88,9 +91,10 @@ function inScope(url) {
 }
 
 function isDataRequest(url) {
-  if (!inScope(url)) return false;
-  const rest = url.pathname.slice(scopePath().length);
-  return rest === 'config.json' || (rest.startsWith('data/') && rest.endsWith('.json'));
+  if (url.origin !== self.location.origin) return false;
+  const feedsPath = new URL(FEEDS_DATA, self.registration.scope).pathname;
+  if (url.pathname.startsWith(feedsPath)) return url.pathname.endsWith('.json');
+  return inScope(url) && url.pathname.slice(scopePath().length) === 'config.json';
 }
 
 function isFontOrChartCDN(url) {

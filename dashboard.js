@@ -271,7 +271,7 @@
     lastWeightAttempt = Date.now();
     $('weight-refresh').disabled = true;
     weightLoading = (async () => {
-      const [s,c] = await Promise.allSettled([get('garmin-weight/data/summary.json'),get('garmin-weight/config.json')]);
+      const [s,c] = await Promise.allSettled([get('feeds/garmin-weight/data/summary.json'),get('garmin-weight/config.json')]);
       let nextConfig = config;
       let nextSummary = null;
       let lockedError = null;

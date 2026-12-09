@@ -159,8 +159,10 @@ def main():
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(QuietHandler, directory=str(ROOT)))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    # 체중 요약(2026-12-09부터)과 버스 자료는 zzskm/feeds에 있어 이 저장소에 없을 수 있다. 있는 파일만 적는다.
     hashes = {p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in (
-        'garmin-weight/data/summary.json', 'garmin-weight/config.json', 'bus-arrival/status.json', 'bus-arrival/summary.json')}
+        'garmin-weight/data/summary.json', 'garmin-weight/config.json', 'bus-arrival/status.json', 'bus-arrival/summary.json')
+        if (ROOT / p).is_file()}
     results = []
     try:
         with sync_playwright() as pw:
