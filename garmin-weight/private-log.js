@@ -4,7 +4,7 @@
 // 형식과 이유는 scripts/private_log.py의 머리말에 있다. 비밀번호와 푼 내용은 서버로 보내지 않는다.
 // 비밀번호는 "이 브라우저에 기억"을 고른 때만 localStorage에, 아니면 이 탭(sessionStorage)에만 둔다.
 (() => {
-  const DATA_URL = './data/private.enc.json';
+  const DATA_URL = '../feeds/garmin-weight/data/private.enc.json';
   const DATA_SITE_NAME = 'garmin-weight/data/private.enc.json';
   const STORE_KEY = 'gw-private-log-key';
   const CHART_ID = 'weightChart';

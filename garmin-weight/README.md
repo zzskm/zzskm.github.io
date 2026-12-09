@@ -2,6 +2,8 @@
 
 Garmin Connect에서 하루 집계(체중·체성분·걸음·심박·수면·활동)를 받아 `data/daily_metrics.enc.json`(Vault v2 암호화; 미설정 시 `data/daily_metrics.csv`)에 쌓는다. 그 데이터로 추세·예측·진단을 담은 `data/summary.json`을 만들고, 이 폴더의 정적 페이지(GitHub Pages)와 루트의 개인 대시보드가 그 요약을 읽는다.
 
+**2026-12-09부터 수집은 [`zzskm/feeds`](https://github.com/zzskm/feeds)에서 돈다.** 코드(`scripts/`)·설정(`config.json`)·테스트는 이 저장소에 그대로 있고, feeds의 `garmin_weight_sync.yml`이 이 저장소 `main`을 받아 실행한다. 결과(`data/`의 세 파일)는 feeds `data` 브랜치의 `garmin-weight/data/`에 커밋되고 `/feeds/garmin-weight/data/`로 나간다. 이 문서의 `data/…`는 그 폴더다. 페이지는 같은 출처의 그 주소를 읽고, 복호화 이름(`garmin-weight/data/summary.json` 등)은 옮기기 전과 같다. 옮긴 까닭: 실행마다 새 IV로 다시 쓴 암호문이 이 저장소 `main`의 이력에 줄일 수 없이 쌓였다(feeds `data`는 주 1회 squash).
+
 ## 흐름
 
 | 단계 | 파일 | 하는 일 |
@@ -15,11 +17,14 @@ Garmin Connect에서 하루 집계(체중·체성분·걸음·심박·수면·�
 
 | 워크플로 | 언제 | 하는 일 |
 |---|---|---|
-| `garmin weight sync` | 매일 00:41, 06:41, 09:41, 12:11 KST, 수동 실행, `main`에 수집 코드(`scripts/**`)·`config.json`·이 워크플로가 푸시될 때 | 수집 → CSV·요약 커밋(`main`에서만). 아침에 잰 체중이 그날 오전에 나오도록 06:41과 12:11을 더했다(2026-12-03). 수집 코드가 바뀌면 푸시로 한 번 돌아 요약을 새 코드로 다시 만든다. 수집이 실패하면 커밋하지 않고 실패로 끝난다(실패 알림). 실패는 받은 것이 하나도 없는 수집(모든 호출이 실패했거나 빈 응답), 중간에 멈춤(첫 429 또는 연속 실패 5건), Garmin이 응답하지 않아 토큰 로그인을 못 한 경우다. 커밋은 수집 스텝의 결과만 본다. 수집 뒤의 뒷정리가 실패해도 받은 데이터는 커밋한다. |
+| `garmin weight sync` (**zzskm/feeds**) | 매일 00:41, 06:41, 09:41, 12:11 KST, 수동 실행, 아래 resync | 이 저장소 `main`의 코드로 수집 → feeds `data` 브랜치에 커밋(feeds `main`의 실행에서만). 아침에 잰 체중이 그날 오전에 나오도록 06:41과 12:11을 더했다(2026-12-03). 수집 코드가 바뀌면 푸시로 한 번 돌아 요약을 새 코드로 다시 만든다. 수집이 실패하면 커밋하지 않고 실패로 끝난다(실패 알림). 실패는 받은 것이 하나도 없는 수집(모든 호출이 실패했거나 빈 응답), 중간에 멈춤(첫 429 또는 연속 실패 5건), Garmin이 응답하지 않아 토큰 로그인을 못 한 경우다. 커밋은 수집 스텝의 결과만 본다. 수집 뒤의 뒷정리가 실패해도 받은 데이터는 커밋한다. |
+| `garmin weight resync` | `main`에 수집 코드(`scripts/**`)·`config.json`·`requirements.txt`·`security-constraints.txt`·이 워크플로가 푸시될 때, 수동 | feeds의 `garmin weight sync`를 `workflow_dispatch`로 한 번 깨운다. 시크릿 `FEEDS_DISPATCH_TOKEN`(feeds만 고른 fine-grained 토큰, Actions: Read and write)이 없으면 알림만 남기고, 다음 예약 실행이 반영한다. |
 | `garmin weight probe` | `garmin-probe/**` 브랜치 푸시, 수동 실행 | `--dry-run`으로 받아 보기만 한다. 결과(건수·상태·키와 타입만, 값 없음)는 그 브랜치의 `probe-results/`에 커밋된다. |
-| `garmin weight tests` | 코드·테스트·워크플로 변경 | 단위 테스트(워크플로의 셸 스텝을 떼어 bash로 돌리는 테스트 포함: 입력 검증, 토큰 캐시의 암호화·복호화, 데이터 커밋의 재시도), 고정한 garminconnect의 메서드 검사, 브라우저 테스트, 서비스 워커 테스트. |
+| `garmin weight tests` | 코드·테스트·워크플로 변경 | 단위 테스트(probe·resync 워크플로의 셸 스텝을 떼어 bash로 돌리는 테스트 포함. 수집 워크플로의 스텝 테스트는 feeds의 `tests/test_garmin_sync_workflow.py`), 고정한 garminconnect의 메서드 검사, 브라우저 테스트, 서비스 워커 테스트. |
 
 ## 시크릿
+
+수집용 네 개(`GARMIN_EMAIL`, `GARMIN_PASSWORD`, `GARMIN_TOKENS`, `VAULT_ME_KEY`, 필요하면 `VAULT_ME_KID`)는 **zzskm/feeds**에 둔다. 이 저장소에는 probe가 쓰는 `GARMIN_EMAIL`, `GARMIN_PASSWORD`, `GARMIN_TOKENS`와 resync의 `FEEDS_DISPATCH_TOKEN`만 둔다. `VAULT_ME_KEY`는 이 저장소의 워크플로가 쓰지 않는다.
 
 | 이름 | 필수 | 내용 |
 |---|---|---|
@@ -260,7 +265,7 @@ Garmin 캘린더의 **메모**를 암호화해 `data/private.enc.json`에 둔다
 
 ## backfill
 
-`garmin weight sync`를 수동 실행한다. 며칠 멈췄던 수집은 다음 실행이 스스로 메우므로(위 "수집 창"), backfill은 그보다 오래된 날이나 값을 바로잡을 날에 쓴다.
+zzskm/feeds에서 `garmin weight sync`를 수동 실행한다. 며칠 멈췄던 수집은 다음 실행이 스스로 메우므로(위 "수집 창"), backfill은 그보다 오래된 날이나 값을 바로잡을 날에 쓴다.
 
 - 입력:
   - `backfill_days`는 1~60의 정수다. 앞에 0을 붙이지 않는다(`08`, `030`은 거절된다).
@@ -307,7 +312,7 @@ Garmin 캘린더의 **메모**를 암호화해 `data/private.enc.json`에 둔다
   | 캐시 | 내용 | 버전을 올리면 |
   |---|---|---|
   | `gw-shell-<ASSET_VERSION>` | 화면과 로컬 자산 14개(`SHELL_ASSETS`) | 새로 만들고 예전 것은 지운다 |
-  | `gw-data-v1` | `data/summary.json`, `config.json`(쿼리를 뗀 주소가 키) | 그대로 둔다 |
+  | `gw-data-v2` | `/feeds/garmin-weight/data/`의 JSON, `config.json`(쿼리를 뗀 주소가 키). v1은 옮기기 전 주소였다 | 그대로 둔다 |
   | `gw-runtime-v1` | CDN 자산(Chart.js, 글꼴 CSS와 글꼴 파일) | 그대로 둔다 |
 
 - 설치할 때:

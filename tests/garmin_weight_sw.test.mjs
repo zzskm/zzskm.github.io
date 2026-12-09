@@ -11,7 +11,8 @@ const INDEX_HTML = readFileSync(new URL('index.html', APP_DIR), 'utf8');
 const ORIGIN = 'https://zzskm.github.io';
 const SCOPE = `${ORIGIN}/garmin-weight/`;
 const SW_URL = `${SCOPE}sw.js`;
-const SUMMARY = `${SCOPE}data/summary.json`;
+// 요약은 zzskm/feeds가 낸다(같은 출처, 앱 폴더 밖). 2026-12-09에 옮겼다.
+const SUMMARY = `${ORIGIN}/feeds/garmin-weight/data/summary.json`;
 const CHART = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js';
 
 class FakeHeaders {
@@ -127,7 +128,7 @@ test('data requests are cached without their query, so reloads do not pile up', 
     await worker.fetchThroughWorker(`${SUMMARY}?ts=${1000 + i}`);
     await worker.fetchThroughWorker(`${SCOPE}config.json?ts=${1000 + i}`);
   }
-  assert.deepEqual(keys(worker.dataCache()), [`${SCOPE}config.json`, SUMMARY]);
+  assert.deepEqual(keys(worker.dataCache()), [SUMMARY, `${SCOPE}config.json`]);
 });
 
 test('offline falls back to the most recently fetched summary, not the first one', async () => {
@@ -161,7 +162,7 @@ test('install stores the shell past the HTTP cache and precaches the summary, th
   assert.equal(shellRequests.length, 14);
   assert.ok(shellRequests.every((request) => request.cache === 'reload'));
   // 첫 방문의 요청은 워커가 맡기 전에 나간다. 미리 받아 두지 않으면 한 번 방문한 직후의 오프라인에는 요약도 차트도 없다.
-  assert.deepEqual(keys(worker.dataCache()), [`${SCOPE}config.json`, SUMMARY]);
+  assert.deepEqual(keys(worker.dataCache()), [SUMMARY, `${SCOPE}config.json`]);
   assert.deepEqual(keys(worker.runtimeCache()), [...worker.read('CDN_ASSETS')].sort());
   assert.equal(worker.requests.find((request) => request.url === SUMMARY).cache, 'no-store');
   assert.equal(worker.requests.find((request) => request.url === CHART).mode, 'cors');
@@ -302,7 +303,10 @@ test('other files in the folder and old asset versions are left to the browser',
   await worker.install();
   const seen = worker.requests.length;
   for (const [url, mode] of [[`${SCOPE}data/daily_metrics.csv`, 'navigate'], [`${SCOPE}README.md`, 'navigate'],
-    [`${SCOPE}app.js?v=20200101a`, 'cors'], [`${ORIGIN}/dashboard.html`, 'navigate'], [`${ORIGIN}/bus-arrival/data/latest.json`, 'cors']]) {
+    [`${SCOPE}app.js?v=20200101a`, 'cors'], [`${ORIGIN}/dashboard.html`, 'navigate'], [`${ORIGIN}/bus-arrival/data/latest.json`, 'cors'],
+    // 옮기기 전의 요약 주소, feeds의 다른 앱, feeds 안의 JSON이 아닌 파일은 워커가 맡지 않는다.
+    [`${SCOPE}data/summary.json`, 'cors'], [`${ORIGIN}/feeds/bus-arrival/status.json`, 'cors'],
+    [`${ORIGIN}/feeds/garmin-weight/data/daily_metrics.csv`, 'cors']]) {
     assert.equal(await worker.fetchThroughWorker(url, { mode }), null, url);
   }
   assert.equal(worker.requests.length, seen);

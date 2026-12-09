@@ -85,7 +85,10 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
         self.site = self.tmp / "site"
         self.app = self.site / "garmin-weight"
-        (self.app / "data").mkdir(parents=True)
+        # 수집 결과는 zzskm/feeds가 /feeds/garmin-weight/data/로 낸다(같은 출처, 앱 폴더 밖).
+        self.data = self.site / "feeds" / "garmin-weight" / "data"
+        self.app.mkdir(parents=True)
+        self.data.mkdir(parents=True)
         for name in APP_FILES:
             shutil.copy(APP / name, self.app / name)
         (self.app / "config.json").write_text(json.dumps({"targetWeightKg": 78.0}), encoding="utf-8")
@@ -95,6 +98,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}/garmin-weight/"
+        self.summary_url = f"http://127.0.0.1:{self.port}/feeds/garmin-weight/data/summary.json"
         self.server = None
         self.context = None
         self.addCleanup(self.stop_browser)
@@ -103,7 +107,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
     # --- 사이트 -----------------------------------------------------------------
 
     def write_summary(self, level: float) -> None:
-        (self.app / "data" / "summary.json").write_text(json.dumps(synthetic_summary(level)), encoding="utf-8")
+        (self.data / "summary.json").write_text(json.dumps(synthetic_summary(level)), encoding="utf-8")
 
     def deploy_new_version(self, version: str) -> None:
         """자산 버전을 올린 배포를 흉내 낸다. index.html에는 새 배포임을 알아볼 표식을 넣는다."""
@@ -165,14 +169,14 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
             """async ([expected, shellCount]) => {
               const names = await caches.keys();
               const shell = names.find((n) => n.startsWith('gw-shell-') && (!expected || n === expected));
-              if (!shell || !names.includes('gw-data-v1') || !names.includes('gw-runtime-v1')) return false;
+              if (!shell || !names.includes('gw-data-v2') || !names.includes('gw-runtime-v1')) return false;
               if (expected && names.some((n) => n.startsWith('gw-shell-') && n !== expected)) return false;
               const urls = async (name) => (await (await caches.open(name)).keys()).map((request) => request.url);
               // 미리 받는 CDN 자산 둘(Chart.js, Pretendard CSS)이 모두 들어올 때까지 기다린다. 둘은 따로 받아지므로
               // "하나 이상"만 보면 CSS만 들어온 순간에 통과해 버린다(Q5 브랜치의 CI에서 그렇게 실패했다).
               const runtime = await urls('gw-runtime-v1');
               const precached = ['chart.umd.js', 'pretendardvariable'].every((part) => runtime.some((url) => url.includes(part)));
-              return (await urls(shell)).length >= shellCount && (await urls('gw-data-v1')).length >= 2 && precached;
+              return (await urls(shell)).length >= shellCount && (await urls('gw-data-v2')).length >= 2 && precached;
             }""", arg=[expected_shell, SHELL_COUNT], timeout=30000)
         return page.evaluate(
             """async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (name) =>
@@ -193,8 +197,8 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.start_browser()
         page = self.visit()
         caches = self.wait_for_worker(page)
-        self.assertEqual({"gw-data-v1", "gw-runtime-v1"}, {name for name in caches if not name.startswith("gw-shell-")})
-        self.assertEqual({f"{self.url}data/summary.json", f"{self.url}config.json"}, set(caches["gw-data-v1"]))
+        self.assertEqual({"gw-data-v2", "gw-runtime-v1"}, {name for name in caches if not name.startswith("gw-shell-")})
+        self.assertEqual({self.summary_url, f"{self.url}config.json"}, set(caches["gw-data-v2"]))
         self.assertTrue(any("chart.umd.js" in url for url in caches["gw-runtime-v1"]))
         online = self.facts(page)
         self.assertNotIn("오프라인 사본", online["sync"])
@@ -218,7 +222,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.start_browser()
         page = self.visit()  # 이 방문은 예전 워커가 예전 화면을 준다. 뒤에서 새 워커가 설치된다.
         caches = self.wait_for_worker(page, version="testbump1")
-        self.assertIn(f"{self.url}data/summary.json", caches["gw-data-v1"])
+        self.assertIn(self.summary_url, caches["gw-data-v2"])
         second = self.facts(self.visit())
         self.assertEqual("testbump1", second["deploy"], "the visit after a deploy must show the new page")
 
@@ -233,7 +237,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.wait_for_worker(page)
         weight = self.facts(page)["weight"]
 
-        (self.app / "data" / "summary.json").unlink()  # 서버가 404를 준다
+        (self.data / "summary.json").unlink()  # 서버가 404를 준다
         facts = self.facts(self.visit())
         self.assertEqual((weight, True), (facts["weight"], facts["chart"]))
         self.assertIn("오프라인 사본", facts["sync"])

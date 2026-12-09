@@ -325,36 +325,6 @@ class DashboardBrowserTests(unittest.TestCase):
         self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
         self.assertEqual(errors,[])
 
-    def test_published_weight_data_matches_original_forecast(self):
-        from playwright.sync_api import expect
-        page,errors=self.open_page()
-        expect(page.locator('#weight')).to_have_text('84.3')
-        page.unroute('**/garmin-weight/data/summary.json')
-        page.locator('#weight-refresh').click()
-        source=json.loads((ROOT/'garmin-weight/data/summary.json').read_text(encoding='utf-8'))
-        if source.get('v') == 2 and source.get('alg') == 'A256GCM':
-            expect(page.locator('#weight-panel')).to_have_attribute('data-locked', 'true')
-            expect(page.locator('#weight-vault-gate')).to_be_visible()
-            expect(page.locator('#weight-status')).to_have_text('잠금 해제 필요')
-            self.assertEqual(errors, [])
-            return
-        predicted=source.get('predictions',{}).get('threeMonthWeightKg')
-        enabled=source.get('modelDiagnostics',{}).get('trend',{}).get('predictionEnabled') is not False
-        # JavaScript Intl.NumberFormat rounds decimal ties half-up, unlike Python's ties-to-even.
-        from decimal import Decimal, ROUND_HALF_UP
-        expected=(f'{Decimal(str(predicted)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)} kg'
-                  if enabled and isinstance(predicted,(int,float)) else '예측 보류')
-        expect(page.locator('#weight-quarter')).to_have_text(expected)
-        self.assertEqual(page.locator('.chart-trend').count(),1)
-        artifact=os.getenv('DASHBOARD_SCREENSHOT_DIR')
-        if artifact:
-            for width,scheme,name in ((1440,'light','desktop'),(390,'light','mobile'),(390,'dark','mobile-dark')):
-                page.set_viewport_size({'width':width,'height':1000})
-                page.emulate_media(color_scheme=scheme,reduced_motion='reduce')
-                page.evaluate("document.activeElement.blur(); window.scrollTo({top:0,behavior:'instant'})")
-                page.screenshot(path=str(Path(artifact)/f'dashboard-real-{name}.png'),full_page=True)
-        self.assertEqual(errors,[])
-
     def test_failed_bus_can_retry_without_losing_other_panels(self):
         from playwright.sync_api import expect
         page,errors=self.open_page(fail_bus=True)

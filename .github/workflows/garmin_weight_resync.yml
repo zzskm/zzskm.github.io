@@ -1,0 +1,50 @@
+name: garmin weight resync
+
+# garmin-weight 수집은 zzskm/feeds의 garmin_weight_sync.yml이 이 저장소 main의 코드와 설정으로 돌린다(2026-12-09에 옮김).
+# 요약은 수집 때만 다시 만들어지므로, 설정(체성분을 뺄 날 등)이나 수집 코드가 main에 들어오면 그 수집을 바로 한 번 깨운다.
+# 그러지 않으면 다음 예약 실행(00:41·06:41·09:41·12:11 KST, 1~12시간 늦게 시작)까지 화면에 나오지 않는다.
+# GITHUB_TOKEN은 다른 저장소의 워크플로를 깨우지 못한다. FEEDS_DISPATCH_TOKEN은 zzskm/feeds만 고른 fine-grained 토큰
+# (Actions: Read and write)이다. 없으면 알림만 남기고 성공으로 끝난다(예약 실행이 반영한다).
+on:
+  push:
+    branches: [main]
+    paths:
+      - garmin-weight/config.json
+      - garmin-weight/scripts/**
+      - requirements.txt
+      - security-constraints.txt
+      - .github/workflows/garmin_weight_resync.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch the feeds sync
+        env:
+          FEEDS_DISPATCH_TOKEN: ${{ secrets.FEEDS_DISPATCH_TOKEN }}
+          DISPATCH_URL: https://api.github.com/repos/zzskm/feeds/actions/workflows/garmin_weight_sync.yml/dispatches
+        run: |
+          set -euo pipefail
+          if [[ -z "${FEEDS_DISPATCH_TOKEN}" ]]; then
+            echo "::notice::FEEDS_DISPATCH_TOKEN is not set; the next scheduled feeds sync picks this change up"
+            exit 0
+          fi
+          status=$(curl -sS -o "$RUNNER_TEMP/dispatch.out" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${FEEDS_DISPATCH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$DISPATCH_URL" -d '{"ref":"main"}')
+          if [[ "$status" != "204" ]]; then
+            # 응답 본문에는 토큰이 없지만 남길 필요도 없다. 상태 코드만 적는다.
+            echo "::error::feeds sync dispatch failed with HTTP $status"
+            exit 1
+          fi
+          echo "::notice::feeds garmin weight sync dispatched"

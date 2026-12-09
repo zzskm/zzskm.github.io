@@ -61,7 +61,7 @@
 
 대시보드는 버스 HTML을 같은 사이트에서 한 번 읽어 필요한 마크업과 스타일을 Shadow DOM에 넣는다. 원본 HTML의 스크립트를 동적으로 평가하지 않는다. 알림 엔진 `alarm.js`, 표시 계산 `bus-arrival/dashboard.js`, 공통 컨트롤러를 명시적으로 로드한다. Shadow DOM으로 버스 스타일과 대시보드 스타일의 충돌을 막는다.
 
-체중 요약은 기존 `garmin-weight/data/summary.json`과 `garmin-weight/config.json`을 사용한다. 차트는 가벼운 SVG로 그리며 기존 체중 페이지의 Chart.js와 상세 분석 스크립트는 로드하지 않는다. 2026-10-29 변경부터 기준 예측·추세·신뢰띠를 대시보드에서도 표시하며, 시나리오별 상세 분석은 기존 분석 페이지의 링크로 접근한다.
+체중 요약은 `feeds/garmin-weight/data/summary.json`(zzskm/feeds가 냄, 2026-12-09까지는 `garmin-weight/data/summary.json`)과 `garmin-weight/config.json`을 사용한다. 차트는 가벼운 SVG로 그리며 기존 체중 페이지의 Chart.js와 상세 분석 스크립트는 로드하지 않는다. 2026-10-29 변경부터 기준 예측·추세·신뢰띠를 대시보드에서도 표시하며, 시나리오별 상세 분석은 기존 분석 페이지의 링크로 접근한다.
 
 ### 기존 설정 호환
 
