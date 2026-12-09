@@ -1258,6 +1258,7 @@ body {
 .private-log-date { font-size: 12px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
 .private-log-title { font-size: 14px; font-weight: 800; color: var(--ink); overflow-wrap: anywhere; }
 .private-log-dose { font-size: 12px; font-weight: 800; color: var(--accent-text); border: 1px solid currentColor; padding: 0 6px; }
+.private-log-inbody { font-size: 12px; font-weight: 800; color: var(--muscle); border: 1px solid currentColor; padding: 0 6px; }
 .private-log-content { margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .private-log-empty { margin: 0; font-size: 13px; color: var(--muted); }
 .private-log-message { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -1414,5 +1415,100 @@ body {
 .app[data-state="locked"] .insight-strip,
 .app[data-state="locked"] .weekly-panel,
 .app[data-state="locked"] .dashboard-grid,
+.app[data-state="locked"] .inbody-panel,
 .app[data-state="locked"] .details-panel { display: none; }
 .private-log-vault-gate { padding: 6px 0; }
+
+/* ====================== 인바디 체크포인트 ====================== */
+.inbody-panel { margin-bottom: 16px; }
+.inbody-panel .panel-head-bar { flex: 1 1 auto; flex-wrap: wrap; row-gap: 10px; }
+.inbody-badge { background: var(--muscle); color: #fff; }
+.inbody-verdict {
+  margin: 0 0 0 auto;
+  padding: 6px 12px;
+  border: 2px solid var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--ink);
+  background: var(--panel-alt);
+}
+.inbody-verdict:empty { display: none; }
+.inbody-verdict[data-tone="good"] { background: var(--muscle); border-color: var(--muscle); color: #fff; }
+.inbody-verdict[data-tone="warn"] { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+.inbody-body { display: grid; gap: 0; }
+.inbody-cards {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1px;
+  background: var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+.inbody-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  background: var(--panel-alt);
+  min-width: 0;
+}
+.inbody-card-label {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.inbody-card-num {
+  font-family: var(--sans);
+  font-size: clamp(22px, 5vw, 30px);
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.inbody-card-unit {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+.inbody-card-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.inbody-card-sub[data-tone="good"] { color: var(--muscle); }
+.inbody-card-sub[data-tone="warn"] { color: var(--accent-strong); }
+.inbody-summary {
+  padding: 12px 16px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 4px;
+}
+.inbody-line { margin: 0; font-size: 13px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.inbody-line.is-warn { color: var(--accent-strong); }
+.inbody-note { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.inbody-table-wrap { overflow-x: auto; background: #fff; padding: 8px 16px 14px; }
+.inbody-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.inbody-table th, .inbody-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.inbody-table th { font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; }
+.inbody-table th:first-child, .inbody-table td.inbody-col-date { text-align: left; font-weight: 800; color: var(--ink); }
+@media (min-width: 720px) {
+  .inbody-cards { grid-template-columns: repeat(4, 1fr); }
+}

@@ -1529,6 +1529,53 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertEqual(0, page.locator("#privateLogList .private-log-item").count())
         self.assertEqual([], errors)
 
+    def test_inbody_checkpoint_panel_and_chart_markers(self) -> None:
+        """인바디 메모가 있으면 잠금 해제 시 전용 패널과 체중 차트 마커가 나타나고, 잠그면 비워진다."""
+        notes = [
+            {"id": 1, "date": "2030-01-15", "title": "인바디", "content": "체중 84.5kg\n골격근 30.2kg\n체지방 30.3kg\n체지방률 35.9%\n내장지방 14"},
+            {"id": 2, "date": "2030-02-15", "title": "인바디", "content": "체중 82.0kg / 골격근 30.4kg / 체지방 27.9kg / 체지방률 34.0% / 내장지방 12"},
+        ]
+        envelope = private_log.encrypt({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
+        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        self.assertTrue(page.locator("#inbodyPanel").is_hidden())
+
+        page.locator("#privateLog summary").click()
+        page.fill("#privateLogInput", PRIVATE_KEY)
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_selector("#inbodyPanel:not([hidden])", timeout=20000)
+
+        self.assertEqual("근육 유지 · 지방 감량", page.text_content("#inbodyVerdict"))
+        self.assertEqual(4, page.locator(".inbody-card").count())
+        self.assertEqual(2, page.locator(".inbody-table tbody tr").count())
+        self.assertIn("체지방 −2.4kg", page.text_content(".inbody-summary"))
+        self.assertIn("골격근 +0.2kg", page.text_content(".inbody-summary"))
+        self.assertEqual(2, page.locator(".private-log-inbody").count())
+
+        # 차트에도 인바디 측정일 위치에 세로 마커와 라벨이 그려진다.
+        drawn = page.evaluate("""async () => {
+          const chart = Chart.getChart('weightChart');
+          const lines = [];
+          const texts = [];
+          const ctx = chart.ctx;
+          const moveTo = ctx.moveTo.bind(ctx);
+          const fillText = ctx.fillText.bind(ctx);
+          ctx.moveTo = (x, y) => { lines.push(Math.round(x)); return moveTo(x, y); };
+          ctx.fillText = (text, x, y) => { texts.push(String(text)); return fillText(text, x, y); };
+          chart.update('none');
+          for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
+          ctx.moveTo = moveTo;
+          ctx.fillText = fillText;
+          const expected = Math.round(chart.scales.x.getPixelForValue(GWAppHelpers.dayNumber('2030-02-15')));
+          return { expected, hit: lines.includes(expected), hasLabel: texts.includes('인바디') };
+        }""")
+        self.assertTrue(drawn["hit"], drawn)
+        self.assertTrue(drawn["hasLabel"], drawn)
+
+        # 잠그면 인바디 패널도 숨고 내용이 지워진다.
+        page.click("#privateLogLock")
+        self.assertTrue(page.locator("#inbodyPanel").is_hidden())
+        self.assertEqual("", page.text_content("#inbodyBody"))
+
 
 if __name__ == "__main__":
     unittest.main()

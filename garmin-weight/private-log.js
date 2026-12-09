@@ -110,17 +110,72 @@
     return settings;
   }
 
-  // 메모를 설정(가장 최근 것)과 투약(용량이 적힌 나머지)으로 나눈다.
+  // 인바디(체성분) 메모 파싱. 제목이나 내용에 "인바디"/"InBody"와 체성분 수치 1개 이상이 있거나,
+  // 체성분 수치(골격근·체지방량·체지방률)가 2개 이상 적혀 있으면 인바디 체크포인트로 읽는다.
+  const INBODY_KEYWORD = /인바디|inbody/i;
+  const round1 = (v) => Math.round(v * 10) / 10;
+  function matchNum(text, regex, min, max) {
+    const match = text.match(regex);
+    if (!match) return null;
+    const value = Number(match[1].replace(',', '.'));
+    return Number.isFinite(value) && value >= min && value <= max ? value : null;
+  }
+
+  function deriveBodyComposition(rec) {
+    let { weightKg, bodyFatKg, bodyFatPct } = rec;
+    if (bodyFatKg === null && weightKg !== null && bodyFatPct !== null) {
+      bodyFatKg = round1((weightKg * bodyFatPct) / 100);
+    } else if (bodyFatPct === null && weightKg !== null && bodyFatKg !== null && weightKg > 0) {
+      bodyFatPct = round1((bodyFatKg / weightKg) * 100);
+    } else if (weightKg === null && bodyFatKg !== null && bodyFatPct !== null && bodyFatPct > 0) {
+      weightKg = round1(bodyFatKg / (bodyFatPct / 100));
+    }
+    return { ...rec, weightKg, bodyFatKg, bodyFatPct };
+  }
+
+  function parseInbody(note) {
+    if (!note || typeof note.date !== 'string') return null;
+    const text = `${note.title || ''}\n${note.content || ''}`;
+    const weightKg = matchNum(text, /(?:^|[\s,/|·;(])(?:체중|몸무게|weight)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*(?:kg)?(?=$|[\s,/|·;)])/i, 30, 250);
+    const skeletalMuscleKg = matchNum(text, /(?:^|[\s,/|·;(])(?:골격근량|골격근|근육량|SMM)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*(?:kg)?(?=$|[\s,/|·;)])/i, 5, 120);
+    const bodyFatPct = matchNum(text, /(?:^|[\s,/|·;(])(?:체지방률|체지방율|PBF)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*%?(?=$|[\s,/|·;)])/i, 3, 75)
+      ?? matchNum(text, /(?:^|[\s,/|·;(])(?:체지방량|체지방|body\s*fat)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*%(?=$|[\s,/|·;)])/i, 3, 75);
+    let bodyFatKg = matchNum(text, /(?:^|[\s,/|·;(])체지방량\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*(?:kg)?(?=$|[\s,/|·;)])/i, 1, 150)
+      ?? matchNum(text, /(?:^|[\s,/|·;(])(?:체지방|지방량|body\s*fat)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*kg(?=$|[\s,/|·;)])/i, 1, 150);
+    if (bodyFatKg === null && bodyFatPct !== null) {
+      bodyFatKg = matchNum(text, /(?:^|[\s,/|·;(])(?:체지방|지방량)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)(?=$|[\s,/|·;)])/i, 1, 150);
+    }
+    const visceralFat = matchNum(text, /(?:^|[\s,/|·;(])(?:내장지방(?:\s*레벨)?|내장)\s*[:：=]?\s*(\d+(?:[.,]\d+)?)\s*(?:lv|레벨)?(?=$|[\s,/|·;)])/i, 1, 50);
+    const bmrKcal = matchNum(text, /(?:^|[\s,/|·;(])(?:기초대사량|기초대사|BMR)\s*[:：=]?\s*(\d{3,4})\s*(?:kcal)?(?=$|[\s,/|·;)])/i, 500, 5000);
+    const compFields = [skeletalMuscleKg, bodyFatKg, bodyFatPct].filter((v) => v !== null).length;
+    if (!(INBODY_KEYWORD.test(text) && compFields >= 1) && compFields < 2) return null;
+    return deriveBodyComposition({
+      date: note.date,
+      weightKg,
+      skeletalMuscleKg,
+      bodyFatKg,
+      bodyFatPct,
+      visceralFat,
+      bmrKcal,
+      note,
+    });
+  }
+
+  // 메모를 설정(가장 최근 것), 투약(용량이 적힌 메모), 인바디 체크포인트로 나눈다.
   function splitNotes(notes) {
     let settings = null;
     const doses = [];
-    for (const note of [...notes].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    const inbody = [];
+    const ordered = [...notes].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id || 0) - (b.id || 0)));
+    for (const note of ordered) {
       const parsed = parseSettings(note);
       if (parsed) settings = parsed;
       const mg = doseOf(note);
       if (mg !== null) doses.push({ date: note.date, mg, clicks: noteClicksOf(note), note });
+      const comp = parseInbody(note);
+      if (comp) inbody.push(comp);
     }
-    return { settings, doses };
+    return { settings, doses, inbody };
   }
 
   function penFor(settings) {
@@ -231,14 +286,84 @@
     return periods;
   }
 
+  // 인바디 체크포인트 비교: 체중·골격근량·체지방량·체지방률 변화와 감량 중 지방/근육 몫(%)을 계산한다.
+  function compareInbody(from, to) {
+    if (!from || !to) return null;
+    const diff = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? round1(b - a) : null);
+    const days = dayOf(to.date) - dayOf(from.date);
+    const weightDeltaKg = diff(from.weightKg, to.weightKg);
+    const muscleDeltaKg = diff(from.skeletalMuscleKg, to.skeletalMuscleKg);
+    const fatDeltaKg = diff(from.bodyFatKg, to.bodyFatKg);
+    const fatPctDelta = diff(from.bodyFatPct, to.bodyFatPct);
+    const visceralDelta = diff(from.visceralFat, to.visceralFat);
+    const losing = weightDeltaKg !== null && weightDeltaKg <= -0.5;
+    const fatSharePct = losing && fatDeltaKg !== null && fatDeltaKg < 0 ? (fatDeltaKg / weightDeltaKg) * 100 : null;
+    const muscleSharePct = losing && muscleDeltaKg !== null && muscleDeltaKg < 0 ? (muscleDeltaKg / weightDeltaKg) * 100 : null;
+    let verdict = { label: '유지', tone: 'neutral' };
+    if (fatDeltaKg !== null && fatDeltaKg < -0.1 && muscleDeltaKg !== null && muscleDeltaKg >= -0.05) {
+      verdict = { label: '근육 유지 · 지방 감량', tone: 'good' };
+    } else if (muscleSharePct !== null && muscleSharePct > 25) {
+      verdict = { label: '근손실 주의', tone: 'warn' };
+    } else if (fatDeltaKg !== null && fatDeltaKg < -0.1) {
+      verdict = { label: '양호한 감량', tone: 'ok' };
+    } else if (muscleDeltaKg !== null && muscleDeltaKg < -0.3 && (fatDeltaKg === null || fatDeltaKg >= -0.1)) {
+      verdict = { label: '근손실 주의', tone: 'warn' };
+    } else if (muscleDeltaKg !== null && muscleDeltaKg > 0.1 && (fatDeltaKg === null || fatDeltaKg <= 0.1)) {
+      verdict = { label: '근육 증가', tone: 'good' };
+    }
+    return {
+      fromDate: from.date,
+      toDate: to.date,
+      days,
+      weightDeltaKg,
+      muscleDeltaKg,
+      fatDeltaKg,
+      fatPctDelta,
+      visceralDelta,
+      fatSharePct,
+      muscleSharePct,
+      verdict,
+    };
+  }
+
+  function analyzeInbody(records, summary = null) {
+    if (!records?.length) return null;
+    const dailyByDate = new Map(
+      (summary?.series?.daily || [])
+        .filter((p) => p && typeof p.date === 'string' && Number.isFinite(p.valueKg))
+        .map((p) => [p.date, p.valueKg]),
+    );
+    // 같은 날짜에 메모가 여럿이면 가장 마지막(id가 큰) 기록을 쓴다.
+    const byDate = new Map();
+    for (const rec of records) byDate.set(rec.date, rec);
+    const ordered = [...byDate.values()]
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+      .map((rec) => {
+        const weightKg = rec.weightKg ?? (dailyByDate.has(rec.date) ? dailyByDate.get(rec.date) : null);
+        return deriveBodyComposition({ ...rec, weightKg });
+      });
+    const items = ordered.map((rec, i) => ({
+      ...rec,
+      deltaPrev: i > 0 ? compareInbody(ordered[i - 1], rec) : null,
+    }));
+    const first = items[0];
+    const latest = items[items.length - 1];
+    const prev = items.length >= 2 ? items[items.length - 2] : null;
+    const sinceFirst = items.length >= 2 ? compareInbody(first, latest) : null;
+    const sincePrev = prev ? compareInbody(prev, latest) : null;
+    const verdict = items.length === 1 ? { label: '1회차 기준', tone: 'neutral' } : sinceFirst.verdict;
+    return { count: items.length, items, first, latest, prev, sinceFirst, sincePrev, verdict };
+  }
+
   // 화면에 보일 분석 전체. summary는 공개 요약(series.daily, series.ewma)이다.
   // today(YYYY-MM-DD, KST)는 다음 투약일과 펜 사용일을 세는 기준이다. 주지 않으면 실제 오늘이다.
   function analyze(summary, notes, today = todayKst()) {
     const daily = summary?.series?.daily || [];
     const ewma = summary?.series?.ewma || [];
-    const { settings, doses } = splitNotes(notes || []);
+    const { settings, doses, inbody: rawInbody } = splitNotes(notes || []);
+    const inbody = analyzeInbody(rawInbody, summary);
     const lastDaily = daily.length ? daily[daily.length - 1].date : null;
-    if (!lastDaily) return { settings, doses, empty: true };
+    if (!lastDaily) return { settings, doses, inbody, empty: true };
     const endDay = dayOf(lastDaily);
     const losses = weeklyLosses(ewma, endDay, RULES.plateauWeeks);
     const weighIns = weighInsPerWeek(daily, endDay, RULES.plateauWeeks);
@@ -270,12 +395,13 @@
       nextDose: nextDoseOf(doses, todayDay),
       penUsage: penUsage(doses, pen, todayDay),
       sinceStart: sinceStart(doses, summary, endDay),
+      inbody,
     };
   }
 
   window.GWPrivateLog = {
-    decryptEnvelope, doseOf, noteClicksOf, fmtDose, fmtNoteDate, parseSettings, splitNotes, clicksFor, penFor, weeklyLosses, dosePeriods,
-    penUsage, nextDoseOf, sinceStart, analyze, RULES,
+    decryptEnvelope, doseOf, noteClicksOf, fmtDose, fmtNoteDate, parseSettings, parseInbody, splitNotes, clicksFor, penFor, weeklyLosses, dosePeriods,
+    penUsage, nextDoseOf, sinceStart, analyzeInbody, analyze, RULES,
   };
 
   if (typeof document === 'undefined') return;
@@ -302,7 +428,8 @@
       ctx.font = '700 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      for (const { note } of splitNotes(state.notes).doses) {
+      const { doses, inbody } = splitNotes(state.notes);
+      for (const { note } of doses) {
         const px = x.getPixelForValue(dayNumber(note.date));
         if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
         ctx.beginPath();
@@ -311,6 +438,43 @@
         ctx.stroke();
         const mg = doseOf(note);
         ctx.fillText(mg === null ? '●' : fmtDose(mg), px, area.top + 2);
+      }
+      if (inbody.length) {
+        const compColor = getComputedStyle(document.documentElement).getPropertyValue('--muscle').trim() || '#2E6F6B';
+        const byDate = new Map();
+        for (const rec of inbody) byDate.set(rec.date, rec);
+        ctx.strokeStyle = compColor;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.font = '800 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        for (const rec of byDate.values()) {
+          const px = x.getPixelForValue(dayNumber(rec.date));
+          if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
+          ctx.beginPath();
+          ctx.moveTo(px, area.top);
+          ctx.lineTo(px, area.bottom);
+          ctx.stroke();
+          const label = '인바디';
+          const textW = ctx.measureText(label).width;
+          const padX = 4;
+          const boxW = textW + padX * 2;
+          const boxH = 14;
+          const bx = Math.min(Math.max(px - boxW / 2, area.left + 1), area.right - boxW - 1);
+          const by = area.bottom - boxH - 2;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(bx, by, boxW, boxH);
+          ctx.strokeStyle = compColor;
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx, by, boxW, boxH);
+          ctx.fillStyle = compColor;
+          ctx.fillText(label, bx + boxW / 2, by + boxH - 2);
+          ctx.setLineDash([4, 3]);
+          ctx.lineWidth = 1.5;
+        }
       }
       ctx.restore();
     },
@@ -369,6 +533,156 @@
 
   const fmtShortDay = (iso) => fmtNoteDate(iso).slice(5);  // "12.10 (목)"
   const signedKg = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}kg`;
+  const signedPct = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(v).toFixed(1)}%p`;
+  const fmtVal = (v, digits = 1) => (Number.isFinite(v) ? v.toFixed(digits) : '–');
+
+  function formatComparisonLine(prefix, cmp) {
+    if (!cmp) return null;
+    const parts = [];
+    if (cmp.weightDeltaKg !== null) parts.push(`체중 ${signedKg(cmp.weightDeltaKg)}`);
+    if (cmp.fatDeltaKg !== null) {
+      let fat = `체지방 ${signedKg(cmp.fatDeltaKg)}`;
+      if (cmp.fatSharePct !== null) fat += ` (${cmp.fatSharePct.toFixed(0)}%)`;
+      parts.push(fat);
+    }
+    if (cmp.muscleDeltaKg !== null) {
+      let mus = `골격근 ${signedKg(cmp.muscleDeltaKg)}`;
+      if (cmp.muscleSharePct !== null) mus += ` (손실 ${cmp.muscleSharePct.toFixed(0)}%)`;
+      parts.push(mus);
+    }
+    if (cmp.fatPctDelta !== null) parts.push(`체지방률 ${signedPct(cmp.fatPctDelta)}`);
+    if (!parts.length) return null;
+    const span = cmp.days > 0 ? `${(cmp.days / 7).toFixed(1)}주` : '같은 날';
+    return `${prefix} (${span}): ${parts.join(' · ')}`;
+  }
+
+  function renderInbody() {
+    const panel = $('inbodyPanel');
+    const body = $('inbodyBody');
+    const eyebrow = $('inbodyEyebrow');
+    const verdictEl = $('inbodyVerdict');
+    if (!panel || !body) return;
+    body.replaceChildren();
+    if (verdictEl) {
+      verdictEl.textContent = '';
+      verdictEl.dataset.tone = '';
+    }
+    const records = state.notes ? splitNotes(state.notes).inbody : [];
+    const data = analyzeInbody(records, state.summary);
+    panel.hidden = !data;
+    if (!data) return;
+    const { latest, count, sinceFirst, sincePrev, items, verdict } = data;
+    if (eyebrow) {
+      eyebrow.textContent = `인바디 체크포인트 · ${count}회 측정 · 최근 ${fmtNoteDate(latest.date)}`;
+    }
+    if (verdictEl && verdict) {
+      verdictEl.textContent = verdict.label;
+      verdictEl.dataset.tone = verdict.tone;
+    }
+
+    const delta = sinceFirst;
+    const deltaTag = count >= 2 ? '1회차 대비' : '기준 측정';
+    const cards = node('div', 'inbody-cards');
+    const specs = [
+      {
+        label: '골격근량',
+        value: fmtVal(latest.skeletalMuscleKg),
+        unit: 'KG',
+        sub: delta?.muscleDeltaKg !== null && delta?.muscleDeltaKg !== undefined
+          ? `${signedKg(delta.muscleDeltaKg)} · ${deltaTag}` : deltaTag,
+        tone: delta?.muscleDeltaKg !== null && delta?.muscleDeltaKg < -0.3 ? 'warn'
+          : delta?.muscleDeltaKg !== null && delta?.muscleDeltaKg >= 0 ? 'good' : '',
+      },
+      {
+        label: '체지방량',
+        value: fmtVal(latest.bodyFatKg),
+        unit: 'KG',
+        sub: delta?.fatDeltaKg !== null && delta?.fatDeltaKg !== undefined
+          ? `${signedKg(delta.fatDeltaKg)} · ${deltaTag}` : deltaTag,
+        tone: delta?.fatDeltaKg !== null && delta?.fatDeltaKg < 0 ? 'good'
+          : delta?.fatDeltaKg !== null && delta?.fatDeltaKg > 0.3 ? 'warn' : '',
+      },
+      {
+        label: '체지방률',
+        value: fmtVal(latest.bodyFatPct),
+        unit: '%',
+        sub: delta?.fatPctDelta !== null && delta?.fatPctDelta !== undefined
+          ? `${signedPct(delta.fatPctDelta)} · ${deltaTag}` : deltaTag,
+        tone: delta?.fatPctDelta !== null && delta?.fatPctDelta < 0 ? 'good'
+          : delta?.fatPctDelta !== null && delta?.fatPctDelta > 0.5 ? 'warn' : '',
+      },
+      {
+        label: '체중',
+        value: fmtVal(latest.weightKg),
+        unit: latest.visceralFat !== null ? `KG · 내장지방 ${latest.visceralFat}` : 'KG',
+        sub: delta?.weightDeltaKg !== null && delta?.weightDeltaKg !== undefined
+          ? `${signedKg(delta.weightDeltaKg)} · ${deltaTag}` : deltaTag,
+        tone: '',
+      },
+    ];
+    for (const spec of specs) {
+      const card = node('div', 'inbody-card');
+      card.append(
+        node('span', 'inbody-card-label', spec.label),
+        node('span', 'inbody-card-num', spec.value),
+        node('span', 'inbody-card-unit', spec.unit),
+      );
+      const sub = node('span', 'inbody-card-sub', spec.sub);
+      if (spec.tone) sub.dataset.tone = spec.tone;
+      card.append(sub);
+      cards.append(card);
+    }
+    body.append(cards);
+
+    const summaryBox = node('div', 'inbody-summary');
+    if (count === 1) {
+      summaryBox.append(node('p', 'inbody-note',
+        `${fmtNoteDate(latest.date)} 1회차 기준 기록입니다. 다음 인바디 측정 메모를 추가하면 골격근(근손실)과 체지방량 변화를 비교합니다.`));
+    } else {
+      const firstLine = formatComparisonLine('1회차 대비 누적 변화', sinceFirst);
+      if (firstLine) {
+        const p = node('p', verdict?.tone === 'warn' ? 'inbody-line is-warn' : 'inbody-line', firstLine);
+        summaryBox.append(p);
+      }
+      if (count >= 3) {
+        const prevLine = formatComparisonLine('직전 측정 대비', sincePrev);
+        if (prevLine) summaryBox.append(node('p', 'inbody-note', prevLine));
+      }
+    }
+    body.append(summaryBox);
+
+    const wrap = node('div', 'inbody-table-wrap');
+    const table = node('table', 'inbody-table');
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const col of ['측정일', '체중', '골격근', '체지방량', '체지방률', '내장지방']) {
+      headRow.append(node('th', '', col));
+    }
+    thead.append(headRow);
+    table.append(thead);
+    const tbody = document.createElement('tbody');
+    const withStep = (val, unit, d, fmtDelta) => {
+      if (!Number.isFinite(val)) return '–';
+      const base = `${val.toFixed(1)}${unit}`;
+      return Number.isFinite(d) ? `${base} (${fmtDelta(d)})` : base;
+    };
+    for (const rec of [...items].reverse()) {
+      const tr = document.createElement('tr');
+      const d = rec.deltaPrev;
+      tr.append(
+        node('td', 'inbody-col-date', fmtNoteDate(rec.date)),
+        node('td', '', withStep(rec.weightKg, 'kg', d?.weightDeltaKg, signedKg)),
+        node('td', '', withStep(rec.skeletalMuscleKg, 'kg', d?.muscleDeltaKg, signedKg)),
+        node('td', '', withStep(rec.bodyFatKg, 'kg', d?.fatDeltaKg, signedKg)),
+        node('td', '', withStep(rec.bodyFatPct, '%', d?.fatPctDelta, signedPct)),
+        node('td', '', Number.isFinite(rec.visceralFat) ? String(rec.visceralFat) : '–'),
+      );
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    wrap.append(table);
+    body.append(wrap);
+  }
 
   function nextDoseText(next) {
     if (!next) return null;
@@ -438,6 +752,7 @@
 
   // 용량 분석. 공개 요약의 체중 추세와 푼 메모로 이 브라우저 안에서만 계산한다.
   function renderAnalysis() {
+    renderInbody();
     renderBrief();
     const box = $('privateLogAnalysis');
     if (!box) return;
@@ -533,6 +848,12 @@
         const chip = document.createElement('span');
         chip.className = 'private-log-dose';
         chip.textContent = fmtDose(mg);
+        head.append(chip);
+      }
+      if (parseInbody(note)) {
+        const chip = document.createElement('span');
+        chip.className = 'private-log-inbody';
+        chip.textContent = '인바디';
         head.append(chip);
       }
       item.append(head);
@@ -691,6 +1012,7 @@
     storeKey('', false);
     $('privateLogList')?.replaceChildren();
     $('privateLogAnalysis')?.replaceChildren();
+    renderInbody();
     renderBrief();
     if ($('privateLogInput')) $('privateLogInput').value = '';
     setMessage('');

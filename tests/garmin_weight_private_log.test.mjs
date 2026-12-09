@@ -16,7 +16,7 @@ context.globalThis = context;
 // 주간 감량률의 계산과 기준은 app.helpers.js에 있다. 화면에서도 그 파일이 먼저 실행된다.
 vm.runInContext(readFileSync(new URL('../garmin-weight/app.helpers.js', import.meta.url), 'utf8'), context);
 vm.runInContext(SOURCE, context);
-const { decryptEnvelope, doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, splitNotes, clicksFor, penFor, analyze, RULES,
+const { decryptEnvelope, doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, parseInbody, splitNotes, clicksFor, penFor, analyzeInbody, analyze, RULES,
   penUsage, nextDoseOf, sinceStart } = context.window.GWPrivateLog;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -224,4 +224,84 @@ test('첫 투약 뒤의 변화: 추세 체중과 근육량, 줄어든 체중 가
   assert.equal(small.muscleSharePct, null);
   // 투약한 날에는 아직 변화가 없다.
   assert.equal(sinceStart(splitNotes(weekly(2.5, 59, 59)).doses, summary, dayNumber(iso(59))), null);
+});
+
+// ---------- 인바디 체크포인트 (근손실 · 지방량) ----------
+test('인바디 메모 파싱: 다양한 형식, 자동 역산, 무관한 메모 제외', () => {
+  // 줄바꿈 형식
+  const full = plain(parseInbody({
+    id: 1, date: '2026-11-26', title: '인바디',
+    content: '체중 84.0kg\n골격근 30.2kg\n체지방 30.1kg\n체지방률 35.9%\n내장지방 14',
+  }));
+  assert.deepEqual(
+    [full.date, full.weightKg, full.skeletalMuscleKg, full.bodyFatKg, full.bodyFatPct, full.visceralFat],
+    ['2026-11-26', 84, 30.2, 30.1, 35.9, 14],
+  );
+
+  // 한 줄 슬래시 구분 + 체지방량 생략 시 체중×체지방률로 자동 계산
+  const derived = plain(parseInbody({
+    id: 2, date: '2026-12-26', title: 'InBody Dial',
+    content: '체중 80.0 / 골격근량 30.5kg / 체지방 32.5% / 내장 12',
+  }));
+  assert.deepEqual(
+    [derived.weightKg, derived.skeletalMuscleKg, derived.bodyFatKg, derived.bodyFatPct, derived.visceralFat],
+    [80, 30.5, 26, 32.5, 12],
+  );
+
+  // 인바디 키워드가 없어도 체성분 항목이 2개 이상이면 읽는다. 내장지방은 체지방량으로 오인하지 않는다.
+  const noKeyword = plain(parseInbody({
+    id: 3, date: '2026-12-30', title: '체성분',
+    content: '골격근 31,0kg, 체지방량 25,0kg, 내장지방 11',
+  }));
+  assert.deepEqual(
+    [noKeyword.skeletalMuscleKg, noKeyword.bodyFatKg, noKeyword.visceralFat],
+    [31, 25, 11],
+  );
+
+  // 숫자가 없는 예약 메모나 투약 메모는 인바디로 읽지 않는다.
+  assert.equal(parseInbody({ id: 4, date: '2026-12-01', title: '인바디 예약', content: '오전 9시 공복' }), null);
+  assert.equal(parseInbody({ id: 5, date: '2026-12-02', title: '메모', content: '2.5mg/20클릭/왼' }), null);
+});
+
+test('인바디 체크포인트 분석: 1회차 기준, 감량 품질 판정, 3회차 직전·누적 비교', () => {
+  const summary = summaryOf(60, (i) => 84 - i * 0.1);
+  // 1회차: 체중을 생략해도 같은 날 daily 체중으로 보충하고 체지방량을 계산한다.
+  const firstNote = { id: 1, date: iso(0), title: '인바디', content: '골격근 30.2kg / 체지방률 35.9% / 내장지방 14' };
+  const one = plain(analyzeInbody(splitNotes([firstNote]).inbody, summary));
+  assert.equal(one.count, 1);
+  assert.equal(one.latest.weightKg, 84);
+  assert.equal(one.latest.bodyFatKg, 30.2);
+  assert.equal(one.sinceFirst, null);
+  assert.equal(one.verdict.label, '1회차 기준');
+
+  // 2회차: 체중 -3.0kg, 체지방 -3.0kg, 골격근 +0.1kg → 근육 유지 · 지방 감량
+  const secondNote = { id: 2, date: iso(28), title: '인바디', content: '체중 81.0kg / 골격근 30.3kg / 체지방 27.2kg / 내장지방 12' };
+  const two = plain(analyzeInbody(splitNotes([firstNote, secondNote]).inbody, summary));
+  assert.equal(two.count, 2);
+  assert.equal(two.sinceFirst.days, 28);
+  assert.equal(two.sinceFirst.weightDeltaKg, -3);
+  assert.equal(two.sinceFirst.fatDeltaKg, -3);
+  assert.equal(two.sinceFirst.muscleDeltaKg, 0.1);
+  assert.equal(Math.round(two.sinceFirst.fatSharePct), 100);
+  assert.equal(two.sinceFirst.muscleSharePct, null);
+  assert.equal(two.verdict.label, '근육 유지 · 지방 감량');
+  assert.equal(two.verdict.tone, 'good');
+
+  // 3회차: 근손실이 감량 체중의 25%를 넘으면 "근손실 주의"
+  const thirdNote = { id: 3, date: iso(56), title: '인바디', content: '체중 79.0kg / 골격근 28.5kg / 체지방 26.8kg' };
+  const three = plain(analyzeInbody(splitNotes([firstNote, secondNote, thirdNote]).inbody, summary));
+  assert.equal(three.count, 3);
+  assert.equal(three.sinceFirst.weightDeltaKg, -5);
+  assert.equal(three.sinceFirst.muscleDeltaKg, -1.7);
+  assert.ok(three.sinceFirst.muscleSharePct > 25);
+  assert.equal(three.verdict.label, '근손실 주의');
+  assert.equal(three.verdict.tone, 'warn');
+  assert.equal(three.sincePrev.weightDeltaKg, -2);
+  assert.equal(three.sincePrev.muscleDeltaKg, -1.8);
+
+  // 같은 날짜에 두 번 적었으면 id가 큰 쪽을 쓴다.
+  const dup = { id: 99, date: iso(0), title: '인바디', content: '체중 84.0kg / 골격근 30.5kg / 체지방률 35.5%' };
+  const deduped = plain(analyzeInbody(splitNotes([firstNote, dup]).inbody, summary));
+  assert.equal(deduped.count, 1);
+  assert.equal(deduped.latest.skeletalMuscleKg, 30.5);
 });
