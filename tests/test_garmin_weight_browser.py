@@ -1577,5 +1577,93 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertEqual("", page.text_content("#inbodyBody"))
 
 
+    def test_inbody_file_merges_with_notes_after_vault_unlock(self) -> None:
+        """옮겨 둔 인바디 기록(inbody.enc.json)은 vault로 연 뒤에 패널과 차트에 들어가고, 기준일 전 측정은 접혀 있다.
+
+        인바디 메모가 하나도 없어도 파일만으로 패널과 마커가 나와야 한다. 같은 날 메모와 파일이 겹칠 때의 규칙은
+        node 테스트(garmin_weight_private_log.test.mjs)가 본다.
+        """
+        vault_spec = importlib.util.spec_from_file_location("vault_env_gw_inbody", ROOT / "garmin-weight" / "scripts" / "vault_envelope.py")
+        vault_env = importlib.util.module_from_spec(vault_spec)
+        assert vault_spec.loader is not None
+        vault_spec.loader.exec_module(vault_env)
+        fixture = json.loads((ROOT / "tests" / "fixtures" / "vault" / "fixture.json").read_text(encoding="utf-8"))
+        keys_json = (ROOT / "tests" / "fixtures" / "vault" / "site" / "vault" / "keys.json").read_text(encoding="utf-8")
+        me_key = vault_env._unb64(fixture["scopes"]["me"]["key"], 32)
+        me_kid = fixture["scopes"]["me"]["kid"]
+
+        def seal(name: str, payload: dict) -> dict:
+            return vault_env.encrypt_envelope(me_key, scope="me", kid=me_kid, name=name, payload=payload)
+
+        notes = [{"id": 1, "date": "2030-02-01", "title": "기록", "content": "2.5mg"}]
+        inbody = {"v": 1, "baseline": "2030-01-05", "records": [
+            {"date": "2028-06-01", "device": "770", "weightKg": 80.0, "skeletalMuscleKg": 30.0, "bodyFatKg": 26.0, "bodyFatPct": 32.5},
+            {"date": "2029-01-10", "device": "H20N", "weightKg": 81.0, "skeletalMuscleKg": 30.4, "bodyFatKg": 26.5, "bodyFatPct": 32.7},
+            {"date": "2030-01-10", "device": "270S", "weightKg": 86.0, "skeletalMuscleKg": 31.0, "bodyFatKg": 30.5, "bodyFatPct": 35.5},
+            {"date": "2030-02-10", "device": "270S", "weightKg": 85.0, "skeletalMuscleKg": 31.0, "bodyFatKg": 29.6, "bodyFatPct": 34.8},
+            {"date": "2030-02-20", "device": "770", "weightKg": 84.0, "skeletalMuscleKg": 31.1, "bodyFatKg": 28.6, "bodyFatPct": 34.0},
+        ]}
+        requested: list[str] = []
+
+        def serve_inbody(route) -> None:
+            requested.append(route.request.url)
+            route.fulfill(json=seal("garmin-weight/inbody.enc.json", inbody))
+
+        context = self.browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        self.addCleanup(context.close)
+        page = context.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("**/vault/keys.json", lambda r: r.fulfill(status=200, content_type="application/json", body=keys_json))
+        page.route("**/garmin-weight/data/summary.json*", lambda r: r.fulfill(json=seal("garmin-weight/data/summary.json", steady_summary())))
+        page.route("**/garmin-weight/config.json*", lambda r: r.fulfill(json=seal("garmin-weight/config.json", {"targetWeightKg": TARGET_KG})))
+        page.route("**/garmin-weight/data/private.enc.json*",
+                   lambda r: r.fulfill(json=seal("garmin-weight/data/private.enc.json", {"v": 1, "notes": notes})))
+        page.route("**/garmin-weight/inbody.enc.json*", serve_inbody)
+        page.route("**://fonts.googleapis.com/**", lambda r: r.abort())
+        page.goto(f"http://127.0.0.1:{self.server.server_port}{PAGE}")
+
+        page.wait_for_function("document.querySelector('.app').dataset.state === 'locked'")
+        page.locator("#vaultGate .vault-entry__input").fill(fixture["codes"]["owner"])
+        page.locator("#vaultGate .vault-entry__submit").click()
+        page.wait_for_function("document.querySelectorAll('#inbodyBody > .inbody-table-wrap tbody tr').length === 3", timeout=20000)
+
+        self.assertTrue(requested)
+        self.assertEqual("근육 유지 · 지방 감량", page.text_content("#inbodyVerdict"))
+        self.assertIn("3회 측정", page.text_content("#inbodyEyebrow"))
+        rows = page.locator("#inbodyBody > .inbody-table-wrap tbody tr")
+        self.assertIn("2030.02.20", rows.nth(0).text_content())
+        self.assertIn("31.0kg", rows.nth(1).text_content())
+        self.assertIn("체지방 −1.9kg", page.text_content(".inbody-summary"))
+        self.assertEqual(0, page.locator(".private-log-inbody").count())
+
+        # 파일에만 있는 측정일에도 차트 마커가 그려진다.
+        drawn = page.evaluate("""async () => {
+          const chart = Chart.getChart('weightChart');
+          const lines = [];
+          const ctx = chart.ctx;
+          const moveTo = ctx.moveTo.bind(ctx);
+          ctx.moveTo = (x, y) => { lines.push(Math.round(x)); return moveTo(x, y); };
+          chart.update('none');
+          for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
+          ctx.moveTo = moveTo;
+          const expected = Math.round(chart.scales.x.getPixelForValue(GWAppHelpers.dayNumber('2030-01-10')));
+          return { expected, hit: lines.includes(expected) };
+        }""")
+        self.assertTrue(drawn["hit"], drawn)
+
+        earlier = page.locator(".inbody-earlier")
+        self.assertEqual("이전 측정 2회 · 2028–2029", earlier.locator("summary").text_content())
+        self.assertFalse(earlier.locator(".inbody-table").is_visible())
+        earlier.locator("summary").click()
+        self.assertEqual(2, earlier.locator("tbody tr").count())
+        # 장비 차이에 대한 안내 문구는 화면에 넣지 않는다(사용자 결정).
+        self.assertNotIn("장비", page.text_content("#inbodyPanel"))
+
+        page.locator("#vaultLockBtn").click()
+        page.wait_for_function("document.querySelector('.app').dataset.state === 'locked'")
+        self.assertTrue(page.locator("#inbodyPanel").is_hidden())
+        self.assertEqual([], errors)
+
 if __name__ == "__main__":
     unittest.main()

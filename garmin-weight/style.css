@@ -1509,6 +1509,16 @@ body {
 }
 .inbody-table th { font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; }
 .inbody-table th:first-child, .inbody-table td.inbody-col-date { text-align: left; font-weight: 800; color: var(--ink); }
+.inbody-earlier { background: #fff; border-top: 1px solid var(--line); }
+.inbody-earlier > summary {
+  cursor: pointer;
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.inbody-earlier > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.inbody-earlier .inbody-table-wrap { padding-top: 0; }
 @media (min-width: 720px) {
   .inbody-cards { grid-template-columns: repeat(4, 1fr); }
 }

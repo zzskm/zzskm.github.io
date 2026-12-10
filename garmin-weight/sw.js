@@ -2,7 +2,7 @@
 
 // 자산 버전은 여기 한 곳에서 정한다. index.html과 manifest의 ?v= 값이 이것과 같아야 한다
 // (tests/test_garmin_weight.py가 검사한다). 자산을 바꾸면 이 값을 올린다. 셸 캐시 이름만 이 값에서 나온다.
-const ASSET_VERSION = '20261209b';
+const ASSET_VERSION = '20261210a';
 const CACHE_PREFIX = 'gw-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${ASSET_VERSION}`;
 // 요약·설정(data)과 CDN 자산(runtime)의 캐시는 버전을 올려도 남긴다. 버전과 함께 지우면 버전을 올린 직후의
@@ -34,6 +34,8 @@ const SHELL_ASSETS = [
 // 수집 결과는 zzskm/feeds의 data 브랜치가 /feeds/garmin-weight/data/로 낸다(같은 출처). 설정은 이 폴더에 있다.
 const FEEDS_DATA = '../feeds/garmin-weight/data/';
 const DATA_ASSETS = [`${FEEDS_DATA}summary.json`, './config.json'];
+// 이 폴더에 있는 데이터: 설정과, 인바디 앱에서 옮겨 둔 기록(잠긴 파일, 화면이 잠금을 푼 뒤에만 받는다).
+const LOCAL_DATA = ['config.json', 'inbody.enc.json'];
 // index.html이 쓰는 주소와 글자 하나까지 같아야 한다(tests/garmin_weight_sw.test.mjs가 검사한다).
 const CDN_ASSETS = [
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js',
@@ -94,7 +96,7 @@ function isDataRequest(url) {
   if (url.origin !== self.location.origin) return false;
   const feedsPath = new URL(FEEDS_DATA, self.registration.scope).pathname;
   if (url.pathname.startsWith(feedsPath)) return url.pathname.endsWith('.json');
-  return inScope(url) && url.pathname.slice(scopePath().length) === 'config.json';
+  return inScope(url) && LOCAL_DATA.includes(url.pathname.slice(scopePath().length));
 }
 
 function isFontOrChartCDN(url) {

@@ -127,8 +127,9 @@ test('data requests are cached without their query, so reloads do not pile up', 
   for (let i = 0; i < 5; i += 1) {
     await worker.fetchThroughWorker(`${SUMMARY}?ts=${1000 + i}`);
     await worker.fetchThroughWorker(`${SCOPE}config.json?ts=${1000 + i}`);
+    await worker.fetchThroughWorker(`${SCOPE}inbody.enc.json?ts=${1000 + i}`);
   }
-  assert.deepEqual(keys(worker.dataCache()), [SUMMARY, `${SCOPE}config.json`]);
+  assert.deepEqual(keys(worker.dataCache()), [SUMMARY, `${SCOPE}config.json`, `${SCOPE}inbody.enc.json`]);
 });
 
 test('offline falls back to the most recently fetched summary, not the first one', async () => {

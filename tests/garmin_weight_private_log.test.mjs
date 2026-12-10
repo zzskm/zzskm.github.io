@@ -17,7 +17,7 @@ context.globalThis = context;
 vm.runInContext(readFileSync(new URL('../garmin-weight/app.helpers.js', import.meta.url), 'utf8'), context);
 vm.runInContext(SOURCE, context);
 const { decryptEnvelope, doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, parseInbody, splitNotes, clicksFor, penFor, analyzeInbody, analyze, RULES,
-  penUsage, nextDoseOf, sinceStart } = context.window.GWPrivateLog;
+  penUsage, nextDoseOf, sinceStart, parseInbodyFile, mergeInbody, inbodyOf } = context.window.GWPrivateLog;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test('파이썬이 암호화한 기록을 같은 비밀번호로 푼다', async () => {
@@ -304,4 +304,67 @@ test('인바디 체크포인트 분석: 1회차 기준, 감량 품질 판정, 3�
   const deduped = plain(analyzeInbody(splitNotes([firstNote, dup]).inbody, summary));
   assert.equal(deduped.count, 1);
   assert.equal(deduped.latest.skeletalMuscleKg, 30.5);
+});
+
+// 인바디 앱에서 옮겨 둔 기록(inbody.enc.json을 푼 내용). 값은 지어낸 것이다.
+const INBODY_FILE = {
+  v: 1,
+  baseline: '2030-03-01',
+  records: [
+    { date: '2029-05-10', device: '770', weightKg: 80, skeletalMuscleKg: 30, bodyFatKg: 26, bodyFatPct: 32.5, visceralFat: 11, bmrKcal: 1520 },
+    { date: '2029-08-10', device: 'H20N', weightKg: 81, skeletalMuscleKg: 31, bodyFatKg: null, bodyFatPct: 30, visceralFat: null, bmrKcal: null },
+    { date: '2030-03-02', device: '270S', weightKg: 86, skeletalMuscleKg: 31, bodyFatKg: 30.5, bodyFatPct: 35.5, visceralFat: 14, bmrKcal: 1560 },
+    { date: '2030-04-02', device: '270S', weightKg: 84, skeletalMuscleKg: 31.1, bodyFatKg: 28.6, bodyFatPct: 34, visceralFat: 12, bmrKcal: 1565 },
+    { date: 'bad', device: '770', weightKg: 80, skeletalMuscleKg: 30, bodyFatKg: 26, bodyFatPct: 32.5 },
+    { date: '2030-04-03', device: '770', weightKg: 84 },
+  ],
+};
+
+test('옮겨 둔 인바디 파일: 형식이 틀린 기록은 버리고 빠진 체지방량은 계산한다', () => {
+  const file = plain(parseInbodyFile(INBODY_FILE));
+  assert.equal(file.baseline, '2030-03-01');
+  assert.deepEqual(file.records.map((r) => r.date), ['2029-05-10', '2029-08-10', '2030-03-02', '2030-04-02']);
+  assert.equal(file.records[1].bodyFatKg, 24.3);
+  assert.equal(file.records[1].device, 'H20N');
+  assert.equal(parseInbodyFile({ v: 2, records: [] }), null);
+  assert.equal(parseInbodyFile(null), null);
+  assert.equal(plain(parseInbodyFile({ v: 1, baseline: '3/1', records: [] })).baseline, null);
+});
+
+test('메모와 옮겨 둔 기록을 합치면 같은 날은 파일 값을 쓰고, 기준일 전 측정은 따로 둔다', () => {
+  const file = parseInbodyFile(INBODY_FILE);
+  const notes = [
+    { id: 1, date: '2030-04-02', title: '인바디', content: '체중 99.0kg / 골격근 20.0kg / 체지방 40.0kg' },
+    { id: 2, date: '2030-05-02', title: '인바디', content: '체중 83.0kg / 골격근 31.2kg / 체지방 27.4kg / 체지방률 33.0%' },
+  ];
+  assert.equal(mergeInbody(splitNotes(notes).inbody, file.records).length, 5);
+  const data = plain(inbodyOf(notes, null, file));
+  assert.deepEqual(data.earlier.map((r) => r.date), ['2029-05-10', '2029-08-10']);
+  assert.deepEqual(data.items.map((r) => r.date), ['2030-03-02', '2030-04-02', '2030-05-02']);
+  assert.equal(data.count, 3);
+  assert.equal(data.items[1].skeletalMuscleKg, 31.1);  // 같은 날 메모(20.0)가 아니라 파일 값
+  assert.equal(data.first.date, '2030-03-02');
+  assert.equal(data.sinceFirst.weightDeltaKg, -3);
+  assert.equal(data.sinceFirst.fatDeltaKg, -3.1);
+  assert.equal(data.sinceFirst.muscleDeltaKg, 0.2);
+  assert.equal(data.verdict.label, '근육 유지 · 지방 감량');
+  // 표의 괄호 값은 같은 묶음 안에서만 센다: 기준 측정의 첫 행은 이전 측정과 비교하지 않는다.
+  assert.equal(data.items[0].deltaPrev, null);
+  assert.equal(data.earlier[1].deltaPrev.muscleDeltaKg, 1);
+
+  // 파일이 없으면 지금처럼 메모만, 기준일이 없으면 가장 오래된 측정이 기준이다.
+  assert.equal(plain(inbodyOf(notes, null, null)).count, 2);
+  const noBaseline = plain(inbodyOf([], null, { baseline: null, records: file.records }));
+  assert.equal(noBaseline.count, 4);
+  assert.deepEqual(noBaseline.earlier, []);
+  // 기준일 뒤에 측정이 없으면 기준일을 무시하고 모두 보여 준다.
+  const late = plain(inbodyOf([], null, { baseline: '2031-01-01', records: file.records }));
+  assert.equal(late.count, 4);
+  assert.equal(inbodyOf([], null, null), null);
+});
+
+test('analyze도 옮겨 둔 인바디 기록을 합친다', () => {
+  const a = plain(analyze(summaryOf(60, (i) => 84 - i * 0.05), [SETTINGS], '2030-06-01', parseInbodyFile(INBODY_FILE)));
+  assert.equal(a.inbody.count, 2);
+  assert.equal(a.inbody.earlier.length, 2);
 });

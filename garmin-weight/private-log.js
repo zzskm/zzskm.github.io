@@ -6,6 +6,9 @@
 (() => {
   const DATA_URL = '../feeds/garmin-weight/data/private.enc.json';
   const DATA_SITE_NAME = 'garmin-weight/data/private.enc.json';
+  // 인바디 앱에서 옮겨 둔 기록. 수집과 상관없는 정적 파일이라 이 폴더에 있다. 메모를 vault로 연 뒤에 받는다.
+  const INBODY_URL = './inbody.enc.json';
+  const INBODY_SITE_NAME = 'garmin-weight/inbody.enc.json';
   const STORE_KEY = 'gw-private-log-key';
   const CHART_ID = 'weightChart';
   const KDF_NAME = 'PBKDF2-SHA256';
@@ -178,6 +181,32 @@
     return { settings, doses, inbody };
   }
 
+  // 인바디 앱에서 내보낸 기록을 한 번 옮겨 둔 파일(inbody.enc.json, vault로 잠김)의 내용.
+  // { v: 1, baseline: 'YYYY-MM-DD', records: [{ date, device, weightKg, skeletalMuscleKg, bodyFatKg, bodyFatPct, visceralFat, bmrKcal }] }
+  // baseline은 누적 변화를 세기 시작하는 날이다. 공개 파일에 두지 않으려고 잠긴 파일 안에 둔다.
+  const INBODY_FIELDS = ['weightKg', 'skeletalMuscleKg', 'bodyFatKg', 'bodyFatPct', 'visceralFat', 'bmrKcal'];
+  const isIsoDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  function parseInbodyFile(payload) {
+    if (!payload || payload.v !== 1 || !Array.isArray(payload.records)) return null;
+    const records = [];
+    for (const raw of payload.records) {
+      if (!raw || !isIsoDate(raw.date)) continue;
+      const rec = { date: raw.date, device: typeof raw.device === 'string' && raw.device ? raw.device : null, note: null };
+      for (const field of INBODY_FIELDS) rec[field] = Number.isFinite(raw[field]) ? raw[field] : null;
+      if (rec.skeletalMuscleKg === null && rec.bodyFatKg === null && rec.bodyFatPct === null) continue;
+      records.push(deriveBodyComposition(rec));
+    }
+    return { baseline: isIsoDate(payload.baseline) ? payload.baseline : null, records };
+  }
+
+  // 메모 기록과 옮겨 둔 기록을 합친다. 같은 날 둘 다 있으면 장비가 잰 값(파일)을 쓴다.
+  function mergeInbody(noteRecords = [], fileRecords = []) {
+    const byDate = new Map();
+    for (const rec of noteRecords) byDate.set(rec.date, rec);
+    for (const rec of fileRecords) byDate.set(rec.date, rec);
+    return [...byDate.values()];
+  }
+
   function penFor(settings) {
     if (!settings?.penTotalMg) return null;
     const fixedMg = settings.penTotalMg / DOSES_PER_PEN;
@@ -326,7 +355,8 @@
     };
   }
 
-  function analyzeInbody(records, summary = null) {
+  // baseline(YYYY-MM-DD)을 주면 그날 이후의 첫 측정이 비교 기준(1회차)이고, 그 전 측정은 earlier로 따로 둔다.
+  function analyzeInbody(records, summary = null, { baseline = null } = {}) {
     if (!records?.length) return null;
     const dailyByDate = new Map(
       (summary?.series?.daily || [])
@@ -342,26 +372,37 @@
         const weightKg = rec.weightKg ?? (dailyByDate.has(rec.date) ? dailyByDate.get(rec.date) : null);
         return deriveBodyComposition({ ...rec, weightKg });
       });
-    const items = ordered.map((rec, i) => ({
+    const baseAt = baseline ? ordered.findIndex((rec) => rec.date >= baseline) : -1;
+    const start = baseAt > 0 ? baseAt : 0;
+    const withSteps = (list) => list.map((rec, i) => ({
       ...rec,
-      deltaPrev: i > 0 ? compareInbody(ordered[i - 1], rec) : null,
+      deltaPrev: i > 0 ? compareInbody(list[i - 1], rec) : null,
     }));
+    const items = withSteps(ordered.slice(start));
+    const earlier = withSteps(ordered.slice(0, start));
     const first = items[0];
     const latest = items[items.length - 1];
     const prev = items.length >= 2 ? items[items.length - 2] : null;
     const sinceFirst = items.length >= 2 ? compareInbody(first, latest) : null;
     const sincePrev = prev ? compareInbody(prev, latest) : null;
     const verdict = items.length === 1 ? { label: '1회차 기준', tone: 'neutral' } : sinceFirst.verdict;
-    return { count: items.length, items, first, latest, prev, sinceFirst, sincePrev, verdict };
+    return { count: items.length, items, earlier, first, latest, prev, sinceFirst, sincePrev, verdict };
+  }
+
+  // 메모(notes)와 옮겨 둔 파일(file, parseInbodyFile의 결과)을 합쳐 분석한다.
+  function inbodyOf(notes, summary = null, file = null) {
+    const fromNotes = notes ? splitNotes(notes).inbody : [];
+    return analyzeInbody(mergeInbody(fromNotes, file?.records || []), summary, { baseline: file?.baseline || null });
   }
 
   // 화면에 보일 분석 전체. summary는 공개 요약(series.daily, series.ewma)이다.
   // today(YYYY-MM-DD, KST)는 다음 투약일과 펜 사용일을 세는 기준이다. 주지 않으면 실제 오늘이다.
-  function analyze(summary, notes, today = todayKst()) {
+  // inbodyFile은 옮겨 둔 인바디 기록(parseInbodyFile의 결과)이다. 없으면 메모의 인바디 기록만 쓴다.
+  function analyze(summary, notes, today = todayKst(), inbodyFile = null) {
     const daily = summary?.series?.daily || [];
     const ewma = summary?.series?.ewma || [];
     const { settings, doses, inbody: rawInbody } = splitNotes(notes || []);
-    const inbody = analyzeInbody(rawInbody, summary);
+    const inbody = analyzeInbody(mergeInbody(rawInbody, inbodyFile?.records || []), summary, { baseline: inbodyFile?.baseline || null });
     const lastDaily = daily.length ? daily[daily.length - 1].date : null;
     if (!lastDaily) return { settings, doses, inbody, empty: true };
     const endDay = dayOf(lastDaily);
@@ -401,12 +442,14 @@
 
   window.GWPrivateLog = {
     decryptEnvelope, doseOf, noteClicksOf, fmtDose, fmtNoteDate, parseSettings, parseInbody, splitNotes, clicksFor, penFor, weeklyLosses, dosePeriods,
-    penUsage, nextDoseOf, sinceStart, analyzeInbody, analyze, RULES,
+    penUsage, nextDoseOf, sinceStart, analyzeInbody, parseInbodyFile, mergeInbody, inbodyOf, analyze, RULES,
   };
 
   if (typeof document === 'undefined') return;
 
-  const state = { notes: null, summary: null };
+  // inbody: 옮겨 둔 인바디 기록(parseInbodyFile의 결과). 없거나 풀 수 없으면 null이다.
+  const state = { notes: null, summary: null, inbody: null };
+  let inbodyTicket = 0;
   const $ = (id) => document.getElementById(id);
 
   // 차트에 메모 날마다 세로 점선과 용량 표시를 그린다. 전역 플러그인이지만 체중 차트에만 그린다.
@@ -428,7 +471,9 @@
       ctx.font = '700 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const { doses, inbody } = splitNotes(state.notes);
+      const { doses, inbody: noteInbody } = splitNotes(state.notes);
+      // 메모의 인바디 기록과 옮겨 둔 기록을 합친다(같은 날은 하나만 남는다).
+      const inbody = mergeInbody(noteInbody, state.inbody?.records || []);
       for (const { note } of doses) {
         const px = x.getPixelForValue(dayNumber(note.date));
         if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
@@ -441,8 +486,6 @@
       }
       if (inbody.length) {
         const compColor = getComputedStyle(document.documentElement).getPropertyValue('--muscle').trim() || '#2E6F6B';
-        const byDate = new Map();
-        for (const rec of inbody) byDate.set(rec.date, rec);
         ctx.strokeStyle = compColor;
         ctx.globalAlpha = 0.85;
         ctx.lineWidth = 1.5;
@@ -450,7 +493,7 @@
         ctx.font = '800 10px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        for (const rec of byDate.values()) {
+        for (const rec of inbody) {
           const px = x.getPixelForValue(dayNumber(rec.date));
           if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
           ctx.beginPath();
@@ -567,11 +610,10 @@
       verdictEl.textContent = '';
       verdictEl.dataset.tone = '';
     }
-    const records = state.notes ? splitNotes(state.notes).inbody : [];
-    const data = analyzeInbody(records, state.summary);
+    const data = state.notes ? inbodyOf(state.notes, state.summary, state.inbody) : null;
     panel.hidden = !data;
     if (!data) return;
-    const { latest, count, sinceFirst, sincePrev, items, verdict } = data;
+    const { latest, count, sinceFirst, sincePrev, items, earlier, verdict } = data;
     if (eyebrow) {
       eyebrow.textContent = `인바디 체크포인트 · ${count}회 측정 · 최근 ${fmtNoteDate(latest.date)}`;
     }
@@ -651,6 +693,19 @@
     }
     body.append(summaryBox);
 
+    body.append(inbodyTable(items));
+    // 비교 기준보다 앞선 측정은 접어 둔다(옮겨 둔 기록에 기준일이 있을 때만 생긴다).
+    if (earlier.length) {
+      const more = node('details', 'inbody-earlier');
+      const years = [earlier[0].date.slice(0, 4), earlier[earlier.length - 1].date.slice(0, 4)];
+      const span = years[0] === years[1] ? years[0] : `${years[0]}–${years[1]}`;
+      more.append(node('summary', '', `이전 측정 ${earlier.length}회 · ${span}`), inbodyTable(earlier));
+      body.append(more);
+    }
+  }
+
+  // 측정 이력 표. 최근 것이 위에 오고, 괄호 안은 바로 앞 측정과의 차이다.
+  function inbodyTable(list) {
     const wrap = node('div', 'inbody-table-wrap');
     const table = node('table', 'inbody-table');
     const thead = document.createElement('thead');
@@ -666,7 +721,7 @@
       const base = `${val.toFixed(1)}${unit}`;
       return Number.isFinite(d) ? `${base} (${fmtDelta(d)})` : base;
     };
-    for (const rec of [...items].reverse()) {
+    for (const rec of [...list].reverse()) {
       const tr = document.createElement('tr');
       const d = rec.deltaPrev;
       tr.append(
@@ -681,7 +736,7 @@
     }
     table.append(tbody);
     wrap.append(table);
-    body.append(wrap);
+    return wrap;
   }
 
   function nextDoseText(next) {
@@ -899,6 +954,27 @@
     renderAnalysis();
     showUnlocked(true);
     redrawChart();
+    if (vaultMode && window.Vault) loadInbodyFile();
+  }
+
+  // 옮겨 둔 인바디 기록을 받아 메모 기록에 합친다. 파일이 없거나 풀 수 없으면 메모 기록만 보여 준다.
+  // 받는 사이에 잠갔거나 다시 열었으면 결과를 버린다.
+  async function loadInbodyFile() {
+    const ticket = ++inbodyTicket;
+    let file = null;
+    try {
+      const response = await fetch(`${INBODY_URL}?ts=${Date.now()}`, { cache: 'no-store' });
+      if (response.ok) {
+        const raw = await response.json();
+        if (isVaultEnvelope(raw)) file = parseInbodyFile(await window.Vault.decryptEnvelope(raw, INBODY_SITE_NAME));
+      }
+    } catch {
+      file = null;
+    }
+    if (ticket !== inbodyTicket || state.notes === null) return;
+    state.inbody = file;
+    renderInbody();
+    redrawChart();
   }
 
   async function openViaVault({ quiet = false } = {}) {
@@ -1008,6 +1084,8 @@
 
   function clearView() {
     state.notes = null;
+    state.inbody = null;
+    inbodyTicket += 1;
     unlockedViaVault = false;
     storeKey('', false);
     $('privateLogList')?.replaceChildren();
