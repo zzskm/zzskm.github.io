@@ -74,12 +74,19 @@ class GarminWeightTests(unittest.TestCase):
 
         summary = sync_garmin.build_summary(rows, {"targetWeightKg": 75})
 
-        self.assertEqual("multi_window_blend", summary["rolling"]["lossRateDetail"]["rateSource"])
+        self.assertEqual("recency_weighted_ratio", summary["rolling"]["lossRateDetail"]["rateSource"])
         self.assertIsNotNone(summary["rolling"]["weeklyLossRateKg"])
+        self.assertIsNotNone(summary["rolling"]["lossRateDetail"]["weeklyLossPct"])
+        self.assertEqual(0.97, summary["rolling"]["lossRateDetail"]["dampingGamma"])
+        self.assertFalse(summary["rolling"]["lossRateDetail"]["doseChangeApplied"])
         trend = summary["modelDiagnostics"]["trend"]
         self.assertEqual("losing", trend["direction"])
-        self.assertEqual("multi_window_blend", trend["rateSource"])
+        self.assertEqual("recency_weighted_ratio", trend["rateSource"])
         self.assertFalse(any(r.startswith("추세 판단 중") for r in summary["modelDiagnostics"]["confidence"]["reasons"]))
+
+        legacy = sync_garmin.build_summary(rows, {"targetWeightKg": 75, "features": {"ratioDampingForecast": False}})
+        self.assertEqual("multi_window_blend", legacy["rolling"]["lossRateDetail"]["rateSource"])
+        self.assertEqual("multi_window_blend", legacy["modelDiagnostics"]["trend"]["rateSource"])
 
     def test_build_summary_supports_missing_optional_fields(self) -> None:
         rows = []
@@ -216,15 +223,20 @@ class GarminWeightTests(unittest.TestCase):
             })
         summary = sync_garmin.build_summary(rows, {"targetWeightKg": 75})
         detail = summary["rolling"]["lossRateDetail"]
-        self.assertEqual(detail["model"], "multi_window_ewma_blend")
+        self.assertEqual(detail["model"], "recency_weighted_ratio_damping")
         self.assertIn("windowSlopes", detail)
         # 7일 슬로프가 28일 슬로프보다 더 가파른 감량을 보여야 함
         slopes = detail["windowSlopes"]
         self.assertIsNotNone(slopes.get("7d"))
         self.assertIsNotNone(slopes.get("28d"))
         self.assertGreater(slopes["7d"], slopes["28d"])
-        # blended는 단순 28일 값보다 단기 신호 쪽으로 끌려 와야 함
+        # blended(최근 가중 감량률)는 단순 28일 값보다 단기 신호 쪽으로 끌려 와야 함
         self.assertGreater(detail["blended"], slopes["28d"])
+
+        legacy = sync_garmin.build_summary(rows, {"targetWeightKg": 75, "features": {"ratioDampingForecast": False}})
+        legacy_detail = legacy["rolling"]["lossRateDetail"]
+        self.assertEqual(legacy_detail["model"], "multi_window_ewma_blend")
+        self.assertGreater(legacy_detail["blended"], legacy_detail["windowSlopes"]["28d"])
 
     def test_kcal_per_kg_bmi_tiers(self) -> None:
         """Phase 2B 회귀: BMI 구간별 kcal_per_kg 매핑."""
@@ -286,9 +298,8 @@ class GarminWeightTests(unittest.TestCase):
         self.assertEqual((None, 13), (calibrate(sparse, 0.5, 7700.0)["exerciseEfficiency"], calibrate(sparse, 0.5, 7700.0)["samples"]))
 
     def test_backtest_scores_the_decay_curve_not_a_straight_line(self) -> None:
-        """P3: 백테스트의 운영 예측은 감쇠 곡선이다. 예전 테스트는 MAE가 1kg 미만인지만 봐서 직선 외삽도 통과했다."""
+        """P3/Step3: 백테스트의 운영 예측은 비율 감쇠 곡선이며, legacy_target_decay도 동일 표본으로 평가한다."""
         modeling = sync_garmin._modeling
-        # 주 0.28kg씩 빠져 목표(80kg)에 가까워지는 90일. 목표가 가까우면 곡선이 직선보다 뚜렷이 완만하다.
         rows = _series_rows([round(85.0 - day * 0.04, 2) for day in range(90)])
         ewma = [{"date": r["date"], "valueKg": v} for r, v in zip(rows, modeling.compute_ewma([r["weight_kg"] for r in rows]))]
         run = modeling.run_backtest(rows, ewma, target_weight=80.0, horizons=(7, 14, 28))
@@ -297,14 +308,23 @@ class GarminWeightTests(unittest.TestCase):
             self.assertGreaterEqual(len(samples), 20)
             gaps = []
             for sample in samples:
-                detail = modeling.compute_weekly_loss_rate(ewma[:sample["index"]], rows[sample["index"] - 1]["date"])
-                level, rate = ewma[sample["index"] - 1]["valueKg"], detail["blended"]
-                curve = modeling._projected_weight(level, rate, horizon / 7, 80.0)
+                cutoff_date = rows[sample["index"] - 1]["date"]
+                detail = modeling.compute_weekly_loss_rate(ewma[:sample["index"]], cutoff_date)
+                recency = modeling.compute_recency_weekly_loss_rate(ewma[:sample["index"]], cutoff_date)
+                level = ewma[sample["index"] - 1]["valueKg"]
+                rate = recency["weeklyLossKg"]
+                curve = modeling.forecast_weight(level, rate, horizon / 7, 80.0, ratio_damping=True)
                 self.assertAlmostEqual(curve, sample["predictions"]["current"], places=9)
-                gaps.append(curve - (level - rate * horizon / 7))  # 직선 외삽보다 얼마나 위인가
+                legacy_curve = modeling.forecast_weight(level, detail["blended"], horizon / 7, 80.0, detail["longRangeRate"], ratio_damping=False)
+                self.assertAlmostEqual(legacy_curve, sample["predictions"]["legacy_target_decay"], places=9)
+                gaps.append(curve - (level - rate * horizon / 7))  # 직선 외삽보다 위(2주 이상에서 감쇠)
             with self.subTest(horizon=horizon):
-                self.assertTrue(all(gap > 0 for gap in gaps))
-        self.assertGreater(min(gaps), 0.05)  # 28일에서는 차이가 0.05kg을 넘는다
+                if horizon == 7:
+                    # 1주차는 gamma^0 = 1이므로 첫 주 감량폭이 현재 추세 기울기와 정확히 일치한다.
+                    self.assertTrue(all(abs(gap) < 1e-9 for gap in gaps))
+                else:
+                    self.assertTrue(all(gap > 0 for gap in gaps))
+        self.assertGreater(min(gaps), 0.02)  # 28일에서는 비율·감쇠 누적으로 직선보다 0.02kg 이상 위
         summary = sync_garmin.build_summary(rows, {"targetWeightKg": 80})
         for horizon in ("7d", "14d", "28d"):
             self.assertEqual(run["models"]["current"][horizon], summary["modelDiagnostics"]["backtest"][horizon])
@@ -458,7 +478,9 @@ class GarminWeightTests(unittest.TestCase):
             self.assertEqual(audit["sampleCounts"][horizon], split["losing"]["sampleCount"] + split["other"]["sampleCount"])
         self.assertEqual(diag["backtest"]["84d"]["sampleCount"], audit["sampleCounts"]["84d"])
         self.assertEqual(summary["rolling"]["lossRateDetail"]["longRangeRate"], audit["lossRate"]["longRangeRate"])
-        self.assertIs(True, audit["lossRate"]["longRangeApplied"])
+        self.assertIs(False, audit["lossRate"]["longRangeApplied"])
+        self.assertIn("legacy_target_decay", audit["models"])
+        self.assertIn("legacy_target_decay", diag["modelAudit"])
         self.assertEqual({"maeKg", "status"}, set(diag["modelAudit"]["kalman"]["7d"]))
         self.assertIn("biasKg", audit["models"]["kalman"]["7d"])
         self.assertEqual(diag["ciCalibration"]["hitRate"], audit["ciHitRate"]["hitRate"])
@@ -536,26 +558,25 @@ class ForecastCurveTests(unittest.TestCase):
     """P7: 감쇠 곡선(M5), 곡선에서 구한 ETA, 시나리오 시계열(M6), 인사이트(M7), M9."""
 
     def test_m5_example_meets_the_completion_criteria(self) -> None:
-        summary = sync_garmin.build_summary(_m5_rows(), {"targetWeightKg": 80})
+        summary = sync_garmin.build_summary(_m5_rows(), {"targetWeightKg": 75})
         scenarios = summary["predictions"]["scenarios"]
         base = scenarios["base"]
-        start, loss, long_loss = base["series"][0]["valueKg"], base["effectiveWeeklyLossKg"], base["longRangeWeeklyLossKg"]
-        # 꾸준히 빠지는 이력이라 두 감량률이 거의 같다.
-        self.assertAlmostEqual(loss, long_loss, delta=0.02)
+        start, loss = base["series"][0]["valueKg"], base["effectiveWeeklyLossKg"]
+        gamma = summary["rolling"]["lossRateDetail"]["dampingGamma"]
 
         def curve(week: float) -> float:
-            return sync_garmin.forecast_weight(start, loss, week, 80, long_loss)
+            return sync_garmin.forecast_weight(start, loss, week, 75, ratio_damping=True, gamma=gamma)
 
-        # 곡선의 초기 기울기 = 주 0.40kg ± 5% (예전 상한 때문에 0.12kg)
+        # 곡선의 초기 기울기 = 주 0.40kg ± 5%
         initial = (start - curve(1 / 7)) * 7
         self.assertAlmostEqual(0.40, initial, delta=0.02)
         # ETA 날짜의 곡선 값이 목표 + ε 이하이고, 그 전날은 아니다
         goal = summary["goal"]
         self.assertEqual("date", goal["etaStatus"])
-        self.assertLessEqual(curve(goal["etaDays"] / 7), 80 + goal["etaToleranceKg"])
-        self.assertGreater(curve((goal["etaDays"] - 1) / 7), 80 + goal["etaToleranceKg"])
+        self.assertLessEqual(curve(goal["etaDays"] / 7), 75 + goal["etaToleranceKg"])
+        self.assertGreater(curve((goal["etaDays"] - 1) / 7), 75 + goal["etaToleranceKg"])
         self.assertLessEqual(goal["etaRangeDays"]["min"], goal["etaDays"])
-        self.assertGreaterEqual(goal["etaRangeDays"]["max"], goal["etaDays"])
+        self.assertTrue(goal["etaRangeDays"]["maxBeyond"] or goal["etaRangeDays"]["max"] >= goal["etaDays"])
         # 세 시나리오 카드가 서로 다르고, 카드 값과 선 끝 값이 같다
         cards = [scenarios[k]["threeMonthWeightKg"] for k in ("optimistic", "base", "conservative")]
         self.assertEqual(3, len(set(cards)))
@@ -566,6 +587,7 @@ class ForecastCurveTests(unittest.TestCase):
                 self.assertEqual(13, len(scenario["series"]))
                 self.assertAlmostEqual(scenario["threeMonthWeightKg"], scenario["series"][-1]["valueKg"], delta=0.01)
                 self.assertEqual([p["date"] for p in summary["series"]["prediction"]], [p["date"] for p in scenario["series"]])
+                self.assertTrue(scenario["assumptionText"])
         self.assertAlmostEqual(summary["predictions"]["threeMonthWeightKg"], base["threeMonthWeightKg"], delta=0.01)
         self.assertEqual(summary["predictionCI"]["series"][-1]["upper80"], base["series"][-1]["upper80"])
 
@@ -636,14 +658,15 @@ class ForecastCurveTests(unittest.TestCase):
         self.assertNotIn("CDC", source)
 
     def test_session_kcal_needs_real_activity_days(self) -> None:
-        """M9: 활동 기록이 있으면 회당 kcal로, 일일 요약만 있으면 하루 활동량 비율로 시나리오를 만든다."""
-        summary = sync_garmin.build_summary(_m5_rows(), {"targetWeightKg": 80})
+        """M9(legacy 모드): 활동 기록이 있으면 회당 kcal로, 일일 요약만 있으면 하루 활동량 비율로 시나리오를 만든다."""
+        legacy_cfg = {"targetWeightKg": 80, "features": {"ratioDampingForecast": False}}
+        summary = sync_garmin.build_summary(_m5_rows(), legacy_cfg)
         self.assertIn("회당 ~350kcal", summary["predictions"]["scenarios"]["optimistic"]["description"])
         self.assertEqual(700.0, summary["predictions"]["scenarios"]["optimistic"]["weeklyKcalDelta"])
 
         intensity_only = [{**row, "activity_count": 0, "exercise_source": "intensity", "exercise_calories": 300}
                           for row in _m5_rows()]
-        summary = sync_garmin.build_summary(intensity_only, {"targetWeightKg": 80})
+        summary = sync_garmin.build_summary(intensity_only, legacy_cfg)
         description = summary["predictions"]["scenarios"]["optimistic"]["description"]
         self.assertIn("하루 활동량 +30%", description)
         self.assertNotIn("회당", description)
@@ -1073,7 +1096,10 @@ class LongRangeRateTests(unittest.TestCase):
 
     def test_three_month_value_and_eta_come_from_the_slow_rate(self) -> None:
         modeling = sync_garmin._modeling
-        summary = sync_garmin.build_summary(self._steady_then_drop(drop_days=5), {"targetWeightKg": 78})
+        summary = sync_garmin.build_summary(
+            self._steady_then_drop(drop_days=5),
+            {"targetWeightKg": 78, "features": {"ratioDampingForecast": False}},
+        )
         detail = summary["rolling"]["lossRateDetail"]
         fast, slow = detail["blended"], detail["longRangeRate"]
         self.assertTrue(detail["longRangeApplied"])
@@ -1102,7 +1128,7 @@ class LongRangeRateTests(unittest.TestCase):
 
     def test_a_few_fast_days_move_the_long_range_values_less(self) -> None:
         def values(drop_days: int, slow_rate: bool) -> tuple[float, float, int | None]:
-            config = {"targetWeightKg": 78, "features": {"slowLongRangeRate": slow_rate}}
+            config = {"targetWeightKg": 78, "features": {"slowLongRangeRate": slow_rate, "ratioDampingForecast": False}}
             summary = sync_garmin.build_summary(self._steady_then_drop(drop_days), config)
             return summary["predictions"]["oneMonthWeightKg"], summary["predictions"]["threeMonthWeightKg"], summary["goal"]["etaDays"]
 
@@ -1137,14 +1163,16 @@ class LongRangeRateTests(unittest.TestCase):
     def test_switch_off_keeps_one_rate_for_every_horizon(self) -> None:
         modeling = sync_garmin._modeling
         rows = self._steady_then_drop(drop_days=5)
-        off = sync_garmin.build_summary(rows, {"targetWeightKg": 78, "features": {"slowLongRangeRate": False}}, detail=True)
+        off = sync_garmin.build_summary(
+            rows, {"targetWeightKg": 78, "features": {"slowLongRangeRate": False, "ratioDampingForecast": False}}, detail=True,
+        )
         detail = off["rolling"]["lossRateDetail"]
         self.assertFalse(detail["longRangeApplied"])
         self.assertIsNotNone(detail["longRangeRate"])  # 값은 진단용으로 남는다
         start, fast = off["series"]["prediction"][0]["valueKg"], detail["blended"]
         self.assertEqual([round(modeling._projected_weight(start, fast, week, 78.0), 2) for week in range(13)],
                          [p["valueKg"] for p in off["series"]["prediction"]])
-        on = sync_garmin.build_summary(rows, {"targetWeightKg": 78}, detail=True)
+        on = sync_garmin.build_summary(rows, {"targetWeightKg": 78, "features": {"ratioDampingForecast": False}}, detail=True)
         self.assertTrue(sync_garmin.feature_flags({})["slowLongRangeRate"], "the switch is on unless the config turns it off")
         # 4주까지의 성적은 두 설정에서 같고, 12주 성적만 다르다.
         for horizon in ("7d", "14d", "28d"):
@@ -1167,7 +1195,7 @@ class LongRangeRateTests(unittest.TestCase):
         modeling = sync_garmin._modeling
         rows = self._steady_then_drop(drop_days=5)
         ewma = [{"date": r["date"], "valueKg": v} for r, v in zip(rows, modeling.compute_ewma([r["weight_kg"] for r in rows]))]
-        run = modeling.run_backtest(rows, ewma, target_weight=78.0, horizons=(28, 56, 84))
+        run = modeling.run_backtest(rows, ewma, target_weight=78.0, horizons=(28, 56, 84), use_ratio_damping=False)
         checked = 0
         for horizon in (28, 56, 84):
             for sample in run["samples"][horizon][-3:]:
@@ -1177,7 +1205,7 @@ class LongRangeRateTests(unittest.TestCase):
                 self.assertAlmostEqual(expected, sample["predictions"]["current"], places=9)
                 checked += 1
         self.assertEqual(9, checked)
-        single = modeling.run_backtest(rows, ewma, target_weight=78.0, horizons=(84,), use_long_rate=False)
+        single = modeling.run_backtest(rows, ewma, target_weight=78.0, horizons=(84,), use_long_rate=False, use_ratio_damping=False)
         sample = single["samples"][84][-1]
         detail = modeling.compute_weekly_loss_rate(ewma[:sample["index"]], rows[sample["index"] - 1]["date"])
         self.assertAlmostEqual(modeling._projected_weight(ewma[sample["index"] - 1]["valueKg"], detail["blended"], 12, 78.0),
@@ -1284,8 +1312,10 @@ class ModelEdgeTests(unittest.TestCase):
             self.assertNotIn(legacy, detail)
         self.assertEqual(["windows"], list(detail["weights"]))
         for scenario in summary["predictions"]["scenarios"].values():
-            self.assertEqual({"threeMonthWeightKg", "weeklyKcalDelta", "effectiveWeeklyLossKg", "longRangeWeeklyLossKg",
-                              "label", "description", "series"}, set(scenario))
+            self.assertEqual({
+                "threeMonthWeightKg", "weeklyKcalDelta", "effectiveWeeklyLossKg", "longRangeWeeklyLossKg",
+                "weeklyLossPct", "paceMultiplier", "label", "description", "assumptionText", "series",
+            }, set(scenario))
         self.assertNotIn("etaRangeDates", summary["goal"])
         self.assertNotIn("notes", summary["modelDiagnostics"])
         self.assertEqual({"name", "status", "reason", "affectsPrediction"}, set(summary["modelDiagnostics"]["selectedModel"]))
@@ -1305,7 +1335,7 @@ class SummarySlimTests(unittest.TestCase):
         rows = [_daily_row((sync_garmin.date(2030, 1, 1) + sync_garmin.timedelta(days=d)).isoformat(), 84.0 - d * 0.01)
                 for d in range(40)]
         for summary in (sync_garmin.build_summary(rows, {"targetWeightKg": 78}), sync_garmin.build_summary([], {"targetWeightKg": 78})):
-            self.assertEqual({"daily", "ma14", "ewma", "muscleMass", "prediction"}, set(summary["series"]))
+            self.assertEqual({"daily", "ma14", "ewma", "muscleMass", "bodyComposition", "prediction"}, set(summary["series"]))
             self.assertIn("series", summary["predictionCI"])
 
 
@@ -1326,42 +1356,48 @@ class PageHygieneTests(unittest.TestCase):
 
     def _tokens(self) -> dict:
         import re
-        css = (self.APP / "style.css").read_text(encoding="utf-8")
+        css = (self.APP / "tokens.css").read_text(encoding="utf-8")
         root = css[css.index(":root {"):css.index("}", css.index(":root {"))]
         return dict(re.findall(r"--([\w-]+):\s*(#[0-9A-Fa-f]{6})", root))
 
     def test_text_colors_meet_contrast(self) -> None:
         tokens = self._tokens()
-        # 글자가 놓이는 밝은 배경: 패널(흰색), 패널 안의 칸(--panel-alt), 페이지 바탕(--bg).
-        backgrounds = {"white": "#FFFFFF", "panel-alt": tokens["panel-alt"], "bg": tokens["bg"]}
-        # 정의만 있고 쓰이지 않는 색 변수가 다시 생기지 않게 한다(재검토 FE7). 칩의 견본 색은 index.html의 style 속성에서 쓴다.
-        used_in = (self.APP / "style.css").read_text(encoding="utf-8") + (self.APP / "index.html").read_text(encoding="utf-8")
+        # Clean Light 토큰: tokens.css + style.css + index.html 전체에서 미사용 색 변수 0개 확인.
+        tokens_css = (self.APP / "tokens.css").read_text(encoding="utf-8")
+        style_css = (self.APP / "style.css").read_text(encoding="utf-8")
+        index_html = (self.APP / "index.html").read_text(encoding="utf-8")
+        used_in = tokens_css + style_css + index_html
         unused = [name for name in tokens if f"var(--{name})" not in used_in]
         self.assertEqual([], unused, "color variables that are defined but never used")
-        for name in ("muted", "accent-text", "ink", "ink-soft", "accent-ink"):
+
+        # 밝은 표면(#FFFFFF 카드, --bg #F7F8FA 캔버스) 위의 텍스트 색상은 WCAG AA >= 4.5:1.
+        backgrounds = {"white": "#FFFFFF", "bg": tokens["bg"]}
+        for name in ("text-primary", "text-secondary", "primary", "fat-text", "guardrail-text"):
             for bg_name, bg in backgrounds.items():
                 with self.subTest(text=name, background=bg_name):
                     self.assertGreaterEqual(_contrast(tokens[name], bg), 4.5)
-        css = (self.APP / "style.css").read_text(encoding="utf-8")
-        self.assertGreaterEqual(_contrast("#FFFFFF", tokens["accent-strong"]), 4.5)
-        self.assertIn(".hero-badge--gaining { background: var(--accent-strong); color: #fff; }", css)
-        self.assertGreaterEqual(_contrast("#FFFFFF", "#756A64"), 4.5)
-        self.assertIn(".hero-badge--neutral { background: #756A64; color: #fff; }", css)
-        self.assertNotIn("color: var(--accent);", css)  # 강조색을 글자로 쓸 때는 --accent-text
-        # 재검토 FE9: 밝은 바탕 밖의 세 곳. 예전 테스트는 밝은 바탕의 글자만 봐서 이 셋을 놓쳤다.
-        # 선택된 시나리오 카드(바탕 --ink)의 보조 문구
-        self.assertGreaterEqual(_contrast(tokens["muted-2"], tokens["ink"]), 4.5)
-        self.assertLess(_contrast(tokens["muted"], tokens["ink"]), 3.0)  # 기본 글자색은 그 바탕에서 읽기 어렵다
-        self.assertIn(".scenario.is-active .scenario-sub { color: var(--muted-2); }", css)
-        # 안내 띠의 "!" 아이콘: 흰 글자를 올리는 바탕
-        self.assertRegex(css, r"\.prediction-guard-icon \{[^}]*background: var\(--accent-strong\);")
-        self.assertLess(_contrast("#FFFFFF", tokens["accent"]), 3.0)
-        # 포커스 링: 글자가 아니므로 밝은 바탕과 3:1 이상이면 된다
-        self.assertRegex(css, r"focus-visible\) \{\s*outline: 3px solid var\(--accent-strong\);")
+
+        # 시맨틱 채움/틴트 조합: WCAG AA >= 4.5:1.
+        semantic_pairs = (
+            ("#FFFFFF", tokens["primary"], "white on --primary"),
+            (tokens["primary"], tokens["primary-tint"], "--primary on --primary-tint"),
+            (tokens["fat-text"], tokens["fat-tint"], "--fat-text on --fat-tint"),
+            (tokens["guardrail-text"], tokens["guardrail-tint"], "--guardrail-text on --guardrail-tint"),
+        )
+        for fg, bg, label in semantic_pairs:
+            with self.subTest(pair=label):
+                self.assertGreaterEqual(_contrast(fg, bg), 4.5)
+
+        # 비텍스트용 강조색(--guardrail, --fat)을 일반 텍스트 색으로 직접 쓰지 않는다.
+        self.assertLess(_contrast(tokens["guardrail"], tokens["guardrail-tint"]), 4.5)
+        self.assertNotIn("color: var(--guardrail);", style_css)
+        self.assertNotIn("color: var(--fat);", style_css)
+
+        # 포커스 링(--primary): 비텍스트 UI 기준 >= 3.0:1 on #FFFFFF and --bg.
+        self.assertRegex(style_css, r":focus-visible\s*\{\s*outline:\s*2px solid var\(--primary\);")
         for bg_name, bg in backgrounds.items():
             with self.subTest(focus_ring_on=bg_name):
-                self.assertGreaterEqual(_contrast(tokens["accent-strong"], bg), 3.0)
-                self.assertLess(_contrast(tokens["accent"], bg), 3.0)
+                self.assertGreaterEqual(_contrast(tokens["primary"], bg), 3.0)
 
     def test_markup_and_scripts(self) -> None:
         import re
@@ -1499,7 +1535,7 @@ class SummaryConsumerContractTests(unittest.TestCase):
     # 날짜나 기간이 키인 곳(시나리오, 백테스트 기간, 섀도 후보)은 비교하지 않는다.
     SAME_SHAPE_PATHS = (
         "", "current", "rolling", "rolling.exerciseTrend", "rolling.lossRateDetail", "rolling.lossRateDetail.weights",
-        "predictions", "goal", "plateau", "predictionCI", "predictionCI.calibration",
+        "predictions", "goal", "plateau", "bodyCompositionMeta", "predictionCI", "predictionCI.calibration",
         "modelDiagnostics", "modelDiagnostics.confidence", "modelDiagnostics.coverage", "modelDiagnostics.dataQuality",
         "modelDiagnostics.longRange", "modelDiagnostics.trend", "modelDiagnostics.selectedModel",
         "modelDiagnostics.ciCalibration", "modelDiagnostics.calibration", "insight", "coverage", "series",
@@ -1659,6 +1695,159 @@ class MuscleMassSummaryTests(unittest.TestCase):
         summary = sync_garmin.build_summary(rows, config)
         self.assertEqual(61.0, summary["current"]["muscleMassKg"])
         self.assertEqual(19, len(summary["series"]["muscleMass"]))
+
+
+class RatioDampingAndBodyCompTests(unittest.TestCase):
+    """Step 3: 비율 감쇠 예측, 1.0%/주 건강 상한, doseChangeDate 가중치 완화, 체성분 EWMA 보간, 섀도 비교."""
+
+    def test_ratio_damping_formula_and_guards(self) -> None:
+        fn = sync_garmin.forecast_weight_ratio_damping
+        start, r, gamma = 90.0, 0.008, 0.97
+        # W_t = W_{t-1} * (1 - r * gamma^(t-1))
+        expected = start
+        for t in range(12):
+            expected *= (1.0 - r * (gamma ** t))
+        self.assertAlmostEqual(expected, fn(start, r, 12, target_weight=70.0, gamma=gamma), places=9)
+        self.assertEqual(start, fn(start, r, 0, target_weight=70.0, gamma=gamma))
+        # 비정수 주 단조·연속
+        w1 = fn(start, r, 1.0, target_weight=70.0, gamma=gamma)
+        w15 = fn(start, r, 1.5, target_weight=70.0, gamma=gamma)
+        w2 = fn(start, r, 2.0, target_weight=70.0, gamma=gamma)
+        self.assertGreater(w1, w15)
+        self.assertGreater(w15, w2)
+        # 목표 이하 감량 시 유지
+        self.assertEqual(75.0, fn(75.0, r, 12, target_weight=75.0, gamma=gamma))
+        self.assertEqual(74.0, fn(74.0, r, 12, target_weight=75.0, gamma=gamma))
+        # 목표 하한 클램프
+        self.assertEqual(88.0, fn(90.0, 0.01, 12, target_weight=88.0, gamma=gamma))
+        # 증량(r < 0) 시 감쇠 적용 및 폭발 방지
+        gain = fn(80.0, -0.005, 12, target_weight=75.0, gamma=gamma)
+        linear_gain = 80.0 * ((1.0 + 0.005) ** 12)
+        self.assertGreater(gain, 80.0)
+        self.assertLess(gain, linear_gain)
+        extreme_gain = fn(80.0, -0.5, 12, target_weight=75.0, gamma=gamma)
+        self.assertLess(extreme_gain, 200.0)
+        # gamma 클램핑
+        self.assertEqual(0.90, sync_garmin.clamp_damping_gamma(0.5))
+        self.assertEqual(0.999, sync_garmin.clamp_damping_gamma(1.5))
+        self.assertEqual(0.97, sync_garmin.clamp_damping_gamma(None))
+
+    def test_pace_scenarios_apply_one_percent_cap_and_handle_non_losing(self) -> None:
+        # r = 0.009 (0.9%/wk) → optimistic 1.2x = 1.08% → 1.0% 상한 캡
+        fast = sync_garmin.build_pace_scenarios(85.0, 0.009, gamma=0.97)
+        self.assertEqual(1.0, fast["optimistic"]["weekly_loss_pct"])
+        self.assertIn("1.0%", fast["optimistic"]["assumption_text"])
+        self.assertEqual(0.9, fast["base"]["weekly_loss_pct"])
+        self.assertAlmostEqual(0.5, fast["conservative"]["weekly_loss_pct"], delta=0.02)
+
+        # r = 0.005 (0.5%/wk) → 0.60% / 0.50% / 0.28%
+        normal = sync_garmin.build_pace_scenarios(80.0, 0.005, gamma=0.97)
+        self.assertEqual((0.6, 0.5, 0.28), (
+            normal["optimistic"]["weekly_loss_pct"],
+            normal["base"]["weekly_loss_pct"],
+            normal["conservative"]["weekly_loss_pct"],
+        ))
+        self.assertEqual(("낙관", "기준", "보수"), (
+            normal["optimistic"]["label"],
+            normal["base"]["label"],
+            normal["conservative"]["label"],
+        ))
+
+        # 비감량(정체/증량) 처리
+        flat = sync_garmin.build_pace_scenarios(80.0, 0.0, gamma=0.97)
+        self.assertGreater(flat["optimistic"]["weekly_loss_pct"], 0.0)
+        self.assertEqual(0.0, flat["base"]["weekly_loss_pct"])
+
+        gaining = sync_garmin.build_pace_scenarios(80.0, -0.003, gamma=0.97)
+        self.assertEqual(0.0, gaining["optimistic"]["weekly_loss_pct"])
+        self.assertLess(gaining["base"]["weekly_loss_pct"], 0.0)
+        self.assertLess(gaining["conservative"]["weekly_loss_pct"], gaining["base"]["weekly_loss_pct"])
+
+    def test_dose_change_date_downweights_pre_change_observations(self) -> None:
+        # 25일 평탄(85kg) 후 26일째 증량(doseChangeDate)하여 7일간 빠르게 감량
+        start = sync_garmin.date(2030, 3, 1)
+        weights = [85.0] * 25 + [round(85.0 - 0.25 * (i + 1), 2) for i in range(7)]
+        rows = [_daily_row((start + sync_garmin.timedelta(days=i)).isoformat(), w) for i, w in enumerate(weights)]
+        dc_date = (start + sync_garmin.timedelta(days=25)).isoformat()
+
+        without_dc = sync_garmin.build_summary(rows, {"targetWeightKg": 75})
+        with_dc = sync_garmin.build_summary(rows, {"targetWeightKg": 75, "doseChangeDate": dc_date})
+
+        self.assertFalse(without_dc["rolling"]["lossRateDetail"]["doseChangeApplied"])
+        self.assertTrue(with_dc["rolling"]["lossRateDetail"]["doseChangeApplied"])
+        self.assertEqual(dc_date, with_dc["rolling"]["lossRateDetail"]["doseChangeDate"])
+        self.assertGreater(with_dc["rolling"]["weeklyLossRateKg"], without_dc["rolling"]["weeklyLossRateKg"])
+
+        # 증량 후 2일(< 4일)만 지난 경우 노이즈 방지 가드로 미적용
+        early_rows = rows[:27]
+        early = sync_garmin.build_summary(early_rows, {"targetWeightKg": 75, "doseChangeDate": dc_date})
+        self.assertFalse(early["rolling"]["lossRateDetail"]["doseChangeApplied"])
+
+        # 14일 초과 경과 시 미적용
+        old_dc = (start + sync_garmin.timedelta(days=5)).isoformat()
+        expired = sync_garmin.build_summary(rows, {"targetWeightKg": 75, "doseChangeDate": old_dc})
+        self.assertFalse(expired["rolling"]["lossRateDetail"]["doseChangeApplied"])
+
+    def test_body_composition_interpolation_and_current_metrics(self) -> None:
+        start = sync_garmin.date(2030, 5, 1)
+        rows = []
+        # 0~2일: 체성분 측정 전(체중만) → bodyComposition에 나오지 않아야 함
+        # 3~40일: 3일마다 체성분 실측, 그 사이 공백일은 EWMA 보간
+        for i in range(42):
+            day = (start + sync_garmin.timedelta(days=i)).isoformat()
+            w = round(84.0 - 0.05 * i, 2)
+            measured_bc = (i >= 3) and ((i - 3) % 3 == 0)
+            rows.append(_daily_row(
+                day, w,
+                body_fat_percent=round(25.0 - 0.02 * i, 2) if measured_bc else None,
+                muscle_mass_kg=round(35.0 - 0.005 * i, 2) if measured_bc else None,
+            ))
+
+        summary = sync_garmin.build_summary(rows, {"targetWeightKg": 75, "heightCm": 175})
+        bc = summary["series"]["bodyComposition"]
+        meta = summary["bodyCompositionMeta"]
+
+        # 최초 체성분 측정 전 3일은 제외
+        self.assertEqual("2030-05-04", bc[0]["date"])
+        self.assertFalse(bc[0]["estimated"])
+        self.assertEqual(round(rows[3]["weight_kg"] * rows[3]["body_fat_percent"] / 100.0, 2), bc[0]["bodyFatKg"])
+        self.assertEqual(rows[3]["muscle_mass_kg"], bc[0]["muscleMassKg"])
+
+        # 공백일은 보간(estimated=True)
+        self.assertTrue(bc[1]["estimated"])
+        self.assertIsNotNone(bc[1]["bodyFatKg"])
+        self.assertIsNotNone(bc[1]["muscleMassKg"])
+        self.assertTrue(meta["hasEstimated"])
+        self.assertGreater(meta["measuredDays"], 0)
+        self.assertGreater(meta["estimatedDays"], 0)
+        self.assertEqual(len(bc), meta["measuredDays"] + meta["estimatedDays"])
+
+        # current에 bodyFatKg, bodyFatKgDelta30d, bmi 반영
+        cur = summary["current"]
+        self.assertIsNotNone(cur["bodyFatKg"])
+        self.assertIsNotNone(cur["bodyFatKgDelta30d"])
+        self.assertLess(cur["bodyFatKgDelta30d"], 0.0)
+        expected_bmi = round(rows[-1]["weight_kg"] / (1.75 ** 2), 1)
+        self.assertEqual(expected_bmi, cur["bmi"])
+
+        # 빈 요약과 스키마 동일
+        empty = sync_garmin.build_summary([], {"targetWeightKg": 75, "heightCm": 175})
+        self.assertEqual({"measuredDays": 0, "estimatedDays": 0, "hasEstimated": False}, empty["bodyCompositionMeta"])
+        self.assertEqual([], empty["series"]["bodyComposition"])
+        self.assertIsNone(empty["current"]["bodyFatKg"])
+        self.assertIsNone(empty["current"]["bodyFatKgDelta30d"])
+        self.assertIsNone(empty["current"]["bmi"])
+
+    def test_shadow_audit_includes_legacy_target_decay_on_same_samples(self) -> None:
+        self.assertIn("legacy_target_decay", sync_garmin.SHADOW_MODELS)
+        rows = _series_rows([round(86.0 - 0.03 * i + (0.2 if i % 2 else -0.2), 2) for i in range(130)])
+        diag = sync_garmin.build_summary(rows, {"targetWeightKg": 75}, detail=True)["modelDiagnostics"]
+        self.assertIn("legacy_target_decay", diag["modelAudit"])
+        for h in ("7d", "14d", "28d", "84d"):
+            self.assertEqual(
+                diag["backtest"][h]["sampleCount"],
+                diag["modelAudit"]["legacy_target_decay"][h]["sampleCount"],
+            )
 
 
 if __name__ == "__main__":

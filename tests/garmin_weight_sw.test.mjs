@@ -156,11 +156,11 @@ test('install stores the shell past the HTTP cache and precaches the summary, th
   await worker.install();
   // vm 컨텍스트의 배열은 프로토타입이 달라 deepEqual에 걸리므로 이쪽 배열로 옮긴다.
   const shell = Array.from(worker.read('SHELL_ASSETS'), (path) => new URL(path, SW_URL).toString()).sort();
-  assert.equal(shell.length, 14);
+  assert.equal(shell.length, 15);
   assert.deepEqual(keys(worker.shellCache()), shell);
   // Pages는 max-age=600이다. 셸을 HTTP 캐시에서 받으면 배포 직후의 설치가 예전 index.html을 새 캐시에 넣는다.
   const shellRequests = worker.requests.filter((request) => shell.includes(request.url));
-  assert.equal(shellRequests.length, 14);
+  assert.equal(shellRequests.length, 15);
   assert.ok(shellRequests.every((request) => request.cache === 'reload'));
   // 첫 방문의 요청은 워커가 맡기 전에 나간다. 미리 받아 두지 않으면 한 번 방문한 직후의 오프라인에는 요약도 차트도 없다.
   assert.deepEqual(keys(worker.dataCache()), [SUMMARY, `${SCOPE}config.json`]);
@@ -175,7 +175,7 @@ test('install finishes without the optional precache but fails when a shell file
     return new FakeResponse('ok');
   });
   await flaky.install();
-  assert.equal(flaky.shellCache().entries.size, 14);
+  assert.equal(flaky.shellCache().entries.size, 15);
   assert.deepEqual(keys(flaky.dataCache()), [`${SCOPE}config.json`]);
   assert.equal(flaky.runtimeCache().entries.size, 0);
 

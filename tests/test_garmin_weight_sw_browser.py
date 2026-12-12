@@ -29,7 +29,7 @@ APP = ROOT / "garmin-weight"
 # 워커가 설치 때 받는 셸 파일 수. sw.js의 SHELL_ASSETS에서 센다(파일이 늘 때 숫자를 고치지 않아도 되게).
 _SW_SOURCE = (APP / "sw.js").read_text(encoding="utf-8")
 SHELL_COUNT = len(re.findall(r"^\s+(?:'\./'|INDEX_URL|`\./)", _SW_SOURCE.split("const SHELL_ASSETS = [", 1)[1].split("];", 1)[0], re.M))
-APP_FILES = ("index.html", "app.js", "app.helpers.js", "enhancements.js", "private-log.js", "style.css", "sw.js", "manifest.webmanifest")
+APP_FILES = ("index.html", "app.js", "app.helpers.js", "enhancements.js", "private-log.js", "style.css", "tokens.css", "sw.js", "manifest.webmanifest")
 
 _spec = importlib.util.spec_from_file_location("sync_garmin_for_sw_browser", APP / "scripts" / "sync_garmin.py")
 sync_garmin = importlib.util.module_from_spec(_spec)

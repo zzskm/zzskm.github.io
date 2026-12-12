@@ -1,33 +1,48 @@
 'use strict';
 
 (() => {
-  // 차트와 동기화 표시에 쓰는 색. 화면의 나머지 색은 style.css의 :root 변수다.
+  // Clean Light 디자인 토큰(tokens.css)과 일치하는 차트·상태 색.
   const THEME = {
-    // 차트 선 색 — style.css의 --ma7/--ma14/--predict/--target과 같아야 범례 견본이 맞는다.
-    actual: '#3C2F2F',
-    actualFill: 'rgba(60,47,47,0.06)',
-    actualPoint: '#A0522D',
-    ma7: '#3C2F2F',
-    ma14: '#A89F99',
-    predict: '#FF6F61',
-    predictFill: 'rgba(255,111,97,0.10)',
-    target: '#A0522D',
-    muscle: '#2E6F6B',
-    tick: '#5A4D4D',
-    font: '"Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
-    grid: 'rgba(60,47,47,0.08)',
-    tooltipBg: '#FCF9F7',
-    tooltipBorder: 'rgba(60,47,47,0.22)',
-    tooltipBody: '#3C2F2F',
-    syncStale: '#A0522D',
-    syncWarn: '#8B6F5E',
+    primary: '#6D28D9',
+    primaryTint: '#F3E8FF',
+    primaryFill: 'rgba(109, 40, 217, 0.09)',
+    fat: '#E85D88',
+    fatText: '#BE185D',
+    fatTint: '#FDF2F8',
+    otherBar: '#9CA3AF',
+    guardrail: '#D97706',
+    guardrailText: '#92400E',
+    guardrailTint: '#FEF3C7',
+    textPrimary: '#14171F',
+    textSecondary: '#6B7280',
+    bg: '#F7F8FA',
+    surface: '#FFFFFF',
+    surfaceSubtle: '#F3F4F6',
+    border: '#EAECEF',
+
+    // 차트 계열 별칭(하위 호환 + Clean Light 통일)
+    actual: '#6B7280',
+    actualFill: 'rgba(109, 40, 217, 0.06)',
+    actualPoint: '#6D28D9',
+    ma7: '#6D28D9',
+    ma14: '#9CA3AF',
+    predict: '#6D28D9',
+    predictFill: 'rgba(109, 40, 217, 0.09)',
+    target: '#6B7280',
+    muscle: '#6D28D9',
+    tick: '#6B7280',
+    crosshair: '#EAECEF',
+    font: '"Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif',
+    grid: 'transparent',
+    syncStale: '#D97706',
+    syncWarn: '#D97706',
   };
 
-  const fmtKg = (v, d=1) => Number.isFinite(v) ? `${v.toFixed(d)} kg` : '–';
-  const fmtKgBare = (v, d=1) => Number.isFinite(v) ? v.toFixed(d) : '–';
+  const fmtKg = (v, d = 1) => (Number.isFinite(v) ? `${v.toFixed(d)} kg` : '–');
+  const fmtKgBare = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '–');
 
-  // 주간 감량률(양수 = 감량)을 체중 변화 방향으로 적는다: 감량은 −, 증량은 +.
-  // 반올림하면 0인 값은 ±0.00이다. 예전에는 −0.00이나 +0.00으로 나왔다.
+  // 주간 감량률(양수 = 감량)을 체중 변화 방향으로 적는다: 감량은 −(U+2212), 증량은 +.
+  // 반올림하면 0인 값은 ±0.00이다.
   function fmtWeekly(lossKg, digits = 2) {
     if (!Number.isFinite(lossKg)) return '–';
     const magnitude = Math.abs(lossKg).toFixed(digits);
@@ -50,7 +65,8 @@
 
   // 백테스트 모델의 화면용 이름(modelDiagnostics.modelAudit의 키).
   const MODEL_LABELS = {
-    current: '운영 · EWMA 혼합',
+    current: '운영 · 비율 감쇠',
+    legacy_target_decay: '이전 모델 · 목표 수렴',
     ewma_flat: '변화 없음',
     ma7: '최근 7회 평균',
     linreg_28d: '28일 회귀',
@@ -65,8 +81,7 @@
   // 오늘 날짜(KST, YYYY-MM-DD). 요약의 날짜가 모두 KST 기준이다.
   const todayKst = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
 
-  // 마지막 체중 측정 후 지난 날 수. 요약이 센 값(요약의 마지막 날 기준)과 실제 오늘 기준 중 큰 쪽이다.
-  // 수집이 멈추면 요약의 마지막 날이 오늘이 아니므로, 요약의 값만 보면 며칠 전 측정이 "오늘 측정"으로 남는다.
+  // 마지막 체중 측정 후 지난 날 수. 요약이 센 값과 실제 오늘 기준 중 큰 쪽이다.
   function measurementAgeDays(coverage, today = todayKst()) {
     const fromSummary = coverage?.daysSinceLastMeasurement;
     const last = coverage?.lastMeasurementAt;
@@ -74,22 +89,21 @@
     const candidates = [fromSummary, fromToday].filter(Number.isFinite);
     return candidates.length ? Math.max(0, ...candidates) : null;
   }
-  // 날짜 글자. reference(YYYY-MM-DD)를 주면 그 해와 다른 해의 날짜에 연도를 붙인다.
-  // 연도가 없어서 460일 뒤의 도달일이 "2/28"로만 나왔다(재검토 FE1).
+
   const yearOf = (iso) => Number(String(iso).slice(0, 4));
   const fmtDate = (iso, reference) => {
     if (!iso) return '–';
-    const d = new Date(iso + 'T00:00:00');
-    const text = `${d.getMonth()+1}월 ${d.getDate()}일`;
+    const d = new Date(`${iso}T00:00:00`);
+    const text = `${d.getMonth() + 1}월 ${d.getDate()}일`;
     return reference && yearOf(reference) !== d.getFullYear() ? `${d.getFullYear()}년 ${text}` : text;
   };
   const fmtDateShort = (iso, reference) => {
-    const d = new Date(iso + 'T00:00:00');
-    const text = `${d.getMonth()+1}/${d.getDate()}`;
+    const d = new Date(`${iso}T00:00:00`);
+    const text = `${d.getMonth() + 1}/${d.getDate()}`;
     return reference && yearOf(reference) !== d.getFullYear() ? `${d.getFullYear()}/${text}` : text;
   };
 
-  // etaStatus: reached / date / beyond(2년 안에 닿지 않음) / no_loss / unknown (P7)
+  // etaStatus: reached / date / beyond(2년 안에 닿지 않음) / no_loss / unknown
   function fmtEta(goal) {
     if (goal?.etaStatus === 'beyond') return '2년 이후';
     if (goal?.etaStatus === 'no_loss') return '감량 추세 아님';
@@ -101,7 +115,7 @@
     if (weeks > 0) return `${weeks}주`;
     return `${days}일`;
   }
-  
+
   function fmtEtaRange(goal) {
     const range = goal?.etaRangeDays;
     if (!range || !Number.isFinite(range.min)) return null;
@@ -112,29 +126,31 @@
     const maxWeeks = Math.round(range.max / 7);
     return `약 ${minWeeks}~${maxWeeks}주 범위`;
   }
-  
+
   function firstValidDaily(points) {
-    for (const p of points) if (Number.isFinite(p.valueKg)) return p;
+    for (const p of points || []) if (Number.isFinite(p?.valueKg)) return p;
     return null;
   }
+
   function lastValidDaily(points) {
-    for (let i = points.length - 1; i >= 0; i--) if (Number.isFinite(points[i].valueKg)) return points[i];
+    const arr = points || [];
+    for (let i = arr.length - 1; i >= 0; i -= 1) if (Number.isFinite(arr[i]?.valueKg)) return arr[i];
     return null;
   }
-  
+
   function sliceByRange(points, rangeDays, endDate = null) {
     if (rangeDays === 'all' || !Array.isArray(points)) return points || [];
     const anchor = endDate || (points.length ? points[points.length - 1].date : null);
-    const lastDate = anchor ? new Date(anchor + 'T00:00:00') : new Date();
+    const lastDate = anchor ? new Date(`${anchor}T00:00:00`) : new Date();
     const cutoff = new Date(lastDate);
     cutoff.setDate(cutoff.getDate() - rangeDays);
     return points.filter((p) => {
-      const date = new Date(p.date + 'T00:00:00');
+      const date = new Date(`${p.date}T00:00:00`);
       return date >= cutoff && (!endDate || date <= lastDate);
     });
   }
-  
-  // M6: 백엔드가 시나리오마다 곡선(13점)과 80% 구간을 만든다. 그대로 쓰고, 없으면(예전 요약) 기준 예측선을 쓴다.
+
+  // 백엔드가 시나리오마다 만든 곡선(13점)과 80% 구간을 쓴다. 없으면 기준 예측선을 쓴다.
   function scenarioSeries(summary, scenario) {
     const series = summary?.predictions?.scenarios?.[scenario]?.series;
     if (Array.isArray(series) && series.length) return series;
@@ -147,7 +163,6 @@
     }));
   }
 
-  // F3: 날짜를 일 단위 숫자로 바꿔 선형 축에 그린다(시간에 비례하는 가로축). UTC 자정 기준이라 시간대와 무관하다.
   const DAY_MS = 86400000;
   function dayNumber(iso) {
     const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
@@ -157,17 +172,13 @@
     return new Date(Math.round(n) * DAY_MS).toISOString().slice(0, 10);
   }
 
-  // 차트에 그릴 예측 주 수. 보이는 과거가 pastDays일이면 예측은 그 절반까지라서 차트 폭의 1/3을 넘지 않는다
-  // (재검토 FE1의 결정). 예측 점이 주 단위라 주 단위로 자른다. 이력이 2주에 못 미쳐도 1주는 그린다.
   const FORECAST_MAX_WEEKS = 12;
   function forecastWeeks(pastDays) {
     if (!Number.isFinite(pastDays)) return FORECAST_MAX_WEEKS;
     return Math.max(1, Math.min(FORECAST_MAX_WEEKS, Math.floor(pastDays / 14)));
   }
 
-  // 가로축 눈금(일 번호). 날, 주(월요일), 달(1일)의 경계에만 놓고, maxTicks개를 넘지 않는 가장 촘촘한 간격을 고른다.
-  // 예전 눈금은 일 번호의 배수라서 9/25, 10/24, 12/13처럼 달력과 맞지 않았다(재검토 FE1).
-  const MONDAY = 4; // 1970-01-05(일 번호 4)가 월요일이다
+  const MONDAY = 4; // 1970-01-05(일 번호 4)가 월요일
   function dateTicks(min, max, maxTicks) {
     const first = Math.ceil(min);
     const last = Math.floor(max);
@@ -203,12 +214,10 @@
       if (ticks.length <= limit) return ticks;
       widest = ticks;
     }
-    // 몇 해에 걸친 좁은 차트: 해의 첫날 눈금을 고르게 솎는다.
     const stride = Math.ceil(widest.length / limit);
     return widest.filter((_, index) => index % stride === 0);
   }
 
-  // 눈금 글자. 해가 바뀌는 눈금에는 둘째 줄에 연도를 적는다. 축이 두 해에 걸치면 첫 눈금에도 적는다.
   function tickLabel(value, previous, spansYears) {
     const iso = dayIso(value);
     const year = yearOf(iso);
@@ -216,13 +225,9 @@
     return marksYear ? [fmtDateShort(iso), String(year)] : fmtDateShort(iso);
   }
 
-  // ---------- 주간 감량률 (2026-12-03) ----------
-  // 추세 체중(EWMA)의 7일 변화를 체중 대비 %로 본다. 양수가 감량이다. 기준(사용자가 정한 값):
-  // 주 1%를 넘으면 빠르다. 0.25% 미만이 3주 이어지면 정체다. 주 3회 이상 잰 주만 판정에 쓴다.
-  // 비공개 기록의 용량 분석(private-log.js)도 이 함수와 기준을 쓴다.
+  // ---------- 주간 감량률 ----------
   const WEEKLY_RULES = { fastPct: 1.0, plateauPct: 0.25, plateauWeeks: 3, minWeighInsPerWeek: 3 };
 
-  // 그 날이나 그 앞 3일 안의 추세값. 없으면 null.
   function trendOn(byDay, day) {
     for (let back = 0; back <= 3; back += 1) {
       const value = byDay.get(day - back);
@@ -233,7 +238,6 @@
 
   const trendByDay = (ewma) => new Map((ewma || []).filter((p) => Number.isFinite(p.valueKg)).map((p) => [dayNumber(p.date), p.valueKg]));
 
-  // 끝 날부터 7일씩 거슬러 주간 감량률(%)을 센다. weeks[0]이 가장 최근 주다.
   function weeklyLosses(ewma, endDay, weeks) {
     const byDay = trendByDay(ewma);
     const out = [];
@@ -250,7 +254,6 @@
     return Array.from({ length: weeks }, (_, i) => days.filter((d) => d <= endDay - 7 * i && d > endDay - 7 * (i + 1)).length);
   }
 
-  // 한 주의 상태. 측정이 모자란 주는 값이 있어도 판정하지 않는다(unknown).
   function weekState(lossPct, weighIns, rules = WEEKLY_RULES) {
     if (lossPct === null || weighIns < rules.minWeighInsPerWeek) return 'unknown';
     if (lossPct > rules.fastPct) return 'fast';
@@ -258,8 +261,6 @@
     return lossPct <= -rules.plateauPct ? 'gain' : 'flat';
   }
 
-  // 화면의 주간 감량률 패널이 쓰는 값. weeks[0]이 가장 최근 주다. endDay를 주지 않으면 요약의 마지막 날이다.
-  // plateau: true(정체) / false / null(측정이 모자라 판단할 수 없음). tooFast는 최근 주가 판정할 수 있고 1%를 넘었을 때다.
   function weeklyRate(summary, weeks = 4, endDay = null) {
     const daily = summary?.series?.daily || [];
     const ewma = summary?.series?.ewma || [];
@@ -290,6 +291,277 @@
     };
   }
 
+  // ---------- Clean Light 신규 순수 헬퍼 (Step 1 + Step 2) ----------
+
+  // 일별 실측을 ISO 주(월~일) 단위로 묶어 주간 평균 체중을 계산한다.
+  // rangeDays가 null/undefined이면 최근 8주, 숫자면 해당 일수 범위, 'all'이면 전체 주를 돌려준다.
+  function weeklyAverages(daily, rangeDays = null) {
+    if (!Array.isArray(daily) || !daily.length) return [];
+    const scoped = rangeDays == null ? daily : sliceByRange(daily, rangeDays);
+    const buckets = new Map();
+    for (const point of scoped) {
+      if (!point || typeof point.date !== 'string' || !Number.isFinite(point.valueKg)) continue;
+      const d = dayNumber(point.date);
+      const monday = d - ((((d - MONDAY) % 7) + 7) % 7);
+      let entry = buckets.get(monday);
+      if (!entry) {
+        entry = { monday, sum: 0, count: 0, minKg: point.valueKg, maxKg: point.valueKg, lastDate: point.date };
+        buckets.set(monday, entry);
+      }
+      entry.sum += point.valueKg;
+      entry.count += 1;
+      if (point.valueKg < entry.minKg) entry.minKg = point.valueKg;
+      if (point.valueKg > entry.maxKg) entry.maxKg = point.valueKg;
+      if (point.date > entry.lastDate) entry.lastDate = point.date;
+    }
+    const ordered = [...buckets.values()].sort((a, b) => a.monday - b.monday);
+    const sliced = rangeDays == null ? ordered.slice(-8) : ordered;
+    return sliced.map((b, index) => {
+      const weekStart = dayIso(b.monday);
+      const weekEnd = dayIso(b.monday + 6);
+      const avgKg = Math.round((b.sum / b.count) * 100) / 100;
+      const prev = index > 0 ? Math.round((sliced[index - 1].sum / sliced[index - 1].count) * 100) / 100 : null;
+      return {
+        weekStart,
+        weekEnd,
+        lastDate: b.lastDate,
+        label: fmtDateShort(weekStart),
+        avgKg,
+        minKg: Math.round(b.minKg * 100) / 100,
+        maxKg: Math.round(b.maxKg * 100) / 100,
+        count: b.count,
+        deltaPrevKg: prev === null ? null : Math.round((avgKg - prev) * 100) / 100,
+        isCurrent: index === sliced.length - 1,
+      };
+    });
+  }
+
+  // 체중(kg)과 신장(cm)으로 BMI와 간결한 구간 라벨을 계산한다.
+  function computeBmi(weightKg, heightCm) {
+    if (!Number.isFinite(weightKg) || !Number.isFinite(heightCm) || weightKg <= 0 || heightCm <= 0) return null;
+    const heightM = heightCm / 100;
+    const bmi = Math.round((weightKg / (heightM * heightM)) * 10) / 10;
+    const label = bmi < 18.5 ? '저체중'
+      : bmi < 23.0 ? '정상'
+      : bmi < 25.0 ? '과체중'
+      : bmi < 30.0 ? '비만 1단계'
+      : '비만 2단계 이상';
+    return { bmi, label };
+  }
+
+  const MILESTONES = [
+    {
+      pct: 20,
+      next: null,
+      headline: '시작 대비 20% 이상 감량을 달성했어요',
+      detail: '체중 변화가 큰 구간입니다. 골격근과 영양 균형을 꾸준히 점검하세요.',
+    },
+    {
+      pct: 15,
+      next: 20,
+      headline: '시작 대비 15% 감량 구간에 들어섰어요',
+      detail: '지방 위주 감량이 이어지도록 단백질과 근력 운동을 챙겨주세요.',
+    },
+    {
+      pct: 10,
+      next: 15,
+      headline: '시작 대비 10% 이상 감량했어요',
+      detail: '대사와 심혈관 지표 전반의 긍정적 변화가 기대되는 구간입니다.',
+    },
+    {
+      pct: 5,
+      next: 10,
+      headline: '시작 대비 5% 감량 마일스톤을 넘었어요',
+      detail: '혈당·혈압 등 대사 건강에 의미 있는 변화가 나타나는 구간입니다.',
+    },
+    {
+      pct: 3,
+      next: 5,
+      headline: '시작 대비 3% 감량을 넘어섰어요',
+      detail: '초기 감량 리듬이 자리 잡았습니다. 현재 페이스를 안정적으로 이어가세요.',
+    },
+  ];
+
+  // 시작 체중 대비 누적 감량률 마일스톤(3%, 5%, 10%, 15%, 20%) 판정 및 담백한 안내 문구.
+  function milestoneInsight(startKg, currentKg) {
+    if (!Number.isFinite(startKg) || !Number.isFinite(currentKg) || startKg <= 0) return null;
+    const lostKg = Math.round((startKg - currentKg) * 100) / 100;
+    const lossPct = Math.round(((lostKg / startKg) * 100) * 10) / 10;
+    for (const tier of MILESTONES) {
+      if (lossPct >= tier.pct) {
+        return {
+          milestonePct: tier.pct,
+          nextMilestonePct: tier.next,
+          lostKg,
+          lossPct,
+          headline: tier.headline,
+          detail: tier.detail,
+        };
+      }
+    }
+    if (lostKg > 0) {
+      const remainTo3 = Math.max(0.1, Math.round((startKg * 0.03 - lostKg) * 10) / 10);
+      return {
+        milestonePct: 0,
+        nextMilestonePct: 3,
+        lostKg,
+        lossPct,
+        headline: `시작 대비 ${lossPct.toFixed(1)}% 감량 중이에요`,
+        detail: `첫 마일스톤(3%)까지 ${remainTo3.toFixed(1)} kg 남았습니다.`,
+      };
+    }
+    return {
+      milestonePct: 0,
+      nextMilestonePct: 3,
+      lostKg,
+      lossPct,
+      headline: '시작 체중 근처에서 흐름을 기록 중이에요',
+      detail: '꾸준히 기록하면 주간 추세와 체성분 변화를 더 정확히 볼 수 있습니다.',
+    };
+  }
+
+  const round2 = (v) => Math.round(v * 100) / 100;
+
+  // 선택 기간 동안 감량된 체중을 지방 · 근육 · 그 밖(수분 등)으로 분해하고 3단계 판정을 돌려준다.
+  // seriesInput은 summary.series({ bodyComposition, ewma, daily }) 또는 bodyComposition 배열 모두 받는다.
+  function bodyCompositionBreakdown(seriesInput, rangeDays = 'all', endDate = null) {
+    const rawComp = Array.isArray(seriesInput) ? seriesInput : (seriesInput?.bodyComposition || []);
+    const ewmaList = Array.isArray(seriesInput) ? [] : (seriesInput?.ewma || []);
+    const dailyList = Array.isArray(seriesInput) ? [] : (seriesInput?.daily || []);
+
+    const sliced = sliceByRange(rawComp, rangeDays, endDate);
+    const valid = sliced.filter(
+      (p) => p && typeof p.date === 'string' && Number.isFinite(p.bodyFatKg) && Number.isFinite(p.muscleMassKg),
+    );
+    const hasEstimated = valid.some((p) => Boolean(p.estimated));
+
+    // 골격근 최근 2구간 연속 하락 여부(실측 우선, 없으면 전체 유효점 기준)
+    const measuredMuscle = valid.filter((p) => !p.estimated);
+    const muscleSample = measuredMuscle.length >= 3 ? measuredMuscle : valid;
+    let consecutiveMuscleDrop = false;
+    if (muscleSample.length >= 3) {
+      const tail = muscleSample.slice(-3);
+      consecutiveMuscleDrop = tail[2].muscleMassKg < tail[1].muscleMassKg - 0.05
+        && tail[1].muscleMassKg < tail[0].muscleMassKg - 0.05;
+    }
+
+    if (valid.length < 2) {
+      return {
+        status: 'insufficient',
+        fromDate: valid[0]?.date || null,
+        toDate: valid[valid.length - 1]?.date || null,
+        totalLossKg: null,
+        fatLossKg: null,
+        muscleLossKg: null,
+        otherLossKg: null,
+        fatSharePct: null,
+        muscleSharePct: null,
+        otherSharePct: null,
+        barPcts: { fat: 0, muscle: 0, other: 0 },
+        consecutiveMuscleDrop,
+        muscleGuard: consecutiveMuscleDrop,
+        hasEstimated,
+        tone: consecutiveMuscleDrop ? 'warn' : 'neutral',
+        verdict: consecutiveMuscleDrop
+          ? '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.'
+          : '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.',
+      };
+    }
+
+    const first = valid[0];
+    const last = valid[valid.length - 1];
+
+    const ewmaByDate = new Map(ewmaList.filter((p) => Number.isFinite(p?.valueKg)).map((p) => [p.date, p.valueKg]));
+    const dailyByDate = new Map(dailyList.filter((p) => Number.isFinite(p?.valueKg)).map((p) => [p.date, p.valueKg]));
+    const weightOf = (pt) => {
+      if (Number.isFinite(pt.weightKg)) return pt.weightKg;
+      if (ewmaByDate.has(pt.date)) return ewmaByDate.get(pt.date);
+      if (dailyByDate.has(pt.date)) return dailyByDate.get(pt.date);
+      if (Number.isFinite(pt.bodyFatPercent) && pt.bodyFatPercent > 0) {
+        return (pt.bodyFatKg / pt.bodyFatPercent) * 100;
+      }
+      return null;
+    };
+
+    const startW = weightOf(first);
+    const endW = weightOf(last);
+    const totalLossKg = Number.isFinite(startW) && Number.isFinite(endW) ? round2(startW - endW) : null;
+    const fatLossKg = round2(first.bodyFatKg - last.bodyFatKg);
+    const muscleLossKg = round2(first.muscleMassKg - last.muscleMassKg);
+
+    if (!Number.isFinite(totalLossKg) || totalLossKg < 0.5) {
+      return {
+        status: 'insufficient',
+        fromDate: first.date,
+        toDate: last.date,
+        totalLossKg,
+        fatLossKg,
+        muscleLossKg,
+        otherLossKg: Number.isFinite(totalLossKg) ? round2(totalLossKg - fatLossKg - muscleLossKg) : null,
+        fatSharePct: null,
+        muscleSharePct: null,
+        otherSharePct: null,
+        barPcts: { fat: 0, muscle: 0, other: 0 },
+        consecutiveMuscleDrop,
+        muscleGuard: consecutiveMuscleDrop,
+        hasEstimated,
+        tone: consecutiveMuscleDrop ? 'warn' : 'neutral',
+        verdict: consecutiveMuscleDrop
+          ? '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.'
+          : '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.',
+      };
+    }
+
+    const otherLossKg = round2(totalLossKg - fatLossKg - muscleLossKg);
+    const fatSharePct = Math.round(((fatLossKg / totalLossKg) * 100) * 10) / 10;
+    const muscleSharePct = Math.round(((muscleLossKg / totalLossKg) * 100) * 10) / 10;
+    const otherSharePct = Math.round((100 - fatSharePct - muscleSharePct) * 10) / 10;
+
+    const barFat = Math.max(0, fatLossKg);
+    const barMuscle = Math.max(0, muscleLossKg);
+    const barOther = Math.max(0, otherLossKg);
+    const barSum = barFat + barMuscle + barOther || 1;
+    const barPcts = {
+      fat: Math.round((barFat / barSum) * 1000) / 10,
+      muscle: Math.round((barMuscle / barSum) * 1000) / 10,
+      other: Math.round((barOther / barSum) * 1000) / 10,
+    };
+
+    let tone = 'ok';
+    let verdict = '체수분·글리코겐 변동이 함께 섞여 있어요. 2주 이상 추세로 지켜보세요.';
+    let muscleGuard = false;
+    if (muscleSharePct > 25 || consecutiveMuscleDrop) {
+      tone = 'warn';
+      verdict = '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.';
+      muscleGuard = true;
+    } else if (fatSharePct >= 75) {
+      tone = 'good';
+      verdict = '지방 위주로 잘 빠지고 있어요.';
+    } else if (fatSharePct >= 60) {
+      tone = 'ok';
+      verdict = '전반적으로 양호해요. 단백질·근력 운동을 챙겨주세요.';
+    }
+
+    return {
+      status: 'ok',
+      fromDate: first.date,
+      toDate: last.date,
+      totalLossKg,
+      fatLossKg,
+      muscleLossKg,
+      otherLossKg,
+      fatSharePct,
+      muscleSharePct,
+      otherSharePct,
+      barPcts,
+      consecutiveMuscleDrop,
+      muscleGuard,
+      hasEstimated,
+      tone,
+      verdict,
+    };
+  }
+
   window.GWAppHelpers = {
     THEME,
     WEEKLY_RULES,
@@ -298,6 +570,10 @@
     weighInsPerWeek,
     weekState,
     weeklyRate,
+    weeklyAverages,
+    computeBmi,
+    milestoneInsight,
+    bodyCompositionBreakdown,
     fmtKg,
     fmtKgBare,
     fmtWeekly,

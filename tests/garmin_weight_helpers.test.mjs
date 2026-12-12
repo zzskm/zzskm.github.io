@@ -176,3 +176,171 @@ test('sliceByRange는 기준 끝 날짜를 주면 성긴 계열도 체중 기간
     ['2030-01-01', '2030-01-15', '2030-02-01', '2030-02-10'],
   );
 });
+
+// ---------- Clean Light 순수 헬퍼 (Step 1 + Step 2) ----------
+const { weeklyAverages, computeBmi, milestoneInsight, bodyCompositionBreakdown } = helpers;
+
+test('weeklyAverages는 ISO 주(월~일) 단위로 묶고 기본 8주 제한과 기간 필터를 따른다', () => {
+  assert.deepEqual(plainOf(weeklyAverages([])), []);
+  // 2030-01-07(월)부터 10주간 매일 측정(주마다 0.5kg 감소, 수요일은 결측)
+  const startMs = Date.UTC(2030, 0, 7);
+  const daily = [];
+  for (let w = 0; w < 10; w += 1) {
+    for (let d = 0; d < 7; d += 1) {
+      const isoDate = new Date(startMs + (w * 7 + d) * 86400000).toISOString().slice(0, 10);
+      daily.push({ date: isoDate, valueKg: d === 2 ? null : 90.0 - w * 0.5 });
+    }
+  }
+  const defaultEight = plainOf(weeklyAverages(daily));
+  assert.equal(defaultEight.length, 8);
+  assert.equal(defaultEight[0].weekStart, '2030-01-21');
+  assert.equal(defaultEight[0].avgKg, 89.0);
+  assert.equal(defaultEight[0].count, 6);
+  assert.equal(defaultEight[0].deltaPrevKg, null);
+  assert.equal(defaultEight[0].isCurrent, false);
+  assert.equal(defaultEight[7].weekStart, '2030-03-11');
+  assert.equal(defaultEight[7].avgKg, 85.5);
+  assert.equal(defaultEight[7].deltaPrevKg, -0.5);
+  assert.equal(defaultEight[7].isCurrent, true);
+
+  const allWeeks = plainOf(weeklyAverages(daily, 'all'));
+  assert.equal(allWeeks.length, 10);
+  assert.equal(allWeeks[0].weekStart, '2030-01-07');
+
+  const thirty = plainOf(weeklyAverages(daily, 30));
+  assert.ok(thirty.length >= 4 && thirty.length <= 6, `unexpected 30d week count: ${thirty.length}`);
+  assert.equal(thirty[thirty.length - 1].isCurrent, true);
+});
+
+test('computeBmi는 BMI와 구간 라벨을 계산하고 잘못된 입력에는 null을 돌려준다', () => {
+  assert.equal(computeBmi(null, 175), null);
+  assert.equal(computeBmi(80, 0), null);
+  assert.equal(computeBmi(-70, 175), null);
+  assert.deepEqual(plainOf(computeBmi(55, 175)), { bmi: 18.0, label: '저체중' });
+  assert.deepEqual(plainOf(computeBmi(65, 175)), { bmi: 21.2, label: '정상' });
+  assert.deepEqual(plainOf(computeBmi(73, 175)), { bmi: 23.8, label: '과체중' });
+  assert.deepEqual(plainOf(computeBmi(82, 175)), { bmi: 26.8, label: '비만 1단계' });
+  assert.deepEqual(plainOf(computeBmi(95, 175)), { bmi: 31.0, label: '비만 2단계 이상' });
+});
+
+test('milestoneInsight는 3/5/10/15/20% 마일스톤과 초기·유지 구간을 판정한다', () => {
+  assert.equal(milestoneInsight(null, 80), null);
+  assert.equal(milestoneInsight(0, 80), null);
+
+  for (const [currentKg, expectedPct, nextPct] of [
+    [97.0, 3, 5],
+    [95.0, 5, 10],
+    [90.0, 10, 15],
+    [85.0, 15, 20],
+    [80.0, 20, null],
+  ]) {
+    const m = plainOf(milestoneInsight(100, currentKg));
+    assert.equal(m.milestonePct, expectedPct);
+    assert.equal(m.nextMilestonePct, nextPct);
+    assert.equal(m.lostKg, 100 - currentKg);
+    assert.ok(!/CDC|WHO/i.test(`${m.headline} ${m.detail}`), 'no unsourced guideline claims');
+  }
+
+  const early = plainOf(milestoneInsight(100, 98.5));
+  assert.equal(early.milestonePct, 0);
+  assert.equal(early.nextMilestonePct, 3);
+  assert.match(early.headline, /1\.5% 감량 중/);
+  assert.match(early.detail, /1\.5 kg 남았습니다/);
+
+  const flat = plainOf(milestoneInsight(100, 100.2));
+  assert.equal(flat.milestonePct, 0);
+  assert.equal(flat.headline, '시작 체중 근처에서 흐름을 기록 중이에요');
+});
+
+test('bodyCompositionBreakdown은 3단계 판정, 연속 근손실 경보(muscleGuard), 0.5kg 미만 중립을 구분한다', () => {
+  // 1) 지방 위주 감량 (>=75%): good, muscleGuard=false
+  const good = plainOf(bodyCompositionBreakdown({
+    ewma: [
+      { date: '2030-01-01', valueKg: 90.0 },
+      { date: '2030-02-01', valueKg: 86.0 },
+    ],
+    bodyComposition: [
+      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.0, estimated: false },
+      { date: '2030-01-15', bodyFatKg: 28.4, muscleMassKg: 35.0, estimated: true },
+      { date: '2030-02-01', bodyFatKg: 26.8, muscleMassKg: 34.8, estimated: false },
+    ],
+  }, 'all'));
+  assert.equal(good.status, 'ok');
+  assert.equal(good.totalLossKg, 4.0);
+  assert.equal(good.fatSharePct, 80);
+  assert.equal(good.muscleSharePct, 5);
+  assert.equal(good.tone, 'good');
+  assert.equal(good.muscleGuard, false);
+  assert.equal(good.hasEstimated, true);
+  assert.equal(good.verdict, '지방 위주로 잘 빠지고 있어요.');
+
+  // 2) 양호 구간 (60~74%): ok, muscleGuard=false
+  const ok = plainOf(bodyCompositionBreakdown({
+    ewma: [
+      { date: '2030-01-01', valueKg: 90.0 },
+      { date: '2030-02-01', valueKg: 86.0 },
+    ],
+    bodyComposition: [
+      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.0, estimated: false },
+      { date: '2030-01-15', bodyFatKg: 28.6, muscleMassKg: 35.0, estimated: false },
+      { date: '2030-02-01', bodyFatKg: 27.4, muscleMassKg: 34.4, estimated: false },
+    ],
+  }, 'all'));
+  assert.equal(ok.status, 'ok');
+  assert.equal(ok.fatSharePct, 65);
+  assert.equal(ok.muscleSharePct, 15);
+  assert.equal(ok.tone, 'ok');
+  assert.equal(ok.muscleGuard, false);
+  assert.equal(ok.verdict, '전반적으로 양호해요. 단백질·근력 운동을 챙겨주세요.');
+
+  // 3) 근육 감량 비중 > 25%: warn, muscleGuard=true
+  const highMuscleLoss = plainOf(bodyCompositionBreakdown({
+    ewma: [
+      { date: '2030-01-01', valueKg: 90.0 },
+      { date: '2030-02-01', valueKg: 86.0 },
+    ],
+    bodyComposition: [
+      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.0, estimated: false },
+      { date: '2030-02-01', bodyFatKg: 27.6, muscleMassKg: 33.8, estimated: false },
+    ],
+  }, 'all'));
+  assert.equal(highMuscleLoss.status, 'ok');
+  assert.equal(highMuscleLoss.muscleSharePct, 30);
+  assert.equal(highMuscleLoss.tone, 'warn');
+  assert.equal(highMuscleLoss.muscleGuard, true);
+  assert.equal(highMuscleLoss.verdict, '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.');
+
+  // 4) 근육 감량 비중 <= 25%여도 최근 골격근 2구간 연속 하락 시 consecutiveMuscleDrop + muscleGuard=true
+  const consecutiveDrop = plainOf(bodyCompositionBreakdown({
+    ewma: [
+      { date: '2030-01-01', valueKg: 90.0 },
+      { date: '2030-02-01', valueKg: 86.0 },
+    ],
+    bodyComposition: [
+      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.0, estimated: false },
+      { date: '2030-01-15', bodyFatKg: 28.4, muscleMassKg: 34.8, estimated: false },
+      { date: '2030-02-01', bodyFatKg: 26.8, muscleMassKg: 34.5, estimated: false },
+    ],
+  }, 'all'));
+  assert.equal(consecutiveDrop.status, 'ok');
+  assert.equal(consecutiveDrop.muscleSharePct, 12.5);
+  assert.equal(consecutiveDrop.consecutiveMuscleDrop, true);
+  assert.equal(consecutiveDrop.muscleGuard, true);
+  assert.equal(consecutiveDrop.tone, 'warn');
+
+  // 5) 총 감량 < 0.5kg 중립 케이스
+  const smallLoss = plainOf(bodyCompositionBreakdown({
+    ewma: [
+      { date: '2030-01-01', valueKg: 90.0 },
+      { date: '2030-01-10', valueKg: 89.7 },
+    ],
+    bodyComposition: [
+      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.0, estimated: false },
+      { date: '2030-01-10', bodyFatKg: 29.8, muscleMassKg: 35.0, estimated: false },
+    ],
+  }, 'all'));
+  assert.equal(smallLoss.status, 'insufficient');
+  assert.equal(smallLoss.tone, 'neutral');
+  assert.equal(smallLoss.muscleGuard, false);
+  assert.equal(smallLoss.verdict, '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.');
+});

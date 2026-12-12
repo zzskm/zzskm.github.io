@@ -1,28 +1,38 @@
 'use strict';
 
 (() => {
-  // 수집 결과는 zzskm/feeds가 낸다(같은 출처). 복호화 이름(SUMMARY_SITE_NAME)은 옮기기 전 그대로다.
   const SUMMARY_URL = '../feeds/garmin-weight/data/summary.json';
   const CONFIG_URL = './config.json';
   const SUMMARY_SITE_NAME = 'garmin-weight/data/summary.json';
   const CONFIG_SITE_NAME = 'garmin-weight/config.json';
+  const DATA_CACHE = 'gw-data-v2';
+
   const isVaultEnvelope = (value) => Boolean(value && typeof value === 'object' && value.v === 2 && value.alg === 'A256GCM');
+  const SYNC_LATE_HOURS = 24;
+  const STALE_MEASUREMENT_DAYS = 3;
+  const TICK_SPACING_PX = 58;
+  const MAX_TICKS = 10;
+
   let encryptedMode = false;
   let gateMounted = false;
-  // 예약 수집은 하루 4회(2026-12-03 전에는 2회)이고 실행이 몇 시간씩 밀린다. 2회일 때 성공 간격의 최댓값이 23.3시간이었으므로
-  // 24시간이 넘으면 한 번 이상 수집에 실패한 것으로 본다.
-  const SYNC_LATE_HOURS = 24;
-  // 마지막 체중 측정 뒤 이만큼 지나면 측정이 끊긴 것으로 본다. 요약의 인사이트(sync_modeling.py)와 같은 기준이다.
-  const STALE_MEASUREMENT_DAYS = 3;
+  let lastFingerprint = null;
 
   const state = {
     summary: null,
     config: null,
-    range: 60,
+    range: 90,
+    chartMode: 'weekly',
     scenario: 'base',
-    // index.html의 칩 기본값(14일 평균은 꺼짐, 골격근은 켜짐)과 같아야 한다.
-    visible: { ma7: true, ma14: false, prediction: true, muscle: true },
-    chart: null,
+    charts: {
+      weight: null,
+      bodyComp: null,
+      forecast: null,
+    },
+    readoutData: {
+      weight: null,
+      bodyComp: null,
+      forecast: null,
+    },
   };
 
   const el = (id) => document.getElementById(id);
@@ -50,27 +60,87 @@
     forecastWeeks,
     dateTicks,
     tickLabel,
+    weeklyAverages,
+    computeBmi,
+    milestoneInsight,
+    bodyCompositionBreakdown,
   } = window.GWAppHelpers;
 
-  // 날짜에 연도를 붙일지 정하는 기준일: 요약의 마지막 날이다. 이 해와 다른 해의 날짜에만 연도가 붙는다.
+  const prefersReducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
   const referenceDate = () => {
     const daily = state.summary?.series?.daily || [];
     return daily.length ? daily[daily.length - 1].date : null;
   };
 
-  function setText(id, v) { const n = el(id); if (n) n.textContent = v; }
+  function setText(id, value) {
+    const node = el(id);
+    if (node) node.textContent = value;
+  }
 
+  function makeEl(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function canonicalCacheUrl(relPath) {
+    const url = new URL(relPath, window.location.href);
+    url.search = '';
+    return url.toString();
+  }
+
+  function payloadFingerprint(summaryObj, configObj) {
+    return `${summaryObj?.generatedAt || ''}|${JSON.stringify(summaryObj?.current || null)}|${JSON.stringify(summaryObj?.goal || null)}|${JSON.stringify(configObj || null)}`;
+  }
+
+  // 고정 상단 Readout 바 렌더링(손가락 가림 없음, narrated-UI 금지)
+  function renderReadoutBar(containerId, dateText, items) {
+    const host = el(containerId);
+    if (!host) return;
+    if (!dateText && (!items || !items.length)) {
+      host.replaceChildren();
+      return;
+    }
+    const dateSpan = makeEl('span', 'readout-date', dateText || '');
+    const valuesWrap = makeEl('span', 'readout-values');
+    (items || []).forEach((item) => {
+      const cls = item.tone ? `readout-item readout-item--${item.tone}` : 'readout-item';
+      const wrap = makeEl('span', cls);
+      if (item.label) wrap.appendChild(makeEl('span', 'readout-item-label', item.label));
+      wrap.appendChild(makeEl('span', 'readout-item-val', item.value));
+      valuesWrap.appendChild(wrap);
+    });
+    host.replaceChildren(dateSpan, valuesWrap);
+  }
+
+  function fmtSignedKg(delta, digits = 1) {
+    if (!Number.isFinite(delta)) return '–';
+    const mag = Math.abs(delta).toFixed(digits);
+    if (Number(mag) === 0) return `±${mag} kg`;
+    return `${delta > 0 ? '+' : '−'}${mag} kg`;
+  }
+
+  function fmtRangeLabel(rangeVal) {
+    if (rangeVal === 'all') return '전체 기간';
+    if (rangeVal === 30) return '최근 1개월';
+    if (rangeVal === 90) return '최근 3개월';
+    if (rangeVal === 180) return '최근 6개월';
+    return `최근 ${rangeVal}일`;
+  }
+
+  // ====================== L1: HERO & INSIGHT ======================
   function renderHero() {
     const s = state.summary;
     const cfg = state.config;
     const daily = s.series?.daily || [];
     const start = firstValidDaily(daily);
     const last = lastValidDaily(daily);
-    const target = cfg?.targetWeightKg ?? 80;
+    const target = Number.isFinite(Number(cfg?.targetWeightKg)) ? Number(cfg.targetWeightKg) : (s.goal?.targetWeightKg ?? 80);
 
     const diagnostics = s.modelDiagnostics || {};
     const confidence = diagnostics.confidence || {};
-    // modelDiagnostics.coverage(측정일 수)와 최상위 coverage(마지막 측정 경과일 포함)는 키가 다르다.
     const coverage = diagnostics.coverage || s.coverage || {};
     const topCoverage = s.coverage || {};
     const bt14 = diagnostics.backtest?.['14d'];
@@ -82,19 +152,23 @@
     const trendKg = Number.isFinite(current.weightEwmaKg) ? current.weightEwmaKg : null;
     const weeklyChange = Number.isFinite(rolling.lossRateDetail?.blended) ? rolling.lossRateDetail.blended : null;
     const confidenceLevel = confidence.level || 'low';
-    const confidenceLabel = confidence.label || '낮음';
-    // 3개월 예측이 "변화 없음"보다 나은지는 신뢰도 등급과 따로 본다(재검토 MD5). ok가 아니면 장기 값에 표시를 붙인다.
     const longRangeCaveat = hasData && diagnostics.longRange && diagnostics.longRange.status !== 'ok';
 
     const startVal = start ? start.valueKg : null;
     const lastVal = last ? last.valueKg : null;
-    setText('currentWeight', fmtKgBare(s.current?.weightKg));
-
-    // weeklyLossKg 계열은 양수 = 감량. 표시할 땐 체중 변화 방향(감량 = −)으로 뒤집는다.
-    setText('heroWeeklyChange', Number.isFinite(weeklyChange) ? `${fmtWeekly(weeklyChange)} kg/주` : '–');
-    setText('predictionConfidence', confidenceLabel);
-    setText('predictionError', bt14?.status === 'ok' && Number.isFinite(bt14.maeKg) ? `±${bt14.maeKg.toFixed(2)} kg (14일 MAE)` : '–');
+    setText('currentWeight', fmtKgBare(current.weightKg));
     setText('trendWeight', Number.isFinite(trendKg) ? `${trendKg.toFixed(1)} kg` : '–');
+
+    // BMI: 백엔드 current.bmi 우선, 없으면 config.heightCm으로 계산
+    const bmiComputed = computeBmi(current.weightKg, Number(cfg?.heightCm));
+    const bmiVal = Number.isFinite(current.bmi) ? current.bmi : (bmiComputed ? bmiComputed.bmi : null);
+    const bmiTier = Number.isFinite(bmiVal)
+      ? (bmiVal < 18.5 ? '저체중' : bmiVal < 23.0 ? '정상' : bmiVal < 25.0 ? '과체중' : bmiVal < 30.0 ? '비만 1단계' : '비만 2단계 이상')
+      : '';
+    setText('bmiValue', Number.isFinite(bmiVal) ? bmiVal.toFixed(1) : '–');
+    setText('bmiLabel', bmiTier);
+
+    setText('heroWeeklyChange', Number.isFinite(weeklyChange) ? `${fmtWeekly(weeklyChange)} kg/주` : '–');
     {
       const remaining = s.goal?.remainingKg;
       setText('toTarget', !Number.isFinite(remaining) ? '–' : remaining <= 0 ? '도달' : `${remaining.toFixed(1)} kg`);
@@ -105,49 +179,30 @@
       const etaDate = s.goal?.etaDate ? fmtDateShort(s.goal.etaDate, referenceDate()) : null;
       const parts = [etaDate, etaDate ? fmtEtaRange(s.goal) : null];
       if (longRangeCaveat && ['date', 'beyond'].includes(s.goal?.etaStatus)) parts.push('장기 추정');
-      // 도달일은 느린 감량률(28일·56일 기울기)로 정한다(재검토 MD2). 그래서 주간 변화는 감량인데 도달일이 없거나,
-      // 주간 변화는 증량인데 도달일이 있는 날이 생긴다. 도달일이 없을 때와 주간 변화와 어긋날 때 그 기준을 적는다.
       const slowBasis = Boolean(rolling.lossRateDetail?.longRangeApplied);
       const etaStatus = s.goal?.etaStatus;
       const againstWeeklyChange = ['date', 'beyond'].includes(etaStatus) && Number.isFinite(weeklyChange) && weeklyChange <= 0;
-      if (slowBasis && (etaStatus === 'no_loss' || againstWeeklyChange)) parts.push('최근 4~8주 추세 기준');
-      setText('etaSub', parts.filter(Boolean).join(' · ') || '–');
-      const etaCell = el('etaValue')?.closest('.stat-cell');
-      if (etaCell) {
-        if (slowBasis) etaCell.title = '목표 도달일과 3개월 값은 최근 4~8주의 추세(28일·56일 기울기의 평균)로 계산합니다.';
-        else etaCell.removeAttribute('title');
+      if (slowBasis && (etaStatus === 'no_loss' || againstWeeklyChange)) parts.push('장기 추세 기준');
+      setText('etaSub', parts.filter(Boolean).join(' · '));
+    }
+
+    // 마지막 측정 경과일 & stale Guardrail 처리
+    const daysSince = measurementAgeDays(topCoverage);
+    const isStale = Number.isFinite(daysSince) && daysSince >= STALE_MEASUREMENT_DAYS;
+    const heroNode = document.querySelector('.hero');
+    if (heroNode) heroNode.dataset.stale = isStale ? 'true' : 'false';
+    const elLast = el('lastEntry');
+    if (elLast) {
+      if (Number.isFinite(daysSince)) {
+        elLast.textContent = daysSince <= 0 ? '오늘' : `${Math.round(daysSince)}일 전`;
+      } else if (last?.date) {
+        elLast.textContent = fmtDateShort(last.date);
+      } else {
+        elLast.textContent = '–';
       }
     }
 
-    setText('bodyFat', Number.isFinite(current.bodyFatPercent) ? current.bodyFatPercent.toFixed(1) : '–');
-    setText('bodyFatDelta', Number.isFinite(current.bodyFatDelta30d)
-      ? `${current.bodyFatDelta30d > 0 ? '+' : ''}${current.bodyFatDelta30d.toFixed(1)}%p / 30일` : '');
-    setText('visceralFat', Number.isFinite(current.visceralFat) ? String(current.visceralFat) : '–');
-    setText('muscleMass', Number.isFinite(current.muscleMassKg) ? current.muscleMassKg.toFixed(1) : '–');
-    setText('muscleMassDelta', Number.isFinite(current.muscleMassDelta30d)
-      ? `${current.muscleMassDelta30d > 0 ? '+' : current.muscleMassDelta30d < 0 ? '−' : '±'}${Math.abs(current.muscleMassDelta30d).toFixed(1)}kg / 30일` : '');
-    setText('restingHr', Number.isFinite(rolling.last7RestingHrAvg) ? String(Math.round(rolling.last7RestingHrAvg)) : '–');
-    {
-      const elLast = el('lastEntry');
-      if (elLast) {
-        const daysSince = measurementAgeDays(topCoverage);
-        // 측정이 사흘 넘게 끊기면 큰 숫자가 오래된 값이라는 것을 위쪽 표시와 숫자 색으로 알린다(동기화 표시의 기준과 같다).
-        const hero = document.querySelector('.hero');
-        if (hero) hero.dataset.stale = Number.isFinite(daysSince) && daysSince >= STALE_MEASUREMENT_DAYS ? 'true' : 'false';
-        if (Number.isFinite(daysSince)) {
-          elLast.textContent = daysSince <= 0 ? '오늘' : `${Math.round(daysSince)}일 전`;
-        } else if (last?.date) {
-          elLast.textContent = fmtDateShort(last.date);
-        } else {
-          elLast.textContent = '–';
-        }
-      }
-    }
-
-    const measured = coverage.measuredDays ?? coverage.last30Measured ?? 0;
-    const total = coverage.totalDays ?? coverage.last30Total ?? 30;
-    const pct = coverage.pct ?? coverage.last30Pct ?? 0;
-
+    // 상태 배지
     const badge = el('statusBadge');
     const reason = el('statusReason');
     const trendDir = diagnostics.trend?.direction;
@@ -157,101 +212,134 @@
         : trendDir === 'gaining' ? '증량 중'
         : trendDir === 'warming_up' ? '추세 판단 중'
         : '유지';
-      badge.className = `hero-badge hero-badge--${!hasData ? 'neutral' : trendDir === 'losing' ? 'losing' : trendDir === 'gaining' ? 'gaining' : 'neutral'}`;
+      badge.className = `status-badge status-badge--${
+        !hasData ? 'neutral'
+          : trendDir === 'losing' ? 'primary'
+          : trendDir === 'gaining' ? 'fat'
+          : 'neutral'
+      }`;
     }
     if (reason) {
       reason.textContent = !hasData ? '체중 기록이 아직 없습니다'
-        : confidenceLevel === 'low' ? '신뢰도 낮음 · 참고용' : '추세 관찰 중';
+        : confidenceLevel === 'low' ? '신뢰도 낮음 · 참고용' : '';
     }
 
-    // 진행률은 "목표까지"(goal.remainingKg)과 같은 기준인 추세 체중으로 계산한다. 일별 실측은 수분 변동이 크다.
+    // 목표 진행률 바 (transform: scaleX 전용)
     const progressKg = Number.isFinite(trendKg) ? trendKg : lastVal;
+    const fillNode = el('heroProgressFill');
+    const barNode = el('heroProgressBar');
     if (Number.isFinite(startVal) && Number.isFinite(progressKg) && Number.isFinite(target)) {
       const totalKg = startVal - target;
       const done = startVal - progressKg;
-      // 추세가 목표 이하면 100%다. 시작 체중이 이미 목표 아래였던 경우도 "도달"과 함께 0%로 나오지 않게 한다.
       const pctGoal = progressKg <= target ? 100 : (totalKg > 0 ? Math.max(0, Math.min(100, (done / totalKg) * 100)) : 0);
-      setText('goalProgressBig', `${pctGoal.toFixed(0)}%`);
-      el('heroProgressFill').style.width = pctGoal + '%';
-      el('heroProgressMarker').style.left = pctGoal + '%';
       setText('heroProgressStart', `시작 ${fmtKgBare(startVal)} kg`);
       setText('heroProgressTarget', `목표 ${fmtKgBare(target)} kg`);
+      setText('heroProgressDelta', `누적 ${done >= 0 ? '−' : '+'}${Math.abs(done).toFixed(1)} kg`);
+      setText('goalProgressBig', `${pctGoal.toFixed(0)}% 달성`);
+      if (fillNode) fillNode.style.transform = `scaleX(${(pctGoal / 100).toFixed(4)})`;
+      if (barNode) barNode.setAttribute('aria-valuenow', String(Math.round(pctGoal)));
+    } else {
+      setText('heroProgressStart', '시작 –');
+      setText('heroProgressTarget', Number.isFinite(target) ? `목표 ${fmtKgBare(target)} kg` : '목표 –');
+      setText('heroProgressDelta', '누적 –');
+      setText('goalProgressBig', '–');
+      if (fillNode) fillNode.style.transform = 'scaleX(0)';
+      if (barNode) barNode.setAttribute('aria-valuenow', '0');
     }
 
-    const rangeVal = s.rolling?.last7WeightRangeKg;
-    setText('summaryRangeBox', Number.isFinite(rangeVal) ? `${rangeVal.toFixed(1)} kg` : '–');
-    // 분모와 점은 백엔드가 센 창과 같아야 한다. 창은 완료된 날 30일이고 오늘은 들어가지 않는다(coverage.windowStart~windowEnd).
-    // 창 날짜가 없는 예전 요약에서만 마지막 total일을 그린다.
-    setText('summaryCoverageText', `${measured}/${total}`);
+    // L1 마일스톤 & 측정 공백 인사이트 카드
+    renderInsightCard(s, startVal, progressKg, isStale, daysSince);
+
+    // 체성분 핵심 수치 (소문자 단위)
+    setText('muscleMass', Number.isFinite(current.muscleMassKg) ? current.muscleMassKg.toFixed(1) : '–');
+    setText('muscleMassDelta', Number.isFinite(current.muscleMassDelta30d)
+      ? `${fmtSignedKg(current.muscleMassDelta30d)} · 30일 대비` : '');
+
+    const bodyFatKgVal = Number.isFinite(current.bodyFatKg)
+      ? current.bodyFatKg
+      : (Number.isFinite(current.weightKg) && Number.isFinite(current.bodyFatPercent)
+        ? Math.round((current.weightKg * current.bodyFatPercent / 100) * 10) / 10
+        : null);
+    setText('bodyFatKg', Number.isFinite(bodyFatKgVal) ? bodyFatKgVal.toFixed(1) : '–');
+    setText('bodyFatKgDelta', Number.isFinite(current.bodyFatKgDelta30d)
+      ? `${fmtSignedKg(current.bodyFatKgDelta30d)} · 30일 대비` : '');
+
+    setText('bodyFat', Number.isFinite(current.bodyFatPercent) ? current.bodyFatPercent.toFixed(1) : '–');
+    setText('bodyFatDelta', Number.isFinite(current.bodyFatDelta30d)
+      ? `${current.bodyFatDelta30d > 0 ? '+' : current.bodyFatDelta30d < 0 ? '−' : '±'}${Math.abs(current.bodyFatDelta30d).toFixed(1)}%p · 30일 대비` : '');
+
+    setText('visceralFat', Number.isFinite(current.visceralFat) ? String(current.visceralFat) : '–');
+
+    // Garmin 7일 활동 방어 지표
+    setText('stepsAvg', Number.isFinite(rolling.last7StepsAvg) ? (rolling.last7StepsAvg / 1000).toFixed(1) : '0.0');
+    setText('exerciseMinutes', String(Math.round(rolling.last7ExerciseMinutes ?? 0)));
+    setText('activeDays', String(rolling.last7ActiveDays ?? 0));
+    setText('restingHr', Number.isFinite(rolling.last7RestingHrAvg) ? String(Math.round(rolling.last7RestingHrAvg)) : '–');
+
+    // L3 모델 진단 영역 수치
+    const measured = coverage.measuredDays ?? coverage.last30Measured ?? 0;
+    const total = coverage.totalDays ?? coverage.last30Total ?? 30;
+    const pct = coverage.pct ?? coverage.last30Pct ?? 0;
+    setText('summaryCoverageText', `${measured}/${total}일`);
     setText('summaryCoveragePct', `(${pct}%)`);
     const windowDays = topCoverage.windowStart && topCoverage.windowEnd
       ? daily.filter((p) => p.date >= topCoverage.windowStart && p.date <= topCoverage.windowEnd)
       : (total > 0 ? daily.slice(-total) : []);
     drawCoverageDots('summaryDots', windowDays);
 
+    setText('summaryRangeBox', Number.isFinite(rolling.last7WeightRangeKg) ? `${rolling.last7WeightRangeKg.toFixed(1)} kg` : '–');
     const trend7 = trendWindows['7d']?.weeklyLossKg;
     const trend28 = trendWindows['28d']?.weeklyLossKg;
-    // 표시 컨벤션: 체중 변화 방향 (감량 = −). weeklyLossKg는 양수 = 감량.
-    const trend7Text = Number.isFinite(trend7) ? `${fmtWeekly(trend7)}/주` : '–';
-    const trend28Text = Number.isFinite(trend28) ? `${fmtWeekly(trend28)}/주` : '–';
-    const maeText = bt14?.status === 'ok' && Number.isFinite(bt14.maeKg) ? `${bt14.maeKg.toFixed(2)} kg` : '–';
-    setText('summaryChange7d', trend7Text);
-    setText('summaryChange28d', trend28Text);
-    setText('summaryMae14d', maeText);
+    setText('summaryChange7d', Number.isFinite(trend7) ? `${fmtWeekly(trend7)} kg/주` : '–');
+    setText('summaryChange28d', Number.isFinite(trend28) ? `${fmtWeekly(trend28)} kg/주` : '–');
+    setText('summaryMae14d', bt14?.status === 'ok' && Number.isFinite(bt14.maeKg) ? `${bt14.maeKg.toFixed(2)} kg` : '–');
 
-    const minutes = s.rolling?.last7ExerciseMinutes ?? 0;
-    setText('exerciseMinutes', Math.round(minutes));
-    setText('activeDays', `${s.rolling?.last7ActiveDays ?? 0}`);
-    setText('stepsAvg', ((s.rolling?.last7StepsAvg ?? 0) / 1000).toFixed(1));
-
-    const sc = s.predictions?.scenarios || {};
-    setText('scenarioOpt', sc.optimistic ? fmtKgBare(sc.optimistic.threeMonthWeightKg) : '–');
-    setText('scenarioBase', sc.base ? fmtKgBare(sc.base.threeMonthWeightKg) : '–');
-    setText('scenarioCon', sc.conservative ? fmtKgBare(sc.conservative.threeMonthWeightKg) : '–');
-
-    [['optimistic','scenarioOptDesc'],['base','scenarioBaseDesc'],['conservative','scenarioConDesc']].forEach(([key, descId]) => {
-      const data = sc[key];
-      const card = document.querySelector(`.scenario[data-scenario="${key}"]`);
-      if (card && data?.description) card.setAttribute('title', data.description);
-      setText(descId, data?.description ?? '');
-    });
-
-    const insightCard = el('insightCard');
-    if (insightCard) insightCard.hidden = !(s.insight?.headline);
-    setText('insightHeadline', s.insight?.headline ?? '');
-    // headline은 lines[0]이므로 나머지 문장만 덧붙인다.
-    setText('insightLines', (s.insight?.lines || []).slice(1).join(' '));
-
-    renderScenarioSparklines(s);
     renderModelStrip(s);
+    renderScenarioSummary(s);
+    renderLossBreakdown();
   }
 
-  // F6: 시나리오 카드마다 자기 예측 곡선(13점)을 그린다. 세 카드가 같은 세로 범위를 써서 차이가 보인다.
-  function renderScenarioSparklines(s) {
-    const keys = ['optimistic', 'base', 'conservative'];
-    const colors = { optimistic: '#A0522D', base: '#3C2F2F', conservative: '#A89F99' };
-    const curves = Object.fromEntries(keys.map((k) => [k, scenarioSeries(s, k).map((p) => p.valueKg).filter(Number.isFinite)]));
-    const all = keys.flatMap((k) => curves[k]);
-    if (!all.length) return;
-    const maxV = Math.max(...all);
-    const minV = Math.min(...all);
-    const range = maxV - minV || 1;
-    const W = 100, H = 22, PAD = 1;
-    keys.forEach((key) => {
-      const svg = document.querySelector(`.scenario-sparkline[data-spark="${key}"]`);
-      const vals = curves[key];
-      if (!svg || !vals.length) return;
-      // 선택된 카드는 배경이 짙으므로 흰 선을 쓴다. 선택이 바뀌면 다시 그린다(bindControls).
-      const strokeColor = key === state.scenario ? '#ffffff' : colors[key];
-      const n = vals.length;
-      const toX = (i) => PAD + (i / Math.max(n - 1, 1)) * (W - 2 * PAD);
-      const toY = (v) => PAD + ((maxV - v) / range) * (H - 2 * PAD);
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-      line.setAttribute('points', vals.map((v, i) => `${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(' '));
-      Object.entries({ stroke: strokeColor, 'stroke-width': '1.5', fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' })
-        .forEach(([k, v]) => line.setAttribute(k, v));
-      svg.replaceChildren(line);
-    });
+  function renderInsightCard(s, startVal, progressKg, isStale, daysSince) {
+    const card = el('insightCard');
+    const tag = el('insightTag');
+    if (!card) return;
+
+    const backendHeadline = s.insight?.headline || '';
+    const backendExtra = (s.insight?.lines || []).slice(1).join(' ');
+    const stalePriority = isStale || Boolean(s.insight?.stale);
+
+    if (stalePriority) {
+      card.hidden = false;
+      if (tag) {
+        tag.textContent = '측정 공백';
+        tag.className = 'status-badge status-badge--guardrail';
+      }
+      setText('insightHeadline', backendHeadline || `마지막 체중 측정 후 ${Math.round(daysSince)}일이 지났습니다.`);
+      setText('insightLines', backendExtra || '체중계 동기화 상태를 확인하고 다시 측정해 주세요.');
+      return;
+    }
+
+    const milestone = milestoneInsight(startVal, progressKg);
+    if (milestone) {
+      card.hidden = false;
+      if (tag) {
+        tag.textContent = milestone.milestonePct > 0 ? `${milestone.milestonePct}% 달성` : '감량 인사이트';
+        tag.className = 'status-badge status-badge--primary';
+      }
+      setText('insightHeadline', milestone.headline);
+      const subParts = [milestone.detail];
+      if (backendHeadline && backendHeadline !== milestone.headline) subParts.push(backendHeadline);
+      setText('insightLines', subParts.filter(Boolean).join(' '));
+      return;
+    }
+
+    card.hidden = !backendHeadline;
+    if (tag) {
+      tag.textContent = '인사이트';
+      tag.className = 'status-badge status-badge--primary';
+    }
+    setText('insightHeadline', backendHeadline);
+    setText('insightLines', backendExtra);
   }
 
   function renderModelStrip(s) {
@@ -265,13 +353,20 @@
     if (confEl) {
       const level = confidence.level || 'low';
       const score = confidence.score ?? '–';
-      // 예측은 항상 운영 모델로 계산한다. selectedModel은 섀도 비교 결과일 뿐 예측에 쓰이지 않는다.
-      const operating = diag.trend?.rateSource === 'cold_start_flat' ? '초기 평평 예측' : 'EWMA 혼합';
+      const operating = diag.trend?.rateSource === 'cold_start_flat' ? '초기 평평 예측' : '비율 감쇠 EWMA';
       confEl.textContent = `${confidence.label || '낮음'} · ${score}점 · ${operating}`;
       confEl.className = `model-strip-main model-strip-main--${level}`;
       const shadow = diag.selectedModel?.name;
       if (shadow && shadow !== 'current') confEl.title = `섀도 후보 ${modelLabel(shadow)} — 참고용 비교이며 예측에는 쓰지 않습니다.`;
       else confEl.removeAttribute('title');
+    }
+
+    const diagHint = el('modelDiagHint');
+    if (diagHint && confidence.label) {
+      const mae14 = backtest['14d']?.status === 'ok' && Number.isFinite(backtest['14d'].maeKg)
+        ? ` · 14일 오차 ${backtest['14d'].maeKg.toFixed(2)} kg`
+        : '';
+      diagHint.textContent = `신뢰도 ${confidence.label}${mae14}`;
     }
 
     const trendEl = el('modelTrend');
@@ -281,13 +376,11 @@
         const day = k.replace('d', '일');
         return Number.isFinite(v) ? `${day}\u00a0${fmtWeekly(v)}/주` : `${day}\u00a0–`;
       });
-      // 항목마다 줄바꿈하지 않는 span으로 넣고, 줄은 항목 사이에서만 바뀌게 한다.
       const nodes = [];
       parts.forEach((text, i) => {
         if (i) nodes.push(document.createTextNode('  '));
-        const item = document.createElement('span');
+        const item = makeEl('span', '', text);
         item.style.whiteSpace = 'nowrap';
-        item.textContent = text;
         nodes.push(item);
       });
       trendEl.replaceChildren(...nodes);
@@ -297,16 +390,15 @@
     if (valEl) {
       const mae = backtest['14d'];
       const maeText = mae?.status === 'ok' && Number.isFinite(mae.maeKg)
-        ? `14일 MAE ${mae.maeKg.toFixed(2)}kg`
+        ? `14일 MAE ${mae.maeKg.toFixed(2)} kg`
         : '14일 표본 부족';
-      const cov = Number.isFinite(quality.recentCoveragePct)
+      const covPct = Number.isFinite(quality.recentCoveragePct)
         ? ` · 측정 ${quality.recentCoveragePct.toFixed(0)}%`
         : '';
-      valEl.textContent = maeText + cov;
+      valEl.textContent = maeText + covPct;
     }
   }
 
-  // 측정률 창의 날마다 점 하나. 창의 마지막 날(가장 최근에 끝난 날)은 색을 달리한다.
   function drawCoverageDots(id, last30) {
     const host = el(id);
     if (!host) return;
@@ -315,7 +407,7 @@
       const has = Number.isFinite(p.valueKg);
       const dot = document.createElement('span');
       dot.className = has ? (p.date === latestIso ? 'dot-cell has-today' : 'dot-cell has') : 'dot-cell';
-      const label = `${p.date}${has ? ' · ' + p.valueKg.toFixed(1) + 'kg' : ' · 기록 없음'}`;
+      const label = `${p.date}${has ? ` · ${p.valueKg.toFixed(1)} kg` : ' · 기록 없음'}`;
       dot.setAttribute('role', 'img');
       dot.setAttribute('aria-label', label);
       dot.title = label;
@@ -323,11 +415,146 @@
     }));
   }
 
-  // F3: {x: 일 번호, y: kg} 점. 값이 없는 날은 빼고 spanGaps로 잇는다.
-  const toXY = (arr) => arr.filter((p) => Number.isFinite(p.valueKg)).map((p) => ({ x: dayNumber(p.date), y: p.valueKg }));
+  // ====================== L2: 시나리오 요약 & 빠진 무게 구성 ======================
+  function renderScenarioSummary(s) {
+    const sc = s.predictions?.scenarios || {};
+    const active = sc[state.scenario] || sc.base || null;
+    const activeSeries = scenarioSeries(s, state.scenario);
 
-  // 목표 체중 가로선. 데이터셋으로 넣으면 세로축이 목표까지 늘어나 실측선이 납작해지므로 플러그인으로 그린다.
-  // 목표가 축 범위 밖이면 그쪽 가장자리에 표식만 남긴다.
+    const optKg = sc.optimistic?.threeMonthWeightKg;
+    const baseKg = sc.base?.threeMonthWeightKg;
+    const conKg = sc.conservative?.threeMonthWeightKg;
+    setText('scenarioOpt', Number.isFinite(optKg) ? `${optKg.toFixed(1)} kg` : '–');
+    setText('scenarioBase', Number.isFinite(baseKg) ? `${baseKg.toFixed(1)} kg` : '–');
+    setText('scenarioCon', Number.isFinite(conKg) ? `${conKg.toFixed(1)} kg` : '–');
+
+    document.querySelectorAll('.scenario-compare-item[data-compare]').forEach((item) => {
+      item.classList.toggle('is-active', item.dataset.compare === state.scenario);
+    });
+
+    const oneMonthPt = activeSeries[4] || null;
+    const oneMonthVal = Number.isFinite(oneMonthPt?.valueKg) ? oneMonthPt.valueKg : s.predictions?.oneMonthWeightKg;
+    const threeMonthVal = Number.isFinite(active?.threeMonthWeightKg) ? active.threeMonthWeightKg : s.predictions?.threeMonthWeightKg;
+    setText('forecastOneMonth', Number.isFinite(oneMonthVal) ? `${oneMonthVal.toFixed(1)} kg` : '–');
+    setText('forecastThreeMonth', Number.isFinite(threeMonthVal) ? `${threeMonthVal.toFixed(1)} kg` : '–');
+
+    let paceText = '–';
+    if (Number.isFinite(active?.weeklyLossPct)) {
+      const pct = active.weeklyLossPct;
+      const mag = Math.abs(pct).toFixed(2);
+      paceText = Number(mag) === 0 ? '±0.00%/주' : `${pct > 0 ? '−' : '+'}${mag}%/주`;
+    } else if (Number.isFinite(active?.effectiveWeeklyLossKg)) {
+      paceText = `${fmtWeekly(active.effectiveWeeklyLossKg)} kg/주`;
+    }
+    setText('forecastPace', paceText);
+
+    const fallbackAssumptions = {
+      optimistic: '적극 반응 · 현재 감량 페이스 1.2배 (주 1.0% 상한)',
+      base: '현재 페이스 · 최근 가중 감량률 + 대사 적응 감쇠',
+      conservative: '완만·적응기 · 현재 감량 페이스의 0.55배',
+    };
+    const assumption = active?.assumptionText || active?.description || fallbackAssumptions[state.scenario] || '현재 페이스 유지';
+    setText('scenarioAssumption', assumption);
+  }
+
+  function renderLossBreakdown() {
+    const s = state.summary;
+    if (!s) return;
+    const endDate = referenceDate();
+    const breakdown = bodyCompositionBreakdown(s.series, state.range, endDate);
+
+    const fatBar = el('breakdownFatBar');
+    const muscleBar = el('breakdownMuscleBar');
+    const otherBar = el('breakdownOtherBar');
+    const barWrap = el('lossBreakdownBar');
+    const legendHost = el('lossBreakdownLegend');
+    const verdictEl = el('lossBreakdownVerdict');
+    const guardBadge = el('activityGuardBadge');
+
+    setText('lossBreakdownSpan', fmtRangeLabel(state.range));
+    if (guardBadge) guardBadge.hidden = !Boolean(breakdown.muscleGuard);
+
+    if (breakdown.status !== 'ok') {
+      setText('lossBreakdownTitle', '빠진 체중의 구성');
+      if (fatBar) { fatBar.hidden = true; fatBar.style.flexGrow = '0'; }
+      if (muscleBar) { muscleBar.hidden = true; muscleBar.style.flexGrow = '0'; }
+      if (otherBar) { otherBar.hidden = true; otherBar.style.flexGrow = '0'; }
+      if (barWrap) barWrap.setAttribute('aria-label', '감량 구성 데이터 부족');
+      if (legendHost) legendHost.replaceChildren();
+      if (verdictEl) {
+        verdictEl.textContent = breakdown.verdict;
+        verdictEl.dataset.tone = breakdown.tone;
+      }
+      return;
+    }
+
+    setText('lossBreakdownTitle', `빠진 ${breakdown.totalLossKg.toFixed(1)} kg의 구성`);
+    const segs = [
+      [fatBar, breakdown.barPcts.fat],
+      [muscleBar, breakdown.barPcts.muscle],
+      [otherBar, breakdown.barPcts.other],
+    ];
+    segs.forEach(([barEl, pctVal]) => {
+      if (!barEl) return;
+      const show = pctVal > 0;
+      barEl.hidden = !show;
+      barEl.style.flexGrow = show ? String(pctVal) : '0';
+    });
+    if (barWrap) {
+      barWrap.setAttribute(
+        'aria-label',
+        `총 감량 ${breakdown.totalLossKg.toFixed(1)} kg 중 지방 ${breakdown.fatSharePct.toFixed(0)}%, 근육 ${breakdown.muscleSharePct.toFixed(0)}%, 그 밖 ${breakdown.otherSharePct.toFixed(0)}%`,
+      );
+    }
+
+    if (legendHost) {
+      const items = [
+        { key: 'fat', label: '지방', kg: breakdown.fatLossKg, pct: breakdown.fatSharePct },
+        { key: 'muscle', label: '근육', kg: breakdown.muscleLossKg, pct: breakdown.muscleSharePct },
+        { key: 'other', label: '그 밖', kg: breakdown.otherLossKg, pct: breakdown.otherSharePct },
+      ];
+      legendHost.replaceChildren(...items.map((item) => {
+        const box = makeEl('div', `breakdown-item breakdown-item--${item.key}`);
+        const head = makeEl('span', 'breakdown-item-head');
+        head.append(makeEl('span', `breakdown-dot breakdown-dot--${item.key}`), document.createTextNode(item.label));
+        const valText = item.kg >= 0 ? `−${item.kg.toFixed(1)} kg` : `+${Math.abs(item.kg).toFixed(1)} kg`;
+        box.append(
+          head,
+          makeEl('span', 'breakdown-val', valText),
+          makeEl('span', 'breakdown-pct', `${Math.round(item.pct)}%`),
+        );
+        return box;
+      }));
+    }
+
+    if (verdictEl) {
+      verdictEl.textContent = breakdown.verdict;
+      verdictEl.dataset.tone = breakdown.tone;
+    }
+  }
+
+  // ====================== CHARTS: PLUGINS & SCRUBBING ======================
+  const toXY = (arr) => (arr || []).filter((p) => Number.isFinite(p?.valueKg)).map((p) => ({ x: dayNumber(p.date), y: p.valueKg }));
+
+  const crosshairPlugin = {
+    id: 'gwCrosshair',
+    afterDatasetsDraw(chart) {
+      const px = chart.$crosshairX;
+      if (!Number.isFinite(px)) return;
+      const { ctx, chartArea: area } = chart;
+      if (!area || px < area.left || px > area.right) return;
+      ctx.save();
+      ctx.strokeStyle = THEME.crosshair;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(px, area.top);
+      ctx.lineTo(px, area.bottom);
+      ctx.stroke();
+      ctx.restore();
+    },
+  };
+
   const targetLinePlugin = {
     id: 'targetLine',
     afterDatasetsDraw(chart, _args, opts) {
@@ -335,22 +562,22 @@
       const y = chart.scales.y;
       if (!Number.isFinite(target) || !y) return;
       const { ctx, chartArea: area } = chart;
-      const label = `목표 ${target.toFixed(1)}kg`;
+      const label = `목표 ${target.toFixed(1)} kg`;
       ctx.save();
       ctx.strokeStyle = THEME.target;
       ctx.fillStyle = THEME.target;
-      ctx.font = `800 10px ${THEME.font}`;
+      ctx.font = `600 11px ${THEME.font}`;
       ctx.textAlign = 'right';
       if (target >= y.min && target <= y.max) {
         const py = y.getPixelForValue(target);
-        ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(area.left, py);
         ctx.lineTo(area.right, py);
         ctx.stroke();
         ctx.textBaseline = 'bottom';
-        ctx.fillText(label, area.right - 4, py - 3);
+        ctx.fillText(label, area.right - 4, py - 4);
       } else {
         const below = target < y.min;
         ctx.textBaseline = below ? 'bottom' : 'top';
@@ -360,97 +587,181 @@
     },
   };
 
-  // 툴팁의 한 줄. 예측 점에는 80% 구간을 붙인다(그 값은 화면의 다른 곳에 숫자로 없다).
-  // 추세에 일부만 반영한 측정에는 그 사실을 붙인다.
-  function tooltipLabel(item) {
-    const raw = item.raw || {};
-    const base = `${item.dataset.label}: ${item.formattedValue}`;
-    if (raw.limited) return `${base} · 추세에 일부만 반영`;
-    if (Number.isFinite(raw.lower) && Number.isFinite(raw.upper) && raw.upper - raw.lower >= 0.01) {
-      return `${base} (80% 구간 ${raw.lower.toFixed(1)}~${raw.upper.toFixed(1)})`;
-    }
-    return base;
-  }
+  // 주간 평균 차트: 각 포인트 위에 수치 직접 표기, 이번 주(마지막 점)는 바이올렛 필 배지 강조
+  const directValueLabelsPlugin = {
+    id: 'directValueLabels',
+    afterDatasetsDraw(chart, _args, opts) {
+      if (!opts?.enabled) return;
+      const meta = chart.getDatasetMeta(0);
+      if (!meta || !meta.data?.length) return;
+      const dataset = chart.data.datasets[0];
+      const { ctx, chartArea: area } = chart;
+      const points = meta.data;
+      const lastIdx = points.length - 1;
 
-  // 가로축 눈금 하나(예: 12/29)에 주는 폭. 눈금 수는 차트 폭에서 정한다.
-  const TICK_SPACING_PX = 56;
-  const MAX_TICKS = 14;
+      ctx.save();
+      ctx.textBaseline = 'middle';
 
-  function ensureChart() {
-    if (state.chart) return true;
-    const canvas = el('weightChart');
-    if (!canvas) return false;
-    if (!window.Chart) return false;
-    Chart.defaults.font.family = THEME.font;
-    Chart.defaults.color = THEME.tick;
-    state.chart = new Chart(canvas, {
-      type: 'line',
-      data: { datasets: [] },
-      plugins: [targetLinePlugin],
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        // 움직임을 줄이라는 설정이면 차트도 따른다. CSS만 따르고 차트는 1초 동안 움직였다(재검토 FE9).
-        ...(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? { animation: false } : {}),
-        // 가로 위치에서 가장 가까운 날짜의 점을 모은다. 예전의 'x' 모드는 점 바로 위에서만 툴팁이 떠서,
-        // 점이 주 단위로 놓인 예측 구간에서는 거의 뜨지 않았다(재검토 FE1).
-        interaction: { mode: 'nearest', axis: 'x', intersect: false },
-        plugins: {
-          // 범례는 패널 머리(index.html)에 직접 그린다. 기본 범례는 내부 라벨(ciUpper 등)까지 보여 준다.
-          legend: { display: false },
-          tooltip: {
-            filter: (item) => !String(item.dataset.label || '').startsWith('ci'),
-            callbacks: {
-              title: (items) => (items.length ? fmtDate(dayIso(items[0].parsed.x), referenceDate()) : ''),
-              label: tooltipLabel,
-            },
-            backgroundColor: THEME.tooltipBg,
-            borderColor: THEME.tooltipBorder,
-            borderWidth: 1,
-            titleColor: THEME.tooltipBody,
-            bodyColor: THEME.tooltipBody,
-          },
-          targetLine: { value: null },
-        },
-        scales: {
-          x: {
-            type: 'linear',
-            // 눈금은 주·달의 경계에 직접 놓는다. 기본 눈금은 일 번호의 배수라 달력과 맞지 않는다.
-            afterBuildTicks: (axis) => {
-              const count = Math.min(MAX_TICKS, Math.floor(axis.width / TICK_SPACING_PX));
-              axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
-            },
-            ticks: {
-              autoSkip: false,
-              maxRotation: 0,
-              callback(value, index, ticks) {
-                const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
-                return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
-              },
-            },
-            grid: { color: THEME.grid },
-          },
-          y: {
-            grid: { color: THEME.grid },
-            title: { display: false, text: '체중 (kg)', color: THEME.tick, font: { size: 10, weight: 800 } },
-          },
-          // 골격근(kg)은 체중과 값의 크기가 달라 오른쪽 보조 축에 그린다. 보일 때만 축을 연다.
-          yMuscle: {
-            type: 'linear',
-            position: 'right',
-            display: false,
-            grid: { drawOnChartArea: false },
-            border: { color: THEME.muscle },
-            ticks: { color: THEME.muscle },
-            title: { display: true, text: '골격근 (kg)', color: THEME.muscle, font: { size: 10, weight: 800 } },
-          },
-        },
-      },
+      // 먼저 마지막 점(이번 주) 필 배지를 계산하고 그린다
+      const lastPt = points[lastIdx];
+      const lastRaw = dataset.data[lastIdx];
+      const lastVal = typeof lastRaw === 'object' ? lastRaw?.y : lastRaw;
+      let pillLeft = Infinity;
+      if (lastPt && Number.isFinite(lastVal)) {
+        const text = lastVal.toFixed(1);
+        ctx.font = `700 12px ${THEME.font}`;
+        const textW = ctx.measureText(text).width;
+        const padX = 9;
+        const pillW = textW + padX * 2;
+        const pillH = 22;
+        const cx = Math.min(Math.max(lastPt.x, area.left + pillW / 2), area.right - pillW / 2);
+        const cy = Math.max(area.top + pillH / 2 + 2, lastPt.y - 20);
+        const x0 = cx - pillW / 2;
+        const y0 = cy - pillH / 2;
+        const r = pillH / 2;
+        pillLeft = x0 - 6;
+
+        ctx.fillStyle = THEME.primary;
+        ctx.beginPath();
+        ctx.moveTo(x0 + r, y0);
+        ctx.lineTo(x0 + pillW - r, y0);
+        ctx.arcTo(x0 + pillW, y0, x0 + pillW, y0 + r, r);
+        ctx.arcTo(x0 + pillW, y0 + pillH, x0 + pillW - r, y0 + pillH, r);
+        ctx.lineTo(x0 + r, y0 + pillH);
+        ctx.arcTo(x0, y0 + pillH, x0, y0 + pillH - r, r);
+        ctx.arcTo(x0, y0, x0 + r, y0, r);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.fillText(text, cx, cy + 0.5);
+      }
+
+      // 이전 주 포인트 라벨(충돌 방지)
+      ctx.font = `600 12px ${THEME.font}`;
+      ctx.fillStyle = THEME.textPrimary;
+      ctx.textAlign = 'center';
+      let lastRight = -Infinity;
+      for (let i = 0; i < lastIdx; i += 1) {
+        const pt = points[i];
+        const raw = dataset.data[i];
+        const val = typeof raw === 'object' ? raw?.y : raw;
+        if (!pt || !Number.isFinite(val)) continue;
+        const text = val.toFixed(1);
+        const w = ctx.measureText(text).width;
+        const leftEdge = pt.x - w / 2;
+        const rightEdge = pt.x + w / 2;
+        if (leftEdge < lastRight + 6 || rightEdge > pillLeft) continue;
+        const yPos = Math.max(area.top + 10, pt.y - 16);
+        ctx.fillText(text, pt.x, yPos);
+        lastRight = rightEdge;
+      }
+      ctx.restore();
+    },
+  };
+
+  // 포인터·터치 스크럽 바인딩 (마우스 이동 + 모바일 터치 드래그 모두 대응)
+  // 차트가 모드 전환(주간 ↔ 일별)으로 재생성돼도 최신 콜백을 쓰도록 canvas에 핸들러를 갱신 저장한다.
+  function bindChartScrub(canvas, getChart, onScrub, onLeave) {
+    if (!canvas) return;
+    canvas.__gwScrub = { getChart, onScrub, onLeave };
+    if (canvas.dataset.scrubBound === 'true') return;
+    canvas.dataset.scrubBound = 'true';
+
+    const handlePoint = (evt) => {
+      const cfg = canvas.__gwScrub;
+      const chart = cfg?.getChart();
+      if (!chart || !chart.chartArea) return;
+      const elements = chart.getElementsAtEventForMode(evt, 'nearest', { axis: 'x', intersect: false }, false);
+      if (!elements || !elements.length) return;
+      const first = elements[0];
+      chart.$crosshairX = first.element?.x ?? null;
+      chart.draw();
+      cfg.onScrub(first, chart);
+    };
+
+    const handleLeave = () => {
+      const cfg = canvas.__gwScrub;
+      const chart = cfg?.getChart();
+      if (chart) {
+        chart.$crosshairX = null;
+        chart.draw();
+      }
+      cfg?.onLeave();
+    };
+
+    canvas.addEventListener('pointerdown', handlePoint);
+    canvas.addEventListener('pointermove', (evt) => {
+      if (evt.pointerType === 'mouse' || evt.buttons > 0 || evt.pressure > 0) handlePoint(evt);
     });
-    return true;
+    canvas.addEventListener('pointerleave', handleLeave);
+    canvas.addEventListener('pointercancel', handleLeave);
+    canvas.addEventListener('touchmove', (evt) => {
+      if (evt.touches && evt.touches.length === 1) handlePoint(evt.touches[0]);
+    }, { passive: true });
+    canvas.addEventListener('touchend', handleLeave, { passive: true });
   }
 
-  // 지금 보기에서 그릴 예측. 선택한 시나리오의 시계열(13점)을 보기 범위에 맞는 주 수까지만 남긴다.
+  function setNotice(id, text) {
+    const notice = el(id);
+    if (!notice) return;
+    notice.textContent = text || '';
+    notice.hidden = !text;
+  }
+
+  // ====================== CHART 1: 체중 추이 ======================
+  function renderWeightReadoutAt(indexOrPoint) {
+    const info = state.readoutData.weight;
+    if (!info) return;
+    if (info.mode === 'weekly') {
+      const weeks = info.weeks;
+      if (!weeks.length) {
+        renderReadoutBar('weightChartReadout', '', []);
+        return;
+      }
+      const idx = Number.isInteger(indexOrPoint) ? Math.max(0, Math.min(weeks.length - 1, indexOrPoint)) : weeks.length - 1;
+      const w = weeks[idx];
+      const rangeStr = `${fmtDateShort(w.weekStart, referenceDate())}~${fmtDateShort(w.weekEnd, referenceDate())}`;
+      const items = [{ label: w.isCurrent ? '이번 주 평균' : '주간 평균', value: `${w.avgKg.toFixed(1)} kg`, tone: 'primary' }];
+      if (Number.isFinite(w.deltaPrevKg)) items.push({ label: '전주 대비', value: fmtSignedKg(w.deltaPrevKg) });
+      items.push({ label: '측정', value: `${w.count}회` });
+      renderReadoutBar('weightChartReadout', rangeStr, items);
+      return;
+    }
+
+    // daily mode
+    const byDay = info.byDay;
+    const days = info.days;
+    if (!days.length) {
+      renderReadoutBar('weightChartReadout', '', []);
+      return;
+    }
+    const dayKey = Number.isFinite(indexOrPoint) ? indexOrPoint : (info.defaultDay ?? days[days.length - 1]);
+    // Find nearest day in days
+    let chosen = days[days.length - 1];
+    let bestDist = Infinity;
+    for (const d of days) {
+      const dist = Math.abs(d - dayKey);
+      if (dist < bestDist) { bestDist = dist; chosen = d; }
+    }
+    const rec = byDay.get(chosen);
+    if (!rec) return;
+    const dateLabel = fmtDate(dayIso(chosen), referenceDate());
+    const items = [];
+    if (Number.isFinite(rec.actual)) {
+      items.push({ label: rec.limited ? '실측(일부 반영)' : '실측', value: `${rec.actual.toFixed(1)} kg`, tone: rec.limited ? 'guard' : '' });
+    }
+    if (Number.isFinite(rec.ewma)) items.push({ label: '추세', value: `${rec.ewma.toFixed(1)} kg`, tone: 'primary' });
+    if (Number.isFinite(rec.pred)) {
+      const ci = Number.isFinite(rec.lower) && Number.isFinite(rec.upper)
+        ? ` (${rec.lower.toFixed(1)}~${rec.upper.toFixed(1)})`
+        : '';
+      items.push({ label: '예측', value: `${rec.pred.toFixed(1)} kg${ci}`, tone: 'primary' });
+    }
+    renderReadoutBar('weightChartReadout', dateLabel, items);
+  }
+
   function visibleForecast(s, pastDays) {
     const series = scenarioSeries(s, state.scenario);
     if (!series.length) return { weeks: 0, points: [] };
@@ -459,150 +770,748 @@
     return { weeks, points: series.filter((p) => dayNumber(p.date) <= limit) };
   }
 
-  // mode는 Chart.js의 update 모드다. 시나리오만 바꿀 때는 'none'(애니메이션 없음)을 준다.
-  function renderChart(mode) {
-    if (!ensureChart()) return;
+  function renderWeightChart(updateMode) {
+    const canvas = el('weightChart');
+    if (!canvas || !window.Chart || !state.summary) return;
     const s = state.summary;
     const cfg = state.config;
-    const target = Number(cfg?.targetWeightKg);
-    state.chart.options.plugins.targetLine.value = Number.isFinite(target) ? target : null;
+    const dailyAll = s.series?.daily || [];
+    const hasWeights = dailyAll.some((p) => Number.isFinite(p.valueKg));
+    if (!hasWeights) {
+      setNotice('chartNotice', '표시할 체중 기록이 아직 없습니다.');
+      renderReadoutBar('weightChartReadout', '', []);
+      return;
+    }
+    setNotice('chartNotice', '');
 
-    const daily = sliceByRange(s.series?.daily || [], state.range);
-    // 추세에서 크게 벗어나 추세에 일부만 반영한 측정(재검토 MD8). 속이 빈 점으로 그린다.
+    const isWeekly = state.chartMode === 'weekly';
+    canvas.dataset.chartMode = state.chartMode;
+    const dailyLegend = el('weightDailyLegend');
+    if (dailyLegend) dailyLegend.hidden = isWeekly;
+
+    // 모드 전환 시 X축 타입(category vs linear)이 바뀌므로 차트 인스턴스를 깨끗하게 재생성
+    const existing = state.charts.weight;
+    const neededType = isWeekly ? 'category' : 'linear';
+    if (existing && existing.options.scales.x.type !== neededType) {
+      existing.destroy();
+      state.charts.weight = null;
+    }
+
+    Chart.defaults.font.family = THEME.font;
+    Chart.defaults.color = THEME.tick;
+
+    const noAnim = prefersReducedMotion();
+
+    if (isWeekly) {
+      const weeks = weeklyAverages(dailyAll, state.range);
+      if (!weeks.length) {
+        setNotice('chartNotice', '선택한 기간에 체중 기록이 없습니다.');
+        return;
+      }
+      const labels = weeks.map((w) => w.label);
+      const values = weeks.map((w) => w.avgKg);
+      const lastIdx = weeks.length - 1;
+
+      if (!state.charts.weight) {
+        state.charts.weight = new Chart(canvas, {
+          type: 'line',
+          data: { labels: [], datasets: [] },
+          plugins: [directValueLabelsPlugin, crosshairPlugin],
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            ...(noAnim ? { animation: false } : {}),
+            interaction: { mode: 'nearest', axis: 'x', intersect: false },
+            layout: { padding: { top: 30, right: 18, left: 14, bottom: 4 } },
+            plugins: {
+              legend: { display: false },
+              tooltip: { enabled: false },
+              directValueLabels: { enabled: true },
+            },
+            scales: {
+              x: {
+                type: 'category',
+                grid: { display: false },
+                border: { display: false },
+                ticks: { color: THEME.tick, font: { size: 11, weight: 500 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 },
+              },
+              y: {
+                display: false,
+                grid: { display: false },
+                grace: '16%',
+              },
+            },
+          },
+        });
+        bindChartScrub(
+          canvas,
+          () => state.charts.weight,
+          (elem) => renderWeightReadoutAt(elem.index),
+          () => renderWeightReadoutAt(null),
+        );
+      }
+
+      const chart = state.charts.weight;
+      chart.data.labels = labels;
+      chart.data.datasets = [{
+        label: '주간 평균',
+        data: values,
+        borderColor: THEME.primary,
+        borderWidth: 2.5,
+        tension: 0.3,
+        fill: false,
+        pointRadius: (ctx) => (ctx.dataIndex === lastIdx ? 5 : 3.5),
+        pointHoverRadius: 5.5,
+        pointBackgroundColor: (ctx) => (ctx.dataIndex === lastIdx ? THEME.primary : '#FFFFFF'),
+        pointBorderColor: THEME.primary,
+        pointBorderWidth: 2,
+      }];
+      chart.canvas.setAttribute('aria-label', `주간 평균 체중 추이, ${fmtRangeLabel(state.range)}, 최근 주 평균 ${weeks[lastIdx].avgKg.toFixed(1)} kg`);
+      state.readoutData.weight = { mode: 'weekly', weeks };
+      renderWeightReadoutAt(lastIdx);
+      chart.update(updateMode);
+      return;
+    }
+
+    // Daily · Forecast mode
+    const daily = sliceByRange(dailyAll, state.range);
     const limitedDates = new Set(s.modelDiagnostics?.dataQuality?.limitedDates || []);
-    const actual = toXY(daily).map((point) => (limitedDates.has(dayIso(point.x)) ? { ...point, limited: true } : point));
-    document.querySelectorAll('[data-legend="limited"]').forEach((item) => { item.hidden = !actual.some((point) => point.limited); });
-    const ewma = sliceByRange(s.series?.ewma || [], state.range);
-    const ma14 = sliceByRange(s.series?.ma14 || [], state.range);
-    const allMuscle = s.series?.muscleMass || [];
-    const hasAnyMuscle = allMuscle.some((p) => Number.isFinite(p.valueKg));
-    const muscleChip = document.querySelector('.chip[data-series="muscle"]');
-    if (muscleChip) muscleChip.hidden = !hasAnyMuscle;
-    const muscleEnd = daily.length ? daily[daily.length - 1].date : null;
-    const muscle = toXY(sliceByRange(allMuscle, state.range, muscleEnd));
-    const showMuscle = state.visible.muscle && muscle.length > 0;
-    document.querySelectorAll('[data-legend="muscle"]').forEach((item) => { item.hidden = !showMuscle; });
-    // 예측은 보이는 과거의 절반까지만 그린다. 12주를 늘 그리면 30일 보기에서 과거가 차트 폭의 26%뿐이었다(재검토 FE1).
+    const actual = toXY(daily).map((pt) => (limitedDates.has(dayIso(pt.x)) ? { ...pt, limited: true } : pt));
+    document.querySelectorAll('[data-legend="limited"]').forEach((item) => { item.hidden = !actual.some((pt) => pt.limited); });
+    const ewma = toXY(sliceByRange(s.series?.ewma || [], state.range));
     const pastDays = daily.length ? dayNumber(daily[daily.length - 1].date) - dayNumber(daily[0].date) : NaN;
     const forecast = visibleForecast(s, pastDays);
     document.querySelectorAll('[data-legend="forecast"]').forEach((item) => {
       item.textContent = forecast.weeks ? `예측 · ${forecast.weeks}주` : '예측';
     });
 
-    const datasets = [];
-    if (state.visible.prediction) {
-      const band = forecast.points.filter((p) => Number.isFinite(p.upper80) && Number.isFinite(p.lower80));
-      const line = forecast.points.filter((p) => Number.isFinite(p.valueKg));
-      datasets.push({ label: 'ciUpper', data: band.map((p) => ({ x: dayNumber(p.date), y: p.upper80 })), borderColor: 'transparent', borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, spanGaps: true, fill: '+1', backgroundColor: THEME.predictFill, tension: 0.25, order: 2 });
-      datasets.push({ label: 'ciLower', data: band.map((p) => ({ x: dayNumber(p.date), y: p.lower80 })), borderColor: 'transparent', borderWidth: 0, pointRadius: 0, pointHoverRadius: 0, spanGaps: true, fill: false, tension: 0.25, order: 2 });
-      datasets.push({ label: '예측', data: line.map((p) => ({ x: dayNumber(p.date), y: p.valueKg, lower: p.lower80, upper: p.upper80 })), borderColor: THEME.predict, borderWidth: 1.75, borderDash: [6, 4], pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: THEME.predict, tension: 0.25, spanGaps: true, fill: false, order: 1 });
+    const target = Number(cfg?.targetWeightKg ?? s.goal?.targetWeightKg);
+
+    if (!state.charts.weight) {
+      state.charts.weight = new Chart(canvas, {
+        type: 'line',
+        data: { datasets: [] },
+        plugins: [targetLinePlugin, crosshairPlugin],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          ...(noAnim ? { animation: false } : {}),
+          interaction: { mode: 'nearest', axis: 'x', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: { enabled: false },
+            targetLine: { value: null },
+          },
+          scales: {
+            x: {
+              type: 'linear',
+              grid: { display: false },
+              border: { display: false },
+              afterBuildTicks: (axis) => {
+                const count = Math.min(MAX_TICKS, Math.max(2, Math.floor(axis.width / TICK_SPACING_PX)));
+                axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
+              },
+              ticks: {
+                autoSkip: false,
+                maxRotation: 0,
+                color: THEME.tick,
+                font: { size: 11, weight: 500 },
+                callback(value, index, ticks) {
+                  const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
+                  return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
+                },
+              },
+            },
+            y: {
+              grid: { display: false },
+              border: { display: false },
+              ticks: { color: THEME.tick, font: { size: 11, weight: 500 }, maxTicksLimit: 5 },
+            },
+          },
+        },
+      });
+      bindChartScrub(
+        canvas,
+        () => state.charts.weight,
+        (elem, ch) => {
+          const raw = ch.data.datasets[elem.datasetIndex]?.data?.[elem.index];
+          renderWeightReadoutAt(raw?.x ?? null);
+        },
+        () => renderWeightReadoutAt(null),
+      );
     }
 
-    if (state.visible.ma7) {
-      datasets.push({ label: '추세', data: toXY(ewma), borderColor: THEME.ma7, borderWidth: 1.75, pointRadius: 0, pointHoverRadius: 3, tension: 0.35, spanGaps: true, fill: false, order: 3 });
-    }
-    if (state.visible.ma14) {
-      datasets.push({ label: '14일 평균', data: toXY(ma14), borderColor: THEME.ma14, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 3, tension: 0.35, spanGaps: true, fill: false, order: 4 });
-    }
-    if (showMuscle) {
-      datasets.push({ label: '골격근', data: muscle, yAxisID: 'yMuscle', borderColor: THEME.muscle, borderWidth: 1.75, pointRadius: 2.5, pointHoverRadius: 4.5, pointBackgroundColor: THEME.muscle, pointBorderColor: '#fff', pointBorderWidth: 1, tension: 0.3, spanGaps: true, fill: false, order: 2 });
-    }
+    const band = forecast.points.filter((p) => Number.isFinite(p.upper80) && Number.isFinite(p.lower80));
+    const predLine = forecast.points.filter((p) => Number.isFinite(p.valueKg));
 
-    const whenLimited = (limitedValue, value) => (ctx) => (ctx.raw?.limited ? limitedValue : value);
-    datasets.push({ label: '실제', data: actual, borderColor: THEME.actual, backgroundColor: THEME.actualFill, borderWidth: 2.5, pointRadius: whenLimited(4, 3), pointHoverRadius: 5, pointBackgroundColor: whenLimited('#fff', THEME.actualPoint), pointBorderColor: whenLimited(THEME.predict, '#fff'), pointBorderWidth: whenLimited(2, 1.5), tension: 0.3, spanGaps: true, fill: true, order: 0 });
+    const whenLimited = (limitedVal, normalVal) => (ctx) => (ctx.raw?.limited ? limitedVal : normalVal);
+    const datasets = [
+      {
+        label: 'ciUpper',
+        data: band.map((p) => ({ x: dayNumber(p.date), y: p.upper80 })),
+        borderColor: 'transparent',
+        borderWidth: 0,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        spanGaps: true,
+        fill: '+1',
+        backgroundColor: THEME.predictFill,
+        tension: 0.25,
+        order: 4,
+      },
+      {
+        label: 'ciLower',
+        data: band.map((p) => ({ x: dayNumber(p.date), y: p.lower80 })),
+        borderColor: 'transparent',
+        borderWidth: 0,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        spanGaps: true,
+        fill: false,
+        tension: 0.25,
+        order: 4,
+      },
+      {
+        label: '예측',
+        data: predLine.map((p) => ({ x: dayNumber(p.date), y: p.valueKg, lower: p.lower80, upper: p.upper80 })),
+        borderColor: THEME.predict,
+        borderWidth: 2,
+        borderDash: [5, 4],
+        pointRadius: 0,
+        pointHoverRadius: 3.5,
+        tension: 0.25,
+        spanGaps: true,
+        fill: false,
+        order: 2,
+      },
+      {
+        label: '추세',
+        data: ewma,
+        borderColor: THEME.primary,
+        borderWidth: 2.5,
+        pointRadius: 0,
+        pointHoverRadius: 3.5,
+        tension: 0.3,
+        spanGaps: true,
+        fill: false,
+        order: 1,
+      },
+      {
+        label: '실측',
+        data: actual,
+        showLine: false,
+        borderColor: THEME.actual,
+        pointRadius: whenLimited(3.5, 2.5),
+        pointHoverRadius: 4.5,
+        pointBackgroundColor: whenLimited('#FFFFFF', THEME.actual),
+        pointBorderColor: whenLimited(THEME.guardrail, THEME.actual),
+        pointBorderWidth: whenLimited(2, 0),
+        order: 0,
+      },
+    ];
 
-    // 가로축은 지금 보이는 계열의 날짜로 정한다. 예전에는 꺼 둔 계열까지 넣어서 예측을 꺼도 오른쪽이 비어 있었다.
-    const days = datasets.flatMap((dataset) => dataset.data.map((point) => point.x));
-    let first = days.length ? Math.min(...days) : undefined;
-    let last = days.length ? Math.max(...days) : undefined;
-    if (days.length && last - first < 1) { first -= 1; last += 1; }  // 점이 하루뿐이면 축의 폭이 0이 된다
-    state.chart.options.scales.x.min = first;
-    state.chart.options.scales.x.max = last;
-    state.chart.options.scales.y.title.display = showMuscle;
-    state.chart.options.scales.yMuscle.display = showMuscle;
-    state.chart.data.datasets = datasets;
-    // 차트의 내용을 글로도 적는다. 고정 문구만으로는 화면 낭독기가 값을 알 수 없다(재검토 FE9).
-    const summaryParts = [`체중 추세 차트, ${state.range === 'all' ? '전체 기간' : `최근 ${state.range}일`}`];
-    if (Number.isFinite(s.current?.weightEwmaKg)) summaryParts.push(`추세 ${s.current.weightEwmaKg.toFixed(1)}kg`);
-    if (showMuscle && Number.isFinite(s.current?.muscleMassKg)) summaryParts.push(`골격근 ${s.current.muscleMassKg.toFixed(1)}kg`);
-    const forecastEnd = forecast.points[forecast.points.length - 1];
-    if (state.visible.prediction && forecast.weeks && Number.isFinite(forecastEnd?.valueKg)) {
-      summaryParts.push(`${forecast.weeks}주 뒤 예측 ${forecastEnd.valueKg.toFixed(1)}kg`);
-    }
-    if (Number.isFinite(target)) summaryParts.push(`목표 ${target.toFixed(1)}kg`);
-    state.chart.canvas.setAttribute('aria-label', summaryParts.join(', '));
-    state.chart.update(mode);
+    const allDays = datasets.flatMap((ds) => ds.data.map((pt) => pt.x));
+    let firstX = allDays.length ? Math.min(...allDays) : undefined;
+    let lastX = allDays.length ? Math.max(...allDays) : undefined;
+    if (allDays.length && lastX - firstX < 1) { firstX -= 1; lastX += 1; }
+
+    const chart = state.charts.weight;
+    chart.options.plugins.targetLine.value = Number.isFinite(target) ? target : null;
+    chart.options.scales.x.min = firstX;
+    chart.options.scales.x.max = lastX;
+    chart.data.datasets = datasets;
+
+    // Build readout lookup map
+    const byDay = new Map();
+    const put = (d, patch) => byDay.set(d, { ...(byDay.get(d) || {}), ...patch });
+    actual.forEach((pt) => put(pt.x, { actual: pt.y, limited: Boolean(pt.limited) }));
+    ewma.forEach((pt) => put(pt.x, { ewma: pt.y }));
+    predLine.forEach((pt) => put(dayNumber(pt.date), { pred: pt.valueKg, lower: pt.lower80, upper: pt.upper80 }));
+    const sortedDays = [...byDay.keys()].sort((a, b) => a - b);
+    // Default readout points to latest measured/ewma day rather than far future
+    const latestPastDay = ewma.length ? ewma[ewma.length - 1].x : (actual.length ? actual[actual.length - 1].x : sortedDays[sortedDays.length - 1]);
+
+    state.readoutData.weight = { mode: 'daily', byDay, days: sortedDays, defaultDay: latestPastDay };
+    renderWeightReadoutAt(latestPastDay);
+    chart.canvas.setAttribute('aria-label', `일별 체중 추이 및 예측 차트, ${fmtRangeLabel(state.range)}`);
+    chart.update(updateMode);
   }
 
+  // ====================== CHART 2: 체성분 2라인 (골격근 vs 체지방) ======================
+  function bodyCompSeriesFrom(s) {
+    const raw = s?.series?.bodyComposition;
+    if (Array.isArray(raw) && raw.length) return raw;
+    // 이전 요약 호환: muscleMass만 있는 경우
+    return (s?.series?.muscleMass || [])
+      .filter((p) => Number.isFinite(p?.valueKg))
+      .map((p) => ({ date: p.date, muscleMassKg: p.valueKg, bodyFatKg: null, bodyFatPercent: null, estimated: false }));
+  }
+
+  function renderBodyCompReadoutAt(dayKey) {
+    const info = state.readoutData.bodyComp;
+    if (!info || !info.days.length) {
+      renderReadoutBar('bodyCompReadout', '', []);
+      return;
+    }
+    const targetDay = Number.isFinite(dayKey) ? dayKey : info.days[info.days.length - 1];
+    let chosen = info.days[info.days.length - 1];
+    let best = Infinity;
+    for (const d of info.days) {
+      const dist = Math.abs(d - targetDay);
+      if (dist < best) { best = dist; chosen = d; }
+    }
+    const rec = info.byDay.get(chosen);
+    if (!rec) return;
+    const items = [];
+    if (Number.isFinite(rec.muscleMassKg)) items.push({ label: '골격근', value: `${rec.muscleMassKg.toFixed(1)} kg`, tone: 'primary' });
+    if (Number.isFinite(rec.bodyFatKg)) items.push({ label: '체지방', value: `${rec.bodyFatKg.toFixed(1)} kg`, tone: 'fat' });
+    if (rec.estimated) items.push({ label: '', value: '추정', tone: 'guard' });
+    renderReadoutBar('bodyCompReadout', fmtDate(rec.date, referenceDate()), items);
+  }
+
+  function renderBodyCompChart(updateMode) {
+    const canvas = el('bodyCompChart');
+    if (!canvas || !window.Chart || !state.summary) return;
+    const s = state.summary;
+    const full = bodyCompSeriesFrom(s);
+    const scoped = sliceByRange(full, state.range, referenceDate());
+    const valid = scoped.filter((p) => Number.isFinite(p.muscleMassKg) || Number.isFinite(p.bodyFatKg));
+
+    const estBadge = el('bodyCompEstimatedBadge');
+    const hasEstimated = Boolean(s.bodyCompositionMeta?.hasEstimated) || valid.some((p) => Boolean(p.estimated));
+    if (estBadge) estBadge.hidden = !(valid.length > 0 && hasEstimated);
+
+    if (!valid.length) {
+      setNotice('bodyCompNotice', '표시할 체성분 기록이 아직 없습니다.');
+      renderReadoutBar('bodyCompReadout', '', []);
+      return;
+    }
+    setNotice('bodyCompNotice', '');
+
+    const musclePts = valid
+      .filter((p) => Number.isFinite(p.muscleMassKg))
+      .map((p) => ({ x: dayNumber(p.date), y: p.muscleMassKg, estimated: Boolean(p.estimated) }));
+    const fatPts = valid
+      .filter((p) => Number.isFinite(p.bodyFatKg))
+      .map((p) => ({ x: dayNumber(p.date), y: p.bodyFatKg, estimated: Boolean(p.estimated) }));
+
+    const noAnim = prefersReducedMotion();
+    if (!state.charts.bodyComp) {
+      state.charts.bodyComp = new Chart(canvas, {
+        type: 'line',
+        data: { datasets: [] },
+        plugins: [crosshairPlugin],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          ...(noAnim ? { animation: false } : {}),
+          interaction: { mode: 'nearest', axis: 'x', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: { enabled: false },
+          },
+          scales: {
+            x: {
+              type: 'linear',
+              grid: { display: false },
+              border: { display: false },
+              afterBuildTicks: (axis) => {
+                const count = Math.min(6, Math.max(2, Math.floor(axis.width / 64)));
+                axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
+              },
+              ticks: {
+                autoSkip: false,
+                maxRotation: 0,
+                color: THEME.tick,
+                font: { size: 11, weight: 500 },
+                callback(value, index, ticks) {
+                  const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
+                  return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
+                },
+              },
+            },
+            yMuscle: {
+              type: 'linear',
+              position: 'left',
+              display: true,
+              grid: { display: false },
+              border: { display: false },
+              ticks: { color: THEME.primary, font: { size: 11, weight: 500 }, maxTicksLimit: 4 },
+            },
+            yFat: {
+              type: 'linear',
+              position: 'right',
+              display: true,
+              grid: { display: false },
+              border: { display: false },
+              ticks: { color: THEME.fatText, font: { size: 11, weight: 500 }, maxTicksLimit: 4 },
+            },
+          },
+        },
+      });
+      bindChartScrub(
+        canvas,
+        () => state.charts.bodyComp,
+        (elem, ch) => {
+          const raw = ch.data.datasets[elem.datasetIndex]?.data?.[elem.index];
+          renderBodyCompReadoutAt(raw?.x ?? null);
+        },
+        () => renderBodyCompReadoutAt(null),
+      );
+    }
+
+    const datasets = [];
+    if (musclePts.length) {
+      datasets.push({
+        label: '골격근량',
+        data: musclePts,
+        yAxisID: 'yMuscle',
+        borderColor: THEME.primary,
+        borderWidth: 2.5,
+        tension: 0.3,
+        spanGaps: true,
+        fill: false,
+        pointRadius: (ctx) => (ctx.raw?.estimated ? 0 : 2.5),
+        pointHoverRadius: 4,
+        pointBackgroundColor: THEME.primary,
+        segment: {
+          borderDash: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? [5, 4] : undefined),
+          borderColor: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? 'rgba(109, 40, 217, 0.48)' : undefined),
+        },
+      });
+    }
+    if (fatPts.length) {
+      datasets.push({
+        label: '체지방량',
+        data: fatPts,
+        yAxisID: 'yFat',
+        borderColor: THEME.fat,
+        borderWidth: 2.5,
+        tension: 0.3,
+        spanGaps: true,
+        fill: false,
+        pointRadius: (ctx) => (ctx.raw?.estimated ? 0 : 2.5),
+        pointHoverRadius: 4,
+        pointBackgroundColor: THEME.fat,
+        segment: {
+          borderDash: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? [5, 4] : undefined),
+          borderColor: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? 'rgba(232, 93, 136, 0.5)' : undefined),
+        },
+      });
+    }
+
+    const allDays = valid.map((p) => dayNumber(p.date));
+    let minX = Math.min(...allDays);
+    let maxX = Math.max(...allDays);
+    if (maxX - minX < 1) { minX -= 1; maxX += 1; }
+
+    const chart = state.charts.bodyComp;
+    chart.options.scales.x.min = minX;
+    chart.options.scales.x.max = maxX;
+    chart.options.scales.yMuscle.display = musclePts.length > 0;
+    chart.options.scales.yFat.display = fatPts.length > 0;
+    chart.data.datasets = datasets;
+
+    const byDay = new Map(valid.map((p) => [dayNumber(p.date), p]));
+    const days = [...byDay.keys()].sort((a, b) => a - b);
+    state.readoutData.bodyComp = { byDay, days };
+    renderBodyCompReadoutAt(days[days.length - 1]);
+    chart.canvas.setAttribute('aria-label', `골격근량과 체지방량 변화 차트, ${fmtRangeLabel(state.range)}`);
+    chart.update(updateMode);
+  }
+
+  // ====================== CHART 3: 예상 체중 (시나리오) ======================
+  function renderForecastReadoutAt(dayKey) {
+    const info = state.readoutData.forecast;
+    if (!info || !info.days.length) {
+      renderReadoutBar('forecastChartReadout', '', []);
+      return;
+    }
+    const targetDay = Number.isFinite(dayKey) ? dayKey : info.days[info.days.length - 1];
+    let chosen = info.days[info.days.length - 1];
+    let best = Infinity;
+    for (const d of info.days) {
+      const dist = Math.abs(d - targetDay);
+      if (dist < best) { best = dist; chosen = d; }
+    }
+    const rec = info.byDay.get(chosen);
+    if (!rec) return;
+    const items = [];
+    if (Number.isFinite(rec.pred)) {
+      items.push({ label: '예상', value: `${rec.pred.toFixed(1)} kg`, tone: 'primary' });
+      if (Number.isFinite(rec.lower) && Number.isFinite(rec.upper) && rec.upper - rec.lower >= 0.05) {
+        items.push({ label: '80% 구간', value: `${rec.lower.toFixed(1)}~${rec.upper.toFixed(1)} kg` });
+      }
+    } else if (Number.isFinite(rec.ewma)) {
+      items.push({ label: '추세', value: `${rec.ewma.toFixed(1)} kg`, tone: 'primary' });
+    }
+    renderReadoutBar('forecastChartReadout', fmtDate(dayIso(chosen), referenceDate()), items);
+  }
+
+  function renderForecastChart(updateMode) {
+    const canvas = el('forecastChart');
+    if (!canvas || !window.Chart || !state.summary) return;
+    const s = state.summary;
+    const cfg = state.config;
+    const predPoints = scenarioSeries(s, state.scenario).filter((p) => Number.isFinite(p.valueKg));
+    if (!predPoints.length) {
+      setNotice('forecastChartNotice', '체중 기록이 쌓이면 예상 체중 곡선을 표시합니다.');
+      renderReadoutBar('forecastChartReadout', '', []);
+      return;
+    }
+    setNotice('forecastChartNotice', '');
+
+    const recentEwma = toXY(sliceByRange(s.series?.ewma || [], 28));
+    const band = predPoints.filter((p) => Number.isFinite(p.upper80) && Number.isFinite(p.lower80));
+    const target = Number(cfg?.targetWeightKg ?? s.goal?.targetWeightKg);
+    const noAnim = prefersReducedMotion();
+
+    if (!state.charts.forecast) {
+      state.charts.forecast = new Chart(canvas, {
+        type: 'line',
+        data: { datasets: [] },
+        plugins: [targetLinePlugin, crosshairPlugin],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          ...(noAnim ? { animation: false } : {}),
+          interaction: { mode: 'nearest', axis: 'x', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: { enabled: false },
+            targetLine: { value: null },
+          },
+          scales: {
+            x: {
+              type: 'linear',
+              grid: { display: false },
+              border: { display: false },
+              afterBuildTicks: (axis) => {
+                const count = Math.min(6, Math.max(2, Math.floor(axis.width / 64)));
+                axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
+              },
+              ticks: {
+                autoSkip: false,
+                maxRotation: 0,
+                color: THEME.tick,
+                font: { size: 11, weight: 500 },
+                callback(value, index, ticks) {
+                  const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
+                  return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
+                },
+              },
+            },
+            y: {
+              grid: { display: false },
+              border: { display: false },
+              ticks: { color: THEME.tick, font: { size: 11, weight: 500 }, maxTicksLimit: 5 },
+            },
+          },
+        },
+      });
+      bindChartScrub(
+        canvas,
+        () => state.charts.forecast,
+        (elem, ch) => {
+          const raw = ch.data.datasets[elem.datasetIndex]?.data?.[elem.index];
+          renderForecastReadoutAt(raw?.x ?? null);
+        },
+        () => renderForecastReadoutAt(null),
+      );
+    }
+
+    const datasets = [
+      {
+        label: 'ciUpper',
+        data: band.map((p) => ({ x: dayNumber(p.date), y: p.upper80 })),
+        borderColor: 'transparent',
+        borderWidth: 0,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        spanGaps: true,
+        fill: '+1',
+        backgroundColor: THEME.predictFill,
+        tension: 0.25,
+        order: 3,
+      },
+      {
+        label: 'ciLower',
+        data: band.map((p) => ({ x: dayNumber(p.date), y: p.lower80 })),
+        borderColor: 'transparent',
+        borderWidth: 0,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        spanGaps: true,
+        fill: false,
+        tension: 0.25,
+        order: 3,
+      },
+      {
+        label: '최근 추세',
+        data: recentEwma,
+        borderColor: THEME.primary,
+        borderWidth: 2.5,
+        pointRadius: 0,
+        pointHoverRadius: 3.5,
+        tension: 0.3,
+        spanGaps: true,
+        fill: false,
+        order: 1,
+      },
+      {
+        label: '예상 체중',
+        data: predPoints.map((p) => ({ x: dayNumber(p.date), y: p.valueKg, lower: p.lower80, upper: p.upper80 })),
+        borderColor: THEME.primary,
+        borderWidth: 2,
+        borderDash: [5, 4],
+        pointRadius: (ctx) => (ctx.dataIndex === predPoints.length - 1 ? 4 : 0),
+        pointBackgroundColor: THEME.primary,
+        pointHoverRadius: 4.5,
+        tension: 0.25,
+        spanGaps: true,
+        fill: false,
+        order: 0,
+      },
+    ];
+
+    const allDays = datasets.flatMap((ds) => ds.data.map((pt) => pt.x));
+    let minX = Math.min(...allDays);
+    let maxX = Math.max(...allDays);
+    if (maxX - minX < 1) { minX -= 1; maxX += 1; }
+
+    const chart = state.charts.forecast;
+    chart.options.plugins.targetLine.value = Number.isFinite(target) ? target : null;
+    chart.options.scales.x.min = minX;
+    chart.options.scales.x.max = maxX;
+    chart.data.datasets = datasets;
+
+    const byDay = new Map();
+    recentEwma.forEach((pt) => byDay.set(pt.x, { ewma: pt.y }));
+    predPoints.forEach((pt) => byDay.set(dayNumber(pt.date), { pred: pt.valueKg, lower: pt.lower80, upper: pt.upper80 }));
+    const days = [...byDay.keys()].sort((a, b) => a - b);
+    state.readoutData.forecast = { byDay, days };
+    renderForecastReadoutAt(days[days.length - 1]);
+    chart.canvas.setAttribute('aria-label', `예상 체중 시나리오 차트, ${state.scenario}`);
+    chart.update(updateMode);
+  }
+
+  function renderAllCharts(updateMode) {
+    renderWeightChart(updateMode);
+    renderBodyCompChart(updateMode);
+    renderForecastChart(updateMode);
+  }
+
+  // ====================== CONTROLS & SHORTCUTS ======================
   function bindControls() {
-    document.querySelectorAll('.seg-btn[data-range]').forEach(btn => {
+    // 주간 추이 / 일별·예측 토글
+    document.querySelectorAll('.seg-btn[data-chart-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.chartMode;
+        if (!mode || mode === state.chartMode) return;
+        state.chartMode = mode;
+        document.querySelectorAll('.seg-btn[data-chart-mode]').forEach((b) => {
+          b.classList.toggle('is-active', b === btn);
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        renderWeightChart('none');
+      });
+    });
+
+    // 기간 필터 필(1개월=30, 3개월=90, 6개월=180, 전체=all) -> 체중·체성분·감량 구성 동기화
+    document.querySelectorAll('.pill-btn[data-range]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.range = btn.dataset.range === 'all' ? 'all' : parseInt(btn.dataset.range, 10);
-        document.querySelectorAll('.seg-btn[data-range]').forEach(b => { b.classList.toggle('is-active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-        renderChart();
+        document.querySelectorAll('.pill-btn[data-range]').forEach((b) => {
+          b.classList.toggle('is-active', b === btn);
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        renderLossBreakdown();
+        renderWeightChart();
+        renderBodyCompChart();
       });
     });
-    document.querySelectorAll('.chip[data-series]').forEach(chip => {
-      const key = chip.dataset.series;
-      const input = chip.querySelector('input');
-      input.checked = !!state.visible[key];
-      input.addEventListener('change', () => { state.visible[key] = input.checked; renderChart(); });
-    });
-    document.querySelectorAll('.scenario[data-scenario]').forEach(btn => {
+
+    // 시나리오 헤더 토글(낙관·기준·보수) -> 즉시 반영
+    document.querySelectorAll('.scenario[data-scenario]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.scenario = btn.dataset.scenario;
-        document.querySelectorAll('.scenario').forEach(b => { b.classList.toggle('is-active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-        if (state.summary) renderScenarioSparklines(state.summary);
-        renderChart('none');
+        document.querySelectorAll('.scenario[data-scenario]').forEach((b) => {
+          b.classList.toggle('is-active', b === btn);
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        if (state.summary) renderScenarioSummary(state.summary);
+        renderForecastChart('none');
+        if (state.chartMode === 'daily') renderWeightChart('none');
       });
     });
-    el('reloadBtn').addEventListener('click', () => load());
+
+    el('reloadBtn')?.addEventListener('click', () => load());
+
     document.addEventListener('keydown', (e) => {
-      // Ctrl+R(브라우저 새로고침), Ctrl+1(탭 전환) 같은 조합은 브라우저에 맡긴다.
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      // 글자를 넣는 곳에서는 단축키를 쓰지 않는다. 칩(체크박스)에 포커스가 있을 때는 쓴다(재검토 FE9).
       if (e.target.closest?.('textarea, select, [contenteditable], input:not([type="checkbox"]):not([type="radio"])')) return;
+      if (appRoot.dataset.state === 'locked') return;
       if (e.key === 'r' || e.key === 'R') {
         if (!appRoot.dataset.busy) load();
         return;
       }
-      if (e.key === '1') document.querySelector('.seg-btn[data-range="30"]')?.click();
-      if (e.key === '2') document.querySelector('.seg-btn[data-range="60"]')?.click();
-      if (e.key === '3') document.querySelector('.seg-btn[data-range="all"]')?.click();
+      if (e.key === '1') document.querySelector('.pill-btn[data-range="30"]')?.click();
+      if (e.key === '2') document.querySelector('.pill-btn[data-range="90"]')?.click();
+      if (e.key === '3') document.querySelector('.pill-btn[data-range="180"]')?.click();
+      if (e.key === '4') document.querySelector('.pill-btn[data-range="all"]')?.click();
     });
   }
 
-  // 점 색은 내용을 다 만든 뒤에 정한다. 예전에는 색을 칠한 점을 내용 교체가 새 점으로 바꿔 색이 사라졌다.
-  function renderSyncPill({ text, cov = '', extra = '', tone = '', title = '' }) {
+  // ====================== SYNC PILL & CHART CDN LOADER ======================
+  function renderSyncPill({ text, cov = '', extra = '', warn = false, title = '' }) {
     const pill = el('lastSync');
     const host = pill?.querySelector('.sync-text');
-    if (!host) return;
-    const dot = document.createElement('span');
-    dot.className = 'sync-dot';
-    if (tone) dot.style.background = tone;
+    if (!pill || !host) return;
+    pill.dataset.tone = warn ? 'warn' : '';
+    const dot = makeEl('span', 'sync-dot');
+    dot.dataset.tone = warn ? 'warn' : '';
     const nodes = [dot, document.createTextNode(text)];
-    if (cov) {
-      const covSpan = document.createElement('span');
-      covSpan.className = 'sync-cov';
-      covSpan.textContent = cov;
-      nodes.push(covSpan);
-    }
+    if (cov) nodes.push(makeEl('span', 'sync-cov', cov));
     if (extra) nodes.push(document.createTextNode(extra));
     host.replaceChildren(...nodes);
     if (title) pill.title = title;
     else pill.removeAttribute('title');
   }
 
-  function setChartNotice(text) {
-    const notice = el('chartNotice');
-    if (!notice) return;
-    notice.textContent = text || '';
-    notice.hidden = !text;
+  function updateSyncStatus(s, { offlineCopy = false } = {}) {
+    const sync = s.sync || null;
+    const syncStamp = sync?.lastSuccessAt || s.generatedAt;
+    const syncAt = syncStamp ? new Date(syncStamp) : null;
+    const syncAgeHours = syncAt && Number.isFinite(syncAt.getTime()) ? (Date.now() - syncAt.getTime()) / 3600000 : null;
+    const syncLate = syncAgeHours != null && syncAgeHours > SYNC_LATE_HOURS;
+    const failedEndpoints = Array.isArray(sync?.failedEndpoints) ? sync.failedEndpoints : [];
+    const failedItems = endpointLabels(failedEndpoints);
+    const cov = s.coverage;
+    const daysSince = measurementAgeDays(cov);
+    const stale = Number.isFinite(daysSince) && daysSince >= STALE_MEASUREMENT_DAYS;
+    const lowCoverage = cov && cov.last30Pct < 70;
+    const syncText = syncAgeHours != null
+      ? `동기화 ${syncAt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+      : '데이터 로드됨';
+    const notes = [];
+    if (offlineCopy) notes.push('새 요약을 받지 못해 이 기기에 저장된 마지막 요약을 보여 줍니다.');
+    if (syncLate) notes.push(`마지막 수집 성공 후 ${Math.floor(syncAgeHours)}시간이 지났습니다.`);
+    if (failedItems.length) notes.push(`일부 항목 수집 실패: ${failedItems.join(', ')} (${failedEndpoints.join(', ')})`);
+    if (stale) notes.push(`마지막 체중 측정 후 ${Math.round(daysSince)}일째 새 측정이 없습니다.`);
+
+    const isWarn = Boolean(syncLate || stale || offlineCopy || lowCoverage || failedItems.length);
+    renderSyncPill({
+      text: syncText,
+      cov: cov ? ` · 측정 ${cov.last30Measured}/${cov.last30Total}일` : '',
+      extra: (offlineCopy ? ' · 오프라인 사본' : '')
+        + (syncLate ? ` · ${Math.floor(syncAgeHours)}시간째 수집 없음` : '')
+        + (failedItems.length ? ` · 일부 실패(${failedItems.join(', ')})` : '')
+        + (stale ? ` · 마지막 측정 ${Math.round(daysSince)}일 전` : ''),
+      warn: isWarn,
+      title: notes.join(' '),
+    });
   }
 
-  // Chart.js(CDN)가 준비되면 true, 받지 못했으면 false. 화면은 이 결과를 기다리지 않는다.
-  // 실패한 <script>는 다시 실행되지 않는다. 그래서 다시 받을 때는 같은 주소와 무결성 값으로 새 태그를 넣는다
-  // (재검토 FE6: 예전에는 "네트워크가 돌아오면 차트가 나타납니다"라고 적고 다시 받지 않았다).
   function chartLibrary() {
     if (window.Chart) return Promise.resolve(true);
     let script = el('chartLib');
@@ -631,57 +1540,65 @@
     });
   }
 
-  // 차트를 그린다. 숫자가 화면에 나온 뒤에 부른다(재검토 FE2: 예전에는 Chart.js를 5초까지 기다린 뒤에야 화면을 보여 줬다).
-  // .app의 data-chart가 지금 상태다: empty(그릴 자료 없음) / loading / unavailable(라이브러리를 못 받음) / drawn.
   let chartRequest = 0;
-  async function drawChart() {
+  async function drawCharts() {
     const request = ++chartRequest;
     const hasWeights = (state.summary?.series?.daily || []).some((p) => Number.isFinite(p.valueKg));
     if (!hasWeights) {
-      // 그릴 점이 없으면 0~1.0 눈금만 있는 빈 차트 대신 안내를 둔다.
-      setChartNotice('표시할 체중 기록이 아직 없습니다.');
+      setNotice('chartNotice', '표시할 체중 기록이 아직 없습니다.');
+      setNotice('bodyCompNotice', '표시할 체성분 기록이 아직 없습니다.');
+      setNotice('forecastChartNotice', '체중 기록이 쌓이면 예상 체중 곡선을 표시합니다.');
       appRoot.dataset.chart = 'empty';
       return;
     }
     if (!window.Chart) {
       appRoot.dataset.chart = 'loading';
-      setChartNotice('차트를 불러오는 중입니다.');
+      setNotice('chartNotice', '차트를 불러오는 중입니다.');
       const ok = await chartLibrary();
-      if (request !== chartRequest) return;  // 그 사이에 다시 불러왔다. 나중 요청이 그린다.
+      if (request !== chartRequest) return;
       if (!ok) {
-        setChartNotice('차트 라이브러리를 불러오지 못했습니다. 숫자는 최신입니다. 다시 불러오기를 누르거나 네트워크가 돌아오면 차트를 다시 받습니다.');
+        setNotice('chartNotice', '차트 라이브러리를 불러오지 못했습니다. 숫자는 최신입니다.');
+        setNotice('bodyCompNotice', '차트 라이브러리를 불러오지 못했습니다.');
+        setNotice('forecastChartNotice', '차트 라이브러리를 불러오지 못했습니다.');
         appRoot.dataset.chart = 'unavailable';
         return;
       }
     }
-    setChartNotice('');
-    renderChart();
+    renderAllCharts();
     appRoot.dataset.chart = 'drawn';
   }
 
-  function requestChart() {
-    drawChart().catch((err) => {
-      setChartNotice('차트를 그리지 못했습니다.');
+  function requestCharts() {
+    drawCharts().catch((err) => {
+      setNotice('chartNotice', '차트를 그리지 못했습니다.');
       console.error('[garmin-weight chart]', err);
     });
   }
 
+  // ====================== LOCK GATE & ENCRYPTED SWR ======================
+  function destroyAllCharts() {
+    Object.keys(state.charts).forEach((key) => {
+      if (state.charts[key]) {
+        state.charts[key].destroy();
+        state.charts[key] = null;
+      }
+    });
+  }
+
   function showLockedGate(error) {
-    if (state.chart) {
-      state.chart.destroy();
-      state.chart = null;
-    }
+    destroyAllCharts();
     state.summary = null;
     state.config = null;
+    lastFingerprint = null;
     delete appRoot.dataset.loadedOnce;
     appRoot.dataset.state = 'locked';
     const lockBtn = el('vaultLockBtn');
     if (lockBtn) lockBtn.hidden = true;
+    const wrap = el('vaultGateWrap');
     const gate = el('vaultGate');
     const gateEntry = el('vaultGateEntry');
+    if (wrap) wrap.hidden = false;
     if (gate) gate.hidden = false;
-    renderSyncPill({ text: '잠금됨', tone: '' });
-    setText('statusLine', '잠금 해제 후 체중 기록을 볼 수 있습니다.');
     if (gateEntry && window.Vault) {
       const code = error && error.code;
       const msg = code === 'stale' ? window.Vault.message(error)
@@ -695,8 +1612,10 @@
 
   function hideLockedGate() {
     gateMounted = false;
+    const wrap = el('vaultGateWrap');
     const gate = el('vaultGate');
     const gateEntry = el('vaultGateEntry');
+    if (wrap) wrap.hidden = true;
     if (gate) gate.hidden = true;
     if (gateEntry) gateEntry.replaceChildren();
     const lockBtn = el('vaultLockBtn');
@@ -710,105 +1629,51 @@
     return window.Vault.decryptEnvelope(raw, siteName);
   }
 
-  async function load() {
-    const reload = el('reloadBtn');
-    if (reload) { reload.classList.add('is-spinning'); reload.disabled = true; }
-    // W1: 화면을 투명하게 가리는 것은 첫 로드뿐이다. 새로고침 때는 내용을 그대로 두고 busy만 표시한다.
-    const firstLoad = !appRoot.dataset.loadedOnce;
-    if (firstLoad) appRoot.dataset.state = 'loading';
-    appRoot.dataset.busy = 'true';
+  // Encrypted SWR: 평문을 localStorage에 저장하지 않고 Cache API(gw-data-v2)의 암호문만 메모리에서 복호화한다.
+  async function readCachedEncryptedPair() {
+    if (typeof caches === 'undefined') return null;
     try {
-      const [summaryRes, configRes] = await Promise.all([
-        fetch(`${SUMMARY_URL}?ts=${Date.now()}`, { cache: 'no-store' }),
-        fetch(`${CONFIG_URL}?ts=${Date.now()}`, { cache: 'no-store' }),
+      const cache = await caches.open(DATA_CACHE);
+      const [sumRes, cfgRes] = await Promise.all([
+        cache.match(canonicalCacheUrl(SUMMARY_URL)),
+        cache.match(canonicalCacheUrl(CONFIG_URL)),
       ]);
-      if (!summaryRes.ok) throw new Error(`summary.json (${summaryRes.status})`);
-      if (!configRes.ok) throw new Error(`config.json (${configRes.status})`);
-      // 서비스 워커는 새 요약을 받지 못하면(오프라인, 404·5xx) 마지막으로 저장한 사본에 이 표시를 붙여 준다.
-      const offlineCopy = summaryRes.headers.get('X-GW-From-Cache') === '1';
-      const [summaryRaw, configRaw] = await Promise.all([summaryRes.json(), configRes.json()]);
-      try {
-        state.summary = await unwrapIfEncrypted(summaryRaw, SUMMARY_SITE_NAME);
-        state.config = await unwrapIfEncrypted(configRaw, CONFIG_SITE_NAME);
-      } catch (err) {
-        if (err && err.name === 'VaultError' && ['locked', 'stale', 'expired'].includes(err.code)) {
-          lastLoadOk = false;
-          showLockedGate(err);
-          return;
-        }
-        throw err;
-      }
-      hideLockedGate();
-
-      renderHero();
-      if (state.visible.prediction === false) {
-        const chip = document.querySelector('.chip[data-series="prediction"] input');
-        if (chip) { chip.checked = false; }
-      }
-      // 동기화 시각은 Garmin에서 마지막으로 받아 온 시각이다. 요약을 다시 만든 시각(generatedAt)은 sync 블록이 없던 요약에서만 쓴다.
-      const sync = state.summary.sync || null;
-      const syncStamp = sync?.lastSuccessAt || state.summary.generatedAt;
-      const syncAt = syncStamp ? new Date(syncStamp) : null;
-      const syncAgeHours = syncAt && Number.isFinite(syncAt.getTime()) ? (Date.now() - syncAt.getTime()) / 3600000 : null;
-      const syncLate = syncAgeHours != null && syncAgeHours > SYNC_LATE_HOURS;
-      const failedEndpoints = Array.isArray(sync?.failedEndpoints) ? sync.failedEndpoints : [];
-      // 엔드포인트 이름은 내부 이름이라 화면에는 항목 이름으로 적는다(체성분, 수면 등).
-      const failedItems = endpointLabels(failedEndpoints);
-      const cov = state.summary.coverage;
-      const daysSince = measurementAgeDays(cov);
-      const stale = Number.isFinite(daysSince) && daysSince >= STALE_MEASUREMENT_DAYS;
-      const lowCoverage = cov && cov.last30Pct < 70;
-      const syncText = syncAgeHours != null
-        ? `동기화 ${syncAt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
-        : '데이터 로드됨';
-      const notes = [];
-      if (offlineCopy) notes.push('새 요약을 받지 못해 이 기기에 저장된 마지막 요약을 보여 줍니다.');
-      if (syncLate) notes.push(`마지막 수집 성공 후 ${Math.floor(syncAgeHours)}시간이 지났습니다. zzskm/feeds Actions의 garmin weight sync 실행 결과를 확인해 주세요.`);
-      if (failedItems.length) notes.push(`지난 수집에서 일부 항목을 받지 못해 이전 값을 유지했습니다: ${failedItems.join(', ')} (${failedEndpoints.join(', ')})`);
-      if (stale) notes.push(`마지막 체중 측정 후 ${Math.round(daysSince)}일째 새 측정이 없습니다. 체중계 동기화를 확인해 주세요.`);
-      renderSyncPill({
-        text: syncText,
-        cov: cov ? ` · 측정 ${cov.last30Measured}/${cov.last30Total}일 (${cov.last30Pct}%)` : '',
-        // 점 색만 바꾸면 거의 보이지 않고 터치 기기에는 툴팁이 없다. 일부 실패도 글자로 적는다(재검토 FE4).
-        extra: (offlineCopy ? ' · 오프라인 사본' : '')
-          + (syncLate ? ` · ${Math.floor(syncAgeHours)}시간째 수집 없음` : '')
-          + (failedItems.length ? ` · 일부 수집 실패(${failedItems.join(', ')})` : '')
-          + (stale ? ` · 마지막 측정 ${Math.round(daysSince)}일 전` : ''),
-        tone: (syncLate || stale || offlineCopy) ? THEME.syncStale : ((lowCoverage || failedItems.length) ? THEME.syncWarn : ''),
-        title: notes.join(' '),
-      });
-      setText('statusLine', `${state.config?.displayName || '체중 트래커'} · 목표 ${fmtKg(state.config?.targetWeightKg)} · ${(state.summary.series?.daily || []).length}일 기록`);
-
-      window.dispatchEvent(new CustomEvent('garmin-weight:summary-ready', { detail: { summary: state.summary, config: state.config } }));
-      appRoot.dataset.state = 'ready';
-      appRoot.dataset.loadedOnce = 'true';
-      lastLoadOk = true;
-      // 숫자를 먼저 보여 주고 차트는 그 뒤에 그린다. 라이브러리가 이미 와 있으면 같은 순간에 그려진다.
-      requestChart();
-    } catch (err) {
-      lastLoadOk = false;
-      const why = describeLoadError(err);
-      if (firstLoad) {
-        // 보여 줄 자료가 없다. HTML의 기본값("–")이 남은 채로 원인을 위쪽 배지와 아래 줄에 적는다.
-        appRoot.dataset.state = 'error';
-        const badge = el('statusBadge');
-        if (badge) { badge.textContent = '불러오지 못함'; badge.className = 'hero-badge hero-badge--neutral'; }
-        setText('statusReason', `${why} · 다시 불러오기를 눌러 주세요`);
-        renderSyncPill({ text: '로드 실패', tone: THEME.syncStale });
-        setText('statusLine', `데이터를 불러오지 못했습니다(${why}).`);
-      } else {
-        // 새로고침만 실패했다. 화면의 자료는 그대로이고 동기화 표시에만 알린다.
-        renderSyncPill({ text: `새로고침 실패(${why}) · 이전 자료 표시 중`, tone: THEME.syncStale });
-      }
-      console.error('[garmin-weight load]', err);
-    } finally {
-      lastLoadAt = Date.now();
-      if (reload) { reload.classList.remove('is-spinning'); reload.disabled = false; }
-      delete appRoot.dataset.busy;
+      if (!sumRes || !cfgRes || !sumRes.ok || !cfgRes.ok) return null;
+      const [sumRaw, cfgRaw] = await Promise.all([sumRes.json(), cfgRes.json()]);
+      const needsVault = isVaultEnvelope(sumRaw) || isVaultEnvelope(cfgRaw);
+      if (needsVault && (!window.Vault || !window.Vault.isUnlocked('me'))) return null;
+      const [summaryObj, configObj] = await Promise.all([
+        unwrapIfEncrypted(sumRaw, SUMMARY_SITE_NAME),
+        unwrapIfEncrypted(cfgRaw, CONFIG_SITE_NAME),
+      ]);
+      return {
+        summary: summaryObj,
+        config: configObj,
+        fingerprint: payloadFingerprint(summaryObj, configObj),
+      };
+    } catch {
+      return null;
     }
   }
 
-  // 사용자에게 보일 실패 이유. 오류 원문(Failed to fetch 등)은 콘솔에만 남긴다.
+  function applyLoadedData(summaryObj, configObj, { offlineCopy = false, fingerprint = null } = {}) {
+    state.summary = summaryObj;
+    state.config = configObj;
+    lastFingerprint = fingerprint || payloadFingerprint(summaryObj, configObj);
+    hideLockedGate();
+    renderHero();
+    updateSyncStatus(summaryObj, { offlineCopy });
+    setText(
+      'statusLine',
+      `${configObj?.displayName || '체중 트래커'} · 목표 ${fmtKg(configObj?.targetWeightKg ?? summaryObj.goal?.targetWeightKg)} · ${(summaryObj.series?.daily || []).length}일 기록`,
+    );
+    window.dispatchEvent(new CustomEvent('garmin-weight:summary-ready', { detail: { summary: summaryObj, config: configObj } }));
+    appRoot.dataset.state = 'ready';
+    appRoot.dataset.loadedOnce = 'true';
+    lastLoadOk = true;
+    requestCharts();
+  }
+
   function describeLoadError(err) {
     const status = /\((\d{3})\)/.exec(String(err?.message || ''))?.[1];
     if (status) return `서버 응답 ${status}`;
@@ -817,33 +1682,117 @@
     return '네트워크 오류';
   }
 
-  // 열어 둔 화면(홈 화면 앱 포함)은 스스로 갱신되지 않는다. 다시 보이거나 네트워크가 돌아왔을 때,
-  // 마지막 시도가 실패했거나 오래됐으면 다시 받는다.
   const REFRESH_AFTER_MS = 10 * 60 * 1000;
   let lastLoadAt = 0;
   let lastLoadOk = false;
-  function refreshIfStale() {
-    if (document.visibilityState !== 'visible' || appRoot.dataset.busy) return;
-    if (!lastLoadOk || Date.now() - lastLoadAt >= REFRESH_AFTER_MS) load();
+
+  async function load({ background = false, prevFingerprint = null } = {}) {
+    const reload = el('reloadBtn');
+    const firstLoad = !appRoot.dataset.loadedOnce;
+    if (!background) {
+      if (reload) { reload.classList.add('is-spinning'); reload.disabled = true; }
+      if (firstLoad) appRoot.dataset.state = 'loading';
+      appRoot.dataset.busy = 'true';
+    }
+    try {
+      const [summaryRes, configRes] = await Promise.all([
+        fetch(`${SUMMARY_URL}?ts=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`${CONFIG_URL}?ts=${Date.now()}`, { cache: 'no-store' }),
+      ]);
+      if (!summaryRes.ok) throw new Error(`summary.json (${summaryRes.status})`);
+      if (!configRes.ok) throw new Error(`config.json (${configRes.status})`);
+      const offlineCopy = summaryRes.headers.get('X-GW-From-Cache') === '1';
+      const [summaryRaw, configRaw] = await Promise.all([summaryRes.json(), configRes.json()]);
+
+      let nextSummary;
+      let nextConfig;
+      try {
+        nextSummary = await unwrapIfEncrypted(summaryRaw, SUMMARY_SITE_NAME);
+        nextConfig = await unwrapIfEncrypted(configRaw, CONFIG_SITE_NAME);
+      } catch (err) {
+        if (err && err.name === 'VaultError' && ['locked', 'stale', 'expired'].includes(err.code)) {
+          lastLoadOk = false;
+          showLockedGate(err);
+          return;
+        }
+        throw err;
+      }
+
+      const nextFp = payloadFingerprint(nextSummary, nextConfig);
+      if (background && prevFingerprint && nextFp === prevFingerprint && appRoot.dataset.loadedOnce === 'true') {
+        state.summary = nextSummary;
+        state.config = nextConfig;
+        updateSyncStatus(nextSummary, { offlineCopy });
+        lastLoadOk = true;
+        return;
+      }
+
+      applyLoadedData(nextSummary, nextConfig, { offlineCopy, fingerprint: nextFp });
+    } catch (err) {
+      if (background && appRoot.dataset.loadedOnce === 'true') {
+        // 백그라운드 SWR 갱신 실패 시 이미 렌더된 캐시 화면을 유지한다.
+        return;
+      }
+      lastLoadOk = false;
+      const why = describeLoadError(err);
+      if (firstLoad) {
+        appRoot.dataset.state = 'error';
+        const badge = el('statusBadge');
+        if (badge) { badge.textContent = '불러오지 못함'; badge.className = 'status-badge status-badge--guardrail'; }
+        setText('statusReason', `${why} · 다시 불러오기를 눌러 주세요`);
+        renderSyncPill({ text: '로드 실패', warn: true });
+        setText('statusLine', `데이터를 불러오지 못했습니다(${why}).`);
+      } else {
+        renderSyncPill({ text: `새로고침 실패(${why}) · 이전 자료 표시 중`, warn: true });
+      }
+      console.error('[garmin-weight load]', err);
+    } finally {
+      lastLoadAt = Date.now();
+      if (!background) {
+        if (reload) { reload.classList.remove('is-spinning'); reload.disabled = false; }
+        delete appRoot.dataset.busy;
+      }
+    }
   }
+
+  async function boot() {
+    if (window.Vault?.ready) {
+      try {
+        await window.Vault.ready();
+      } catch {
+        // Vault 초기화 오류는 load()의 복호화 단계에서 처리한다.
+      }
+    }
+    const cached = await readCachedEncryptedPair();
+    if (cached) {
+      applyLoadedData(cached.summary, cached.config, { offlineCopy: false, fingerprint: cached.fingerprint });
+      load({ background: true, prevFingerprint: cached.fingerprint });
+      return;
+    }
+    load();
+  }
+
+  function refreshIfStale() {
+    if (document.visibilityState !== 'visible' || appRoot.dataset.busy || appRoot.dataset.state === 'locked') return;
+    if (!lastLoadOk || Date.now() - lastLoadAt >= REFRESH_AFTER_MS) {
+      load({ background: Boolean(appRoot.dataset.loadedOnce), prevFingerprint: lastFingerprint });
+    }
+  }
+
   document.addEventListener('visibilitychange', refreshIfStale);
   window.addEventListener('online', () => {
     refreshIfStale();
-    // 요약을 다시 받지 않는 경우에도, 받지 못한 차트 라이브러리는 다시 받는다.
-    if (state.summary && appRoot.dataset.chart === 'unavailable') requestChart();
+    if (state.summary && appRoot.dataset.chart === 'unavailable') requestCharts();
   });
 
-  document.querySelectorAll('.scenario[data-scenario]').forEach(btn => {
-    btn.setAttribute('aria-pressed', btn.classList.contains('is-active') ? 'true' : 'false');
+  document.fonts?.addEventListener?.('loadingdone', () => {
+    Object.values(state.charts).forEach((chart) => { if (chart) chart.update('none'); });
   });
-
-  // 글꼴 CSS를 화면을 막지 않게 읽으므로 차트가 글꼴보다 먼저 그려질 수 있다. 캔버스의 글자(눈금, 목표 라벨)는
-  // 글꼴이 도착해도 스스로 다시 그려지지 않으니 그때 한 번 다시 그린다.
-  document.fonts?.addEventListener?.('loadingdone', () => { if (state.chart) state.chart.update('none'); });
 
   el('vaultLockBtn')?.addEventListener('click', () => {
     window.Vault?.lock();
   });
+
   window.addEventListener('vault:change', (event) => {
     if (!encryptedMode) return;
     const type = event.detail && event.detail.type;
@@ -857,5 +1806,5 @@
   });
 
   bindControls();
-  load();
+  boot();
 })();

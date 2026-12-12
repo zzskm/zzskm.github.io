@@ -452,27 +452,28 @@
   let inbodyTicket = 0;
   const $ = (id) => document.getElementById(id);
 
-  // 차트에 메모 날마다 세로 점선과 용량 표시를 그린다. 전역 플러그인이지만 체중 차트에만 그린다.
+  // 차트에 메모 날마다 세로 점선과 용량 표시를 그린다. 일별·예측 모드(선형 시간축)에서만 표시해 주간 추이 차트의 간결함을 지킨다.
   const markerPlugin = {
     id: 'gwPrivateMarkers',
     afterDatasetsDraw(chart) {
       if (!state.notes?.length || chart.canvas?.id !== CHART_ID) return;
+      if (chart.canvas?.dataset?.chartMode === 'weekly' || chart.scales?.x?.type !== 'linear') return;
       const x = chart.scales.x;
       const { dayNumber } = window.GWAppHelpers || {};
       if (!x || !dayNumber) return;
       const { ctx, chartArea: area } = chart;
-      const color = getComputedStyle(document.documentElement).getPropertyValue('--ink-soft').trim() || '#5A4D4D';
+      const rootStyle = getComputedStyle(document.documentElement);
+      const color = rootStyle.getPropertyValue('--text-secondary').trim() || '#6B7280';
       ctx.save();
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.globalAlpha = 0.7;
+      ctx.globalAlpha = 0.65;
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 3]);
-      ctx.font = '700 10px sans-serif';
+      ctx.font = '600 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       const { doses, inbody: noteInbody } = splitNotes(state.notes);
-      // 메모의 인바디 기록과 옮겨 둔 기록을 합친다(같은 날은 하나만 남는다).
       const inbody = mergeInbody(noteInbody, state.inbody?.records || []);
       for (const { note } of doses) {
         const px = x.getPixelForValue(dayNumber(note.date));
@@ -485,12 +486,12 @@
         ctx.fillText(mg === null ? '●' : fmtDose(mg), px, area.top + 2);
       }
       if (inbody.length) {
-        const compColor = getComputedStyle(document.documentElement).getPropertyValue('--muscle').trim() || '#2E6F6B';
+        const compColor = rootStyle.getPropertyValue('--primary').trim() || '#6D28D9';
         ctx.strokeStyle = compColor;
         ctx.globalAlpha = 0.85;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.25;
         ctx.setLineDash([4, 3]);
-        ctx.font = '800 10px sans-serif';
+        ctx.font = '700 10px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
         for (const rec of inbody) {
@@ -502,9 +503,9 @@
           ctx.stroke();
           const label = '인바디';
           const textW = ctx.measureText(label).width;
-          const padX = 4;
+          const padX = 5;
           const boxW = textW + padX * 2;
-          const boxH = 14;
+          const boxH = 16;
           const bx = Math.min(Math.max(px - boxW / 2, area.left + 1), area.right - boxW - 1);
           const by = area.bottom - boxH - 2;
           ctx.fillStyle = '#FFFFFF';
@@ -514,9 +515,9 @@
           ctx.lineWidth = 1;
           ctx.strokeRect(bx, by, boxW, boxH);
           ctx.fillStyle = compColor;
-          ctx.fillText(label, bx + boxW / 2, by + boxH - 2);
+          ctx.fillText(label, bx + boxW / 2, by + boxH - 3);
           ctx.setLineDash([4, 3]);
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.25;
         }
       }
       ctx.restore();
@@ -620,16 +621,17 @@
     if (verdictEl && verdict) {
       verdictEl.textContent = verdict.label;
       verdictEl.dataset.tone = verdict.tone;
+      verdictEl.className = `status-badge status-badge--${verdict.tone === 'warn' ? 'guardrail' : (verdict.tone === 'good' || verdict.tone === 'ok') ? 'primary' : 'neutral'}`;
     }
 
     const delta = sinceFirst;
     const deltaTag = count >= 2 ? '1회차 대비' : '기준 측정';
-    const cards = node('div', 'inbody-cards');
+    const cards = node('div', 'inbody-metrics');
     const specs = [
       {
         label: '골격근량',
         value: fmtVal(latest.skeletalMuscleKg),
-        unit: 'KG',
+        unit: 'kg',
         sub: delta?.muscleDeltaKg !== null && delta?.muscleDeltaKg !== undefined
           ? `${signedKg(delta.muscleDeltaKg)} · ${deltaTag}` : deltaTag,
         tone: delta?.muscleDeltaKg !== null && delta?.muscleDeltaKg < -0.3 ? 'warn'
@@ -638,7 +640,7 @@
       {
         label: '체지방량',
         value: fmtVal(latest.bodyFatKg),
-        unit: 'KG',
+        unit: 'kg',
         sub: delta?.fatDeltaKg !== null && delta?.fatDeltaKg !== undefined
           ? `${signedKg(delta.fatDeltaKg)} · ${deltaTag}` : deltaTag,
         tone: delta?.fatDeltaKg !== null && delta?.fatDeltaKg < 0 ? 'good'
@@ -656,20 +658,24 @@
       {
         label: '체중',
         value: fmtVal(latest.weightKg),
-        unit: latest.visceralFat !== null ? `KG · 내장지방 ${latest.visceralFat}` : 'KG',
+        unit: latest.visceralFat !== null ? `kg · 내장지방 ${latest.visceralFat} Lv` : 'kg',
         sub: delta?.weightDeltaKg !== null && delta?.weightDeltaKg !== undefined
           ? `${signedKg(delta.weightDeltaKg)} · ${deltaTag}` : deltaTag,
         tone: '',
       },
     ];
     for (const spec of specs) {
-      const card = node('div', 'inbody-card');
-      card.append(
-        node('span', 'inbody-card-label', spec.label),
-        node('span', 'inbody-card-num', spec.value),
-        node('span', 'inbody-card-unit', spec.unit),
+      const card = node('div', 'inbody-metric');
+      const valueLine = node('span', 'metric-value-line');
+      valueLine.append(
+        node('span', 'metric-value', spec.value),
+        node('span', 'metric-unit', spec.unit),
       );
-      const sub = node('span', 'inbody-card-sub', spec.sub);
+      card.append(
+        node('span', 'metric-label', spec.label),
+        valueLine,
+      );
+      const sub = node('span', 'metric-sub inbody-metric-sub', spec.sub);
       if (spec.tone) sub.dataset.tone = spec.tone;
       card.append(sub);
       cards.append(card);
@@ -766,7 +772,7 @@
     return { text, warn: false };
   }
 
-  // 주간 감량률 패널 아래의 요약. 잠금이 풀린 동안에만 보인다. 자세한 내용은 아래의 비공개 기록 패널에 있다.
+  // L1/L2 경계 투약 요약 카드. 잠금이 풀린 동안에만 보인다.
   function renderBrief() {
     const box = $('privateBrief');
     if (!box) return;
@@ -774,11 +780,13 @@
     const a = state.notes && state.summary ? analyze(state.summary, state.notes) : null;
     box.hidden = !a || a.empty || !a.current;
     if (box.hidden) return;
-    const lines = [];
+    const main = node('div', 'private-brief-main');
+    const top = node('div', 'private-brief-top');
     let head = `현재 ${fmtDose(a.current.mg)} · ${a.weeksOnDose.toFixed(1)}주째`;
     const next = nextDoseText(a.nextDose);
     if (next) head += ` · ${next.text}`;
-    lines.push(node('p', 'weekly-private-head', head));
+    top.append(node('span', 'status-badge status-badge--primary', '투약 요약'), node('p', 'private-brief-head', head));
+    main.append(top);
     if (a.consider) {
       let text = '증량을 고려할 때입니다';
       if (a.next && !a.next.atTop) {
@@ -786,14 +794,14 @@
         const clicks = clickText(a.next.pen, a.pen);
         if (clicks) text += ` · ${clicks}`;
       }
-      lines.push(node('p', 'weekly-private-consider', text));
+      main.append(node('p', 'private-brief-consider', text));
     } else {
       const unmet = a.checks.filter((check) => !check.ok).map((check) => check.label);
-      lines.push(node('p', 'weekly-private-line', `증량 조건 ${a.checks.length - unmet.length}/${a.checks.length} · 남은 조건: ${unmet.join(', ')}`));
+      main.append(node('p', 'private-brief-line', `증량 조건 ${a.checks.length - unmet.length}/${a.checks.length} · 남은 조건: ${unmet.join(', ')}`));
     }
     const pen = penText(a.penUsage);
-    if (pen) lines.push(node('p', pen.warn ? 'weekly-private-line is-warn' : 'weekly-private-line', pen.text));
-    const more = node('button', 'weekly-private-more', '자세히');
+    if (pen) main.append(node('p', pen.warn ? 'private-brief-line is-warn' : 'private-brief-line', pen.text));
+    const more = node('button', 'pill-btn private-brief-more', '비공개 기록 보기');
     more.type = 'button';
     more.addEventListener('click', () => {
       const panel = $('privateLog');
@@ -801,8 +809,7 @@
       panel.open = true;
       panel.scrollIntoView({ block: 'start' });
     });
-    box.append(node('span', 'weekly-private-tag', '비공개'), node('div', 'weekly-private-text', undefined), more);
-    box.querySelector('.weekly-private-text').append(...lines);
+    box.append(main, more);
   }
 
   // 용량 분석. 공개 요약의 체중 추세와 푼 메모로 이 브라우저 안에서만 계산한다.
@@ -878,7 +885,9 @@
       );
       table.append(row);
     }
-    box.append(table);
+    const tableWrap = node('div', 'private-periods-wrap');
+    tableWrap.append(table);
+    box.append(tableWrap);
   }
 
   function renderList() {

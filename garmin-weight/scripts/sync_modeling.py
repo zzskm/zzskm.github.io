@@ -10,6 +10,39 @@ from pathlib import Path
 from typing import Any
 
 EWMA_LAMBDA = 0.1
+DEFAULT_DAMPING_GAMMA = 0.97
+MIN_DAMPING_GAMMA = 0.90
+MAX_DAMPING_GAMMA = 0.999
+MAX_HEALTHY_WEEKLY_LOSS_PCT = 0.01  # 주당 체중의 1.0% 건강 상한 캡
+RECENCY_WINDOW_DAYS = 21
+RECENCY_HALF_LIFE_DAYS = 9.0
+DOSE_CHANGE_WINDOW_DAYS = 14
+DOSE_CHANGE_MIN_POST_POINTS = 4
+DOSE_CHANGE_PRE_WEIGHT = 0.25
+BODY_COMP_RATIO_WINDOW = 5
+
+
+def clamp_damping_gamma(value: float | None) -> float:
+    """감쇠 계수 γ를 [0.90, 0.999] 범위로 제한한다. 유효하지 않으면 기본값(0.97)."""
+    if value is None:
+        return DEFAULT_DAMPING_GAMMA
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_DAMPING_GAMMA
+    if math.isnan(number):
+        return DEFAULT_DAMPING_GAMMA
+    return max(MIN_DAMPING_GAMMA, min(MAX_DAMPING_GAMMA, number))
+
+
+def parse_iso_date_str(value: Any) -> str | None:
+    """YYYY-MM-DD 문자열을 검증·정규화한다. 비어 있거나 형식이 틀리면 None."""
+    if value in ("", None):
+        return None
+    try:
+        return date.fromisoformat(str(value).strip()).isoformat()
+    except ValueError:
+        return None
 
 
 def parse_float(value: Any) -> float | None:
@@ -103,6 +136,173 @@ def build_smart_scenarios(
         "base": _scenario("기준", 0.0, "현재 운동량 유지 기준 예측"),
         "conservative": _scenario("보수적", con_extra, con_desc),
     }
+
+
+def build_pace_scenarios(
+    start_weight: float,
+    weekly_loss_ratio: float,
+    gamma: float = DEFAULT_DAMPING_GAMMA,
+    *,
+    warming_up: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """감량 페이스 기반 3개 시나리오(낙관 · 기준 · 보수).
+
+    - 낙관(적극 반응): 현재 감량률의 1.2배, 주당 체중 1.0%(0.01) 건강 상한 캡 적용
+    - 기준(현재 페이스): 최근 2~3주 가중 감량률 + 기본 감쇠 γ
+    - 보수(완만·적응기): 현재 감량률의 0.55배 (정체기·용량 적응 반영)
+    """
+    gamma = clamp_damping_gamma(gamma)
+    r = float(weekly_loss_ratio or 0.0)
+
+    def _item(
+        label: str,
+        ratio: float,
+        pace_mult: float | None,
+        assumption: str,
+    ) -> dict[str, Any]:
+        loss_kg = round(ratio * start_weight, 4) if start_weight > 0 else 0.0
+        return {
+            "label": label,
+            "weekly_loss_ratio": ratio,
+            "effective_weekly_loss_kg": loss_kg,
+            "weekly_loss_pct": round(ratio * 100.0, 2),
+            "pace_multiplier": pace_mult,
+            "assumption_text": assumption,
+            "description": assumption,
+        }
+
+    if warming_up:
+        msg = "초기 추세 판단 중 — 현재 추세 체중 유지 가정"
+        return {
+            "optimistic": _item("낙관", 0.0, 1.2, msg),
+            "base": _item("기준", 0.0, 1.0, msg),
+            "conservative": _item("보수", 0.0, 0.55, msg),
+        }
+
+    if r > 0:
+        r_opt_raw = r * 1.2
+        capped = r_opt_raw > MAX_HEALTHY_WEEKLY_LOSS_PCT
+        r_opt = min(r_opt_raw, MAX_HEALTHY_WEEKLY_LOSS_PCT)
+        r_con = r * 0.55
+        if capped:
+            opt_text = f"현재 감량률의 1.2배 (주당 체중 1.0% 상한 · 주 {r_opt * 100:.2f}%)"
+        else:
+            opt_text = f"현재 감량률의 1.2배 (주 {r_opt * 100:.2f}% · 감쇠 γ={gamma:.2f})"
+        base_text = f"최근 가중 감량률 유지 (주 {r * 100:.2f}% · 감쇠 γ={gamma:.2f})"
+        con_text = f"정체기·적응기 반영 0.55배 (주 {r_con * 100:.2f}% · 감쇠 γ={gamma:.2f})"
+        return {
+            "optimistic": _item("낙관", r_opt, 1.2, opt_text),
+            "base": _item("기준", r, 1.0, base_text),
+            "conservative": _item("보수", r_con, 0.55, con_text),
+        }
+
+    if r < 0:
+        r_con = r * 1.2
+        return {
+            "optimistic": _item("낙관", 0.0, 0.0, "증량 멈춤·현재 체중 유지 전환 가정 (주 0.00%)"),
+            "base": _item("기준", r, 1.0, f"최근 증량 추세 유지 (주 +{abs(r) * 100:.2f}% · 감쇠 γ={gamma:.2f})"),
+            "conservative": _item("보수", r_con, 1.2, f"증량 추세 지속 가정 (주 +{abs(r_con) * 100:.2f}% · 감쇠 γ={gamma:.2f})"),
+        }
+
+    r_opt = 0.0025
+    return {
+        "optimistic": _item("낙관", r_opt, None, f"완만 감량 전환 가정 (주 {r_opt * 100:.2f}% · 감쇠 γ={gamma:.2f})"),
+        "base": _item("기준", 0.0, 1.0, "현재 체중 유지 가정 (주 0.00%)"),
+        "conservative": _item("보수", 0.0, 0.55, "정체 지속 가정 (주 0.00%)"),
+    }
+
+
+def build_body_composition_series(
+    rows: list[dict[str, Any]],
+    ewma_series: list[dict[str, Any]],
+    ratio_window: int = BODY_COMP_RATIO_WINDOW,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """일별 체성분(체지방량·골격근량·체지방률) 시계열과 공백일 EWMA 보간.
+
+    - 실측일: bodyFatKg = round(weight_kg * body_fat_percent / 100, 2), muscleMassKg = muscle_mass_kg, estimated = False
+    - 공백일(최초 체성분 측정 이후, EWMA 존재, 체지방률 또는 골격근량 누락):
+      직전 측정 최대 ratio_window(5)회의 비율 이동평균 × 해당일 EWMA로 보간, estimated = True
+    """
+    ewma_map: dict[str, float] = {
+        p["date"]: float(p["valueKg"])
+        for p in ewma_series
+        if p.get("date") is not None and p.get("valueKg") is not None
+    }
+    fat_ratios: list[float] = []
+    muscle_ratios: list[float] = []
+    series: list[dict[str, Any]] = []
+    measured_days = 0
+    estimated_days = 0
+
+    for row in rows:
+        day = row["date"]
+        weight = parse_float(row.get("weight_kg"))
+        bf_pct = parse_float(row.get("body_fat_percent"))
+        if bf_pct is not None and bf_pct <= 0:
+            bf_pct = None
+        muscle = parse_float(row.get("muscle_mass_kg"))
+        if muscle is not None and muscle <= 0:
+            muscle = None
+        ewma_kg = ewma_map.get(day)
+
+        has_any_measured = (bf_pct is not None) or (muscle is not None)
+        if not has_any_measured and not fat_ratios and not muscle_ratios:
+            continue
+        if not has_any_measured and ewma_kg is None:
+            continue
+
+        estimated = False
+        out_bf_pct: float | None = None
+        out_bf_kg: float | None = None
+        if bf_pct is not None:
+            out_bf_pct = round(bf_pct, 2)
+            fat_ratios.append(bf_pct / 100.0)
+            if weight is not None and weight > 0:
+                out_bf_kg = round(weight * bf_pct / 100.0, 2)
+            elif ewma_kg is not None:
+                out_bf_kg = round(ewma_kg * bf_pct / 100.0, 2)
+                estimated = True
+        elif fat_ratios and ewma_kg is not None:
+            recent_fat = fat_ratios[-ratio_window:]
+            avg_fat_ratio = sum(recent_fat) / len(recent_fat)
+            out_bf_pct = round(avg_fat_ratio * 100.0, 2)
+            out_bf_kg = round(ewma_kg * avg_fat_ratio, 2)
+            estimated = True
+
+        out_muscle_kg: float | None = None
+        if muscle is not None:
+            out_muscle_kg = round(muscle, 2)
+            if weight is not None and weight > 0:
+                muscle_ratios.append(muscle / weight)
+            elif ewma_kg is not None and ewma_kg > 0:
+                muscle_ratios.append(muscle / ewma_kg)
+        elif muscle_ratios and ewma_kg is not None:
+            recent_muscle = muscle_ratios[-ratio_window:]
+            avg_muscle_ratio = sum(recent_muscle) / len(recent_muscle)
+            out_muscle_kg = round(ewma_kg * avg_muscle_ratio, 2)
+            estimated = True
+
+        if out_bf_kg is None and out_muscle_kg is None and out_bf_pct is None:
+            continue
+
+        if estimated:
+            estimated_days += 1
+        else:
+            measured_days += 1
+        series.append({
+            "date": day,
+            "bodyFatKg": out_bf_kg,
+            "muscleMassKg": out_muscle_kg,
+            "bodyFatPercent": out_bf_pct,
+            "estimated": estimated,
+        })
+
+    meta = {
+        "measuredDays": measured_days,
+        "estimatedDays": estimated_days,
+        "hasEstimated": estimated_days > 0,
+    }
+    return series, meta
 
 
 def compute_calibration(
@@ -318,6 +518,92 @@ def compute_weekly_loss_rate(ewma_series: list[dict[str, Any]], latest_date: str
     }
 
 
+def compute_recency_weekly_loss_rate(
+    ewma_series: list[dict[str, Any]],
+    latest_date: str,
+    window_days: int = RECENCY_WINDOW_DAYS,
+    half_life_days: float = RECENCY_HALF_LIFE_DAYS,
+    dose_change_date: str | None = None,
+    min_points: int = 5,
+) -> dict[str, Any]:
+    """최근 14~21일 EWMA 점에 지수 가중치(반감기 ~9일)를 준 가중 선형 회귀 감량률(kg/주 및 비율 r).
+
+    dose_change_date가 latest_date로부터 14일 이내이고 변경일 이후 유효 EWMA 점이 4개 이상이면
+    변경일 이전 점의 가중치에 0.25 배율을 적용해 새 투약 페이스를 빠르게 반영한다.
+    """
+    end = date.fromisoformat(latest_date)
+    start_day = end - timedelta(days=window_days)
+    start_iso = start_day.isoformat()
+    dc_iso = parse_iso_date_str(dose_change_date)
+    dc_day = date.fromisoformat(dc_iso) if dc_iso else None
+
+    window_entries: list[tuple[date, float]] = []
+    for point in reversed(ewma_series):
+        p_date = point.get("date")
+        val = point.get("valueKg")
+        if p_date is None or val is None:
+            continue
+        if p_date > latest_date:
+            continue
+        if p_date < start_iso:
+            break
+        window_entries.append((date.fromisoformat(p_date), float(val)))
+    window_entries.reverse()
+
+    current_ewma = window_entries[-1][1] if window_entries else None
+    dose_change_applied = False
+    if dc_day is not None:
+        days_since = (end - dc_day).days
+        if 0 <= days_since <= DOSE_CHANGE_WINDOW_DAYS:
+            post_points = sum(1 for d_obj, _ in window_entries if d_obj >= dc_day)
+            if post_points >= DOSE_CHANGE_MIN_POST_POINTS:
+                dose_change_applied = True
+
+    if len(window_entries) < min_points:
+        return {
+            "weeklyLossKg": None,
+            "weeklyLossRatio": None,
+            "weeklyLossPct": None,
+            "points": len(window_entries),
+            "doseChangeDate": dc_iso,
+            "doseChangeApplied": False,
+        }
+
+    pts: list[tuple[float, float]] = []
+    weights: list[float] = []
+    for d_obj, val in window_entries:
+        x = float((d_obj - start_day).days)
+        age = float((end - d_obj).days)
+        w = 2.0 ** (-age / half_life_days)
+        if dose_change_applied and dc_day is not None and d_obj < dc_day:
+            w *= DOSE_CHANGE_PRE_WEIGHT
+        pts.append((x, val))
+        weights.append(w)
+
+    fit = ols_fit(pts, weights)
+    if fit is None:
+        return {
+            "weeklyLossKg": None,
+            "weeklyLossRatio": None,
+            "weeklyLossPct": None,
+            "points": len(window_entries),
+            "doseChangeDate": dc_iso,
+            "doseChangeApplied": dose_change_applied,
+        }
+
+    weekly_loss_kg = round(-fit[0] * 7.0, 4)
+    weekly_loss_ratio = (weekly_loss_kg / current_ewma) if (current_ewma and current_ewma > 0) else None
+    weekly_loss_pct = round(weekly_loss_ratio * 100.0, 2) if weekly_loss_ratio is not None else None
+    return {
+        "weeklyLossKg": weekly_loss_kg,
+        "weeklyLossRatio": round(weekly_loss_ratio, 6) if weekly_loss_ratio is not None else None,
+        "weeklyLossPct": weekly_loss_pct,
+        "points": len(window_entries),
+        "doseChangeDate": dc_iso,
+        "doseChangeApplied": dose_change_applied,
+    }
+
+
 def build_exercise_trend(rows: list[dict[str, Any]], window: int = 28) -> dict[str, Any]:
     """최근 운동 칼로리 추이 계산 (recent7 vs prev21)."""
     if not rows:
@@ -417,20 +703,55 @@ LONG_RATE_WINDOW_DAYS = 56  # 느린 감량률 = 28일 기울기와 이 창의 �
 LONG_RATE_MIN_POINTS = 28
 
 
+def forecast_weight_ratio_damping(
+    start_weight: float,
+    weekly_loss_ratio: float,
+    week: float,
+    target_weight: float | None = None,
+    gamma: float = DEFAULT_DAMPING_GAMMA,
+) -> float:
+    """비율 기반 감쇠 예측: W_t = W_{t-1} * (1 - r * gamma^(t-1)).
+
+    weekly_loss_ratio(r)은 주간 감량 비율(양수 = 감량, 음수 = 증량).
+    비정수 주(ETA 일별 탐색)는 잔여 구간에 (1 - step_r) ** rem을 적용해 연속성과 단조성을 보장한다.
+    """
+    if week <= 0:
+        return start_weight
+    if target_weight is not None and target_weight >= start_weight and weekly_loss_ratio > 0:
+        return start_weight
+    gamma = clamp_damping_gamma(gamma)
+    w = float(start_weight)
+    full_weeks = int(math.floor(week))
+    rem = week - full_weeks
+    for t in range(full_weeks):
+        step_r = max(-0.05, min(0.10, weekly_loss_ratio * (gamma ** t)))
+        w *= (1.0 - step_r)
+    if rem > 0:
+        step_r = max(-0.05, min(0.10, weekly_loss_ratio * (gamma ** full_weeks)))
+        w *= (1.0 - step_r) ** rem
+    if target_weight is not None and weekly_loss_ratio > 0:
+        w = max(w, target_weight)
+    return w
+
+
 def forecast_weight(
     start_weight: float,
     weekly_loss: float,
     week: float,
     target_weight: float | None = None,
     long_weekly_loss: float | None = None,
+    *,
+    ratio_damping: bool = False,
+    gamma: float = DEFAULT_DAMPING_GAMMA,
 ) -> float:
     """운영 모델의 예측 체중(week주 뒤). 예측선, 시나리오, 80% 구간의 중심, 목표 도달일, 백테스트가 모두 이 함수를 쓴다.
 
-    4주까지는 혼합 감량률(weekly_loss)의 감쇠 곡선이고 12주부터는 느린 감량률(long_weekly_loss)의 감쇠 곡선이다.
-    그 사이는 느린 감량률의 곡선에, 4주까지 벌어진 두 곡선의 차이를 12주까지 고르게 줄여 가며 더한다.
-    두 감량률이 같으면 모든 기간이 한 곡선이다. long_weekly_loss가 None이면 혼합 감량률의 곡선만 쓴다.
-    두 감량률이 크게 다르면(최근 며칠에 급히 빠졌을 때) 선이 4주 뒤에 방향을 바꾼다. 최근 추세와 긴 추세가 다르다는 뜻이다.
+    ratio_damping=True이면 비율 기반 감쇠(forecast_weight_ratio_damping)를 사용한다.
+    ratio_damping=False이면 기존 목표-수렴 감쇠 곡선(4주까지는 혼합 감량률, 12주부터는 느린 감량률)을 사용한다.
     """
+    if ratio_damping:
+        ratio = (weekly_loss / start_weight) if start_weight > 0 else 0.0
+        return forecast_weight_ratio_damping(start_weight, ratio, week, target_weight=target_weight, gamma=gamma)
     if long_weekly_loss is None or week <= LONG_RATE_FROM_WEEK:
         return _projected_weight(start_weight, weekly_loss, week, target_weight)
     far = _projected_weight(start_weight, long_weekly_loss, week, target_weight)
@@ -452,14 +773,13 @@ def projected_eta(
     tolerance_kg: float = ETA_TOLERANCE_KG,
     max_weeks: int = ETA_MAX_WEEKS,
     long_weekly_loss: float | None = None,
+    *,
+    ratio_damping: bool = False,
+    gamma: float = DEFAULT_DAMPING_GAMMA,
 ) -> tuple[str, int | None]:
     """예측 곡선(forecast_weight)이 목표 + tolerance_kg 이하로 처음 내려가는 날(오늘부터 일 수)과 상태.
 
     상태: reached(이미 목표 + tolerance 이하) / date / beyond(max_weeks 안에 닿지 않음) / no_loss(감량 추세 아님) / unknown.
-    tolerance 기본값 0.3kg은 일별 실측과 추세의 평균 차이(0.44kg)보다 작게 잡은 값이다. 감쇠 곡선은 목표에 닿지 않으므로
-    목표 자체를 기준으로 하면 ETA가 무한이 된다.
-    12주 뒤부터는 느린 감량률의 곡선이므로 도달일은 대개 느린 감량률이 정한다. 곡선이 닿지 않을 때, 느린 감량률이
-    감량이면 beyond이고 아니면 no_loss다(최근 며칠이 감량이어도 긴 추세가 감량이 아니면 도달일을 내지 않는다).
     """
     if start_weight is None or target_weight is None:
         return "unknown", None
@@ -467,11 +787,14 @@ def projected_eta(
         return "reached", 0
     if weekly_loss is None:
         return "no_loss", None
-    deciding = long_weekly_loss if long_weekly_loss is not None else weekly_loss
+    deciding = weekly_loss if ratio_damping else (long_weekly_loss if long_weekly_loss is not None else weekly_loss)
     if weekly_loss <= 0 and deciding <= 0:
         return "no_loss", None
     for day in range(1, max_weeks * 7 + 1):
-        if forecast_weight(start_weight, weekly_loss, day / 7, target_weight, long_weekly_loss) <= target_weight + tolerance_kg:
+        if forecast_weight(
+            start_weight, weekly_loss, day / 7, target_weight, long_weekly_loss,
+            ratio_damping=ratio_damping, gamma=gamma,
+        ) <= target_weight + tolerance_kg:
             return "date", day
     return ("beyond" if deciding > 0 else "no_loss"), None
 
@@ -484,12 +807,18 @@ def build_scenario_series(
     spreads_by_week: dict[int, float],
     weeks: int = 12,
     long_weekly_loss: float | None = None,
+    *,
+    ratio_damping: bool = False,
+    gamma: float = DEFAULT_DAMPING_GAMMA,
 ) -> list[dict[str, Any]]:
     """시나리오 하나의 예측 시계열(0~weeks주, weeks+1점)과 80% 구간. 카드 값과 차트 선이 같은 계산이다(M6)."""
     start_day = date.fromisoformat(latest_date)
     series = []
     for week in range(weeks + 1):
-        central = round(forecast_weight(start_weight, weekly_loss, week, target_weight, long_weekly_loss), 2)
+        central = round(forecast_weight(
+            start_weight, weekly_loss, week, target_weight, long_weekly_loss,
+            ratio_damping=ratio_damping, gamma=gamma,
+        ), 2)
         spread = spreads_by_week.get(week, 0.0) if week else 0.0
         series.append({
             "date": (start_day + timedelta(days=7 * week)).isoformat(),
@@ -507,8 +836,11 @@ def build_prediction_series(
     weeks: int = 12,
     target_weight: float | None = None,
     long_weekly_loss: float | None = None,
+    *,
+    ratio_damping: bool = False,
+    gamma: float = DEFAULT_DAMPING_GAMMA,
 ) -> list[dict[str, Any]]:
-    """예측 시리즈 생성. P3에서 지수 감쇠로 변경 — 장기 horizon의 과대 추정 완화."""
+    """예측 시리즈 생성."""
     if latest_date is None or start_weight is None or effective_weekly_loss is None:
         return []
 
@@ -516,7 +848,10 @@ def build_prediction_series(
     series = [{"date": latest_date, "valueKg": round(start_weight, 2)}]
     for week in range(1, weeks + 1):
         future_date = start_day + timedelta(days=7 * week)
-        projected = forecast_weight(start_weight, effective_weekly_loss, week, target_weight, long_weekly_loss)
+        projected = forecast_weight(
+            start_weight, effective_weekly_loss, week, target_weight, long_weekly_loss,
+            ratio_damping=ratio_damping, gamma=gamma,
+        )
         series.append({"date": future_date.isoformat(), "valueKg": round(projected, 2)})
     return series
 
@@ -667,6 +1002,9 @@ def compute_prediction_ci(
     backtest_samples: dict[int, list[dict[str, Any]]] | None = None,
     start_date: str | None = None,
     long_weekly_loss: float | None = None,
+    *,
+    ratio_damping: bool = False,
+    gamma: float = DEFAULT_DAMPING_GAMMA,
 ) -> dict[str, Any]:
     """예측 구간(80% 띠). start_date가 있으면 그 날부터 주 단위로 점을 찍는다(예측선과 날짜를 맞춘다).
 
@@ -694,7 +1032,10 @@ def compute_prediction_ci(
 
     series = []
     for week in range(1, prediction_weeks + 1):
-        central = round(forecast_weight(start, effective_weekly_loss, week, target_weight, long_weekly_loss), 2)
+        central = round(forecast_weight(
+            start, effective_weekly_loss, week, target_weight, long_weekly_loss,
+            ratio_damping=ratio_damping, gamma=gamma,
+        ), 2)
         spread80 = round(widths[week - 1], 2)
         series.append({
             "date": (last_date + timedelta(weeks=week)).isoformat(),
@@ -1166,6 +1507,7 @@ BACKTEST_TOLERANCE_DAYS = 3
 OPERATIONAL_MODEL = "current"
 # 섀도 후보. 예측에는 쓰지 않고 운영 모델과 비교만 한다.
 SHADOW_MODELS = (
+    "legacy_target_decay",  # 기존 목표-수렴 감쇠 운영 모델 (신규 비율 감쇠 모델과 동일 표본 비교용)
     "ewma_flat",            # 변화 없음: 기준 시점 EWMA를 그대로 잇는다
     "ma7",                  # 최근 측정 7회의 평균을 그대로 잇는다
     "linreg_28d",
@@ -1316,12 +1658,16 @@ def run_backtest(
     tolerance_days: int = BACKTEST_TOLERANCE_DAYS,
     min_samples: int = BACKTEST_MIN_SAMPLES,
     use_long_rate: bool = True,
+    use_ratio_damping: bool = True,
+    damping_gamma: float = DEFAULT_DAMPING_GAMMA,
+    dose_change_date: str | None = None,
 ) -> dict[str, Any]:
     """기준 시점마다 앞부분(rows[:idx])만으로 모든 모델의 예측을 만들고 같은 실측과 비교한다.
 
     기준 시점은 학습 창(train_window) 뒤의 모든 날이다(감량기만 고르지 않는다, M3).
     한 기준 시점은 모든 모델이 예측을 낼 수 있고 실측이 ±tolerance_days 안에 있을 때만 표본이 된다(같은 표본).
-    운영 모델은 본 예측과 같은 함수(forecast_weight)와 같은 두 감량률을 쓰고, 감량률을 정할 수 없는 초기에는 평평하게 잇는다.
+    운영 모델(current)은 use_ratio_damping에 따라 비율 감쇠 또는 기존 목표 감쇠를 쓰며,
+    기존 목표 감쇠 모델은 항상 legacy_target_decay 섀도 후보로 함께 평가한다.
     """
     ewma_by_date = {p["date"]: p["valueKg"] for p in ewma_series if p.get("valueKg") is not None}
     ordinals = [date.fromisoformat(row["date"]).toordinal() for row in rows]
@@ -1330,6 +1676,8 @@ def run_backtest(
     meas_ord = [ordinals[i] for i in meas_row]
     meas_w = [float(weights[i]) for i in meas_row]
     kalman_states = _kalman_filter_fn()(weights) if meas_row else []
+    gamma = clamp_damping_gamma(damping_gamma)
+    linear_shadows = tuple(name for name in SHADOW_MODELS if name != "legacy_target_decay")
 
     import bisect
 
@@ -1340,15 +1688,29 @@ def run_backtest(
         if level is None:
             continue
         detail = compute_weekly_loss_rate(ewma_series[:idx], cutoff_date)
-        rate, long_rate = detail["blended"], (detail["longRangeRate"] if use_long_rate else None)
+        legacy_rate = detail["blended"]
+        long_rate = detail["longRangeRate"] if use_long_rate else None
+        recency_rate: float | None = None
+        if legacy_rate is not None:
+            recency = compute_recency_weekly_loss_rate(
+                ewma_series[:idx], cutoff_date, dose_change_date=dose_change_date,
+            )
+            recency_rate = recency["weeklyLossKg"] if recency["weeklyLossKg"] is not None else legacy_rate
         k = bisect.bisect_left(meas_row, idx)
         prefix = list(zip(meas_ord[:k], meas_w[:k]))
         state = kalman_states[idx - 1] if kalman_states else None
         shadow = shadow_predictors(prefix, ordinals[idx - 1], level, state)
-        if any(name not in shadow for name in SHADOW_MODELS):
+        if any(name not in shadow for name in linear_shadows):
             continue  # 같은 표본: 한 모델이라도 예측을 못 내면 이 기준 시점은 모두에게서 뺀다
-        cutoffs.append({"index": idx, "ordinal": ordinals[idx - 1], "level": level, "rate": rate, "longRate": long_rate,
-                        "shadow": shadow})
+        cutoffs.append({
+            "index": idx,
+            "ordinal": ordinals[idx - 1],
+            "level": level,
+            "legacyRate": legacy_rate,
+            "recencyRate": recency_rate,
+            "longRate": long_rate,
+            "shadow": shadow,
+        })
 
     samples: dict[int, list[dict[str, Any]]] = {h: [] for h in horizons}
     for cutoff in cutoffs:
@@ -1356,14 +1718,20 @@ def run_backtest(
             actual, actual_ord = _nearest_actual(meas_ord, meas_w, meas_row, cutoff["index"], cutoff["ordinal"] + horizon, tolerance_days)
             if actual is None:
                 continue
-            rate = cutoff["rate"] if cutoff["rate"] is not None else 0.0
-            predictions = {OPERATIONAL_MODEL: forecast_weight(cutoff["level"], rate, horizon / 7, target_weight, cutoff["longRate"])}
+            legacy_r = cutoff["legacyRate"] if cutoff["legacyRate"] is not None else 0.0
+            recency_r = cutoff["recencyRate"] if cutoff["recencyRate"] is not None else 0.0
+            legacy_pred = forecast_weight(cutoff["level"], legacy_r, horizon / 7, target_weight, cutoff["longRate"], ratio_damping=False)
+            ratio_pred = forecast_weight(cutoff["level"], recency_r, horizon / 7, target_weight, None, ratio_damping=True, gamma=gamma)
+            predictions = {
+                OPERATIONAL_MODEL: ratio_pred if use_ratio_damping else legacy_pred,
+                "legacy_target_decay": legacy_pred,
+            }
             for name, (base, slope_per_day) in cutoff["shadow"].items():
                 predictions[name] = base + slope_per_day * horizon
             samples[horizon].append({
                 "index": cutoff["index"],
                 "cutoff": cutoff["ordinal"],
-                "rate": cutoff["rate"],
+                "rate": cutoff["recencyRate"] if use_ratio_damping else cutoff["legacyRate"],
                 "actualOrdinal": actual_ord,
                 "actual": actual,
                 "predictions": predictions,

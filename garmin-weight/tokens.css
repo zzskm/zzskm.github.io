@@ -1,0 +1,59 @@
+/* Clean Light design tokens — single source of truth (design_language_contract.md) */
+:root {
+  color-scheme: light;
+
+  /* Surface & border */
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --surface-subtle: #F3F4F6;
+  --border: #EAECEF;
+
+  /* Text */
+  --text-primary: #14171F;
+  --text-secondary: #6B7280;
+
+  /* Semantic roles */
+  --primary: #6D28D9;
+  --primary-tint: #F3E8FF;
+  --fat: #E85D88;
+  --fat-text: #BE185D;
+  --fat-tint: #FDF2F8;
+  --other-bar: #9CA3AF;
+  --guardrail: #D97706;
+  --guardrail-text: #92400E;
+  --guardrail-tint: #FEF3C7;
+
+  /* Typography */
+  --sans: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Spacing (8px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* Radius */
+  --radius-card: 16px;
+  --radius-sm: 10px;
+  --radius-pill: 9999px;
+
+  /* Shadow */
+  --shadow-card: 0 2px 8px rgba(20, 23, 31, 0.04);
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur: 160ms;
+
+  /* Browser surface theming */
+  accent-color: var(--primary);
+}
+
+::selection {
+  background: var(--primary-tint);
+  color: var(--text-primary);
+}

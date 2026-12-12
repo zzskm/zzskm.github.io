@@ -90,14 +90,22 @@ _modeling = _load_sibling_module("sync_modeling")
 _private_log = _load_sibling_module("private_log")
 _vault = _load_sibling_module("vault_envelope")
 build_smart_scenarios = _modeling.build_smart_scenarios
+build_pace_scenarios = _modeling.build_pace_scenarios
+build_body_composition_series = _modeling.build_body_composition_series
 compute_calibration = _modeling.compute_calibration
 kcal_per_kg = _modeling.kcal_per_kg
 compute_weekly_loss_rate = _modeling.compute_weekly_loss_rate
+compute_recency_weekly_loss_rate = _modeling.compute_recency_weekly_loss_rate
 build_exercise_trend = _modeling.build_exercise_trend
 mean = _modeling.mean
 rolling_average = _modeling.rolling_average
 _projected_weight = _modeling._projected_weight
+forecast_weight_ratio_damping = _modeling.forecast_weight_ratio_damping
 forecast_weight = _modeling.forecast_weight
+clamp_damping_gamma = _modeling.clamp_damping_gamma
+parse_iso_date_str = _modeling.parse_iso_date_str
+DEFAULT_DAMPING_GAMMA = _modeling.DEFAULT_DAMPING_GAMMA
+MAX_HEALTHY_WEEKLY_LOSS_PCT = _modeling.MAX_HEALTHY_WEEKLY_LOSS_PCT
 build_prediction_series = _modeling.build_prediction_series
 measurement_weight = _modeling.measurement_weight
 compute_ewma = _modeling.compute_ewma
@@ -1195,9 +1203,10 @@ FEATURE_DEFAULTS = {
     "sleepMeasurementWeighting": False,  # 수면 점수 60 미만인 날의 측정 가중치를 낮춘다
     "loadMeasurementWeighting": False,  # 급성 부하 400 이상인 날의 측정 가중치를 낮춘다
     "plateauLoadClassification": False,  # 정체기를 부하 변화로 글리코겐/대사로 나눈다
-    # 12주 예측과 목표 도달일에 느린 감량률(28일·56일 기울기)을 쓴다(재검토 MD2, 2026-11-25 사용자 결정이라 기본이 켜짐).
-    # 끄면 모든 기간이 혼합 감량률의 곡선이다. 켜면 3개월 값과 도달일이 덜 흔들리고, 이 이력의 84일 오차는 커진다.
+    # 12주 예측과 목표 도달일에 느린 감량률(28일·56일 기울기)을 쓴다(legacy 목표-감쇠 모드용).
     "slowLongRangeRate": True,
+    # 비율 기반 감쇠 예측 + 최근 가중 기울기 + 페이스 시나리오(기본 켜짐, false로 롤백 가능).
+    "ratioDampingForecast": True,
     # 급성 훈련 부하를 받는다(하루에 호출 2건). 훈련 자료가 없는 계정은 꺼도 된다. 끄면 그 칸의 기존 값을 그대로 둔다.
     "trainingEndpoints": True,
 }
@@ -1239,7 +1248,8 @@ def feature_flags(config: dict[str, Any]) -> dict[str, bool]:
 MODEL_AUDIT_SCREEN_FIELDS = ("maeKg", "status")
 
 
-MODEL_NAME = "multi_window_ewma_blend + exp_decay + dynamic_kcal_per_kg + exercise_efficiency"
+LEGACY_MODEL_NAME = "multi_window_ewma_blend + exp_decay + dynamic_kcal_per_kg + exercise_efficiency"
+MODEL_NAME = "recency_weighted_ratio_damping + pace_scenarios + body_composition_ewma_interp"
 
 
 def _eta_tolerance(config: dict[str, Any]) -> float:
@@ -1266,8 +1276,18 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
     """
     kcal_to_kg = parse_float(config.get("kcalToKgFactor")) or 7700.0
     trend_window = int(config.get("exerciseTrendWindow") or 28)
+    features = feature_flags(config)
+    damping_gamma = clamp_damping_gamma(parse_float(config.get("dampingGamma")))
+    dose_change_date = parse_iso_date_str(config.get("doseChangeDate"))
     loss_rate_detail = compute_weekly_loss_rate([], "1970-01-01")
-    loss_rate_detail.update({"rateSource": None, "longRangeApplied": False})
+    loss_rate_detail.update({
+        "rateSource": None,
+        "longRangeApplied": False,
+        "weeklyLossPct": None,
+        "dampingGamma": round(damping_gamma, 4),
+        "doseChangeDate": dose_change_date,
+        "doseChangeApplied": False,
+    })
     ci_calibration = replay_ci_hit_rate({"samples": {}, "horizons": ()}, [], [])
     data_quality = data_quality_diagnostics([])
     data_quality["implausibleWeights"] = 0
@@ -1277,7 +1297,10 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
         "generatedAt": datetime.now(timezone.utc).replace(microsecond=0, tzinfo=None).isoformat() + "Z",
         "current": {
             "weightKg": None, "weightDate": None, "weightMa7Kg": None, "weightMa14Kg": None, "weightEwmaKg": None,
-            "bodyFatPercent": None, "bodyFatDelta30d": None, "visceralFat": None,
+            "bmi": None,
+            "bodyFatPercent": None, "bodyFatDelta30d": None,
+            "bodyFatKg": None, "bodyFatKgDelta30d": None,
+            "visceralFat": None,
             "muscleMassKg": None, "muscleMassDelta30d": None,
         },
         "rolling": {
@@ -1305,6 +1328,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
         },
         "lossIntensity": None,
         "plateau": {"detected": False, "startDate": None, "durationDays": 0, "weeklyChangeDelta": None, "type": None},
+        "bodyCompositionMeta": {"measuredDays": 0, "estimatedDays": 0, "hasEstimated": False},
         "predictionCI": {
             "stdResidual": None,
             "series": [],
@@ -1313,7 +1337,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
                             "method": ci_calibration["method"], "notes": []},
         },
         "modelDiagnostics": {
-            "model": MODEL_NAME,
+            "model": MODEL_NAME if features["ratioDampingForecast"] else LEGACY_MODEL_NAME,
             "confidence": {"level": "low", "label": "낮음", "score": 0, "reasons": ["데이터 없음"]},
             "coverage": {"measuredDays": 0, "totalDays": 0, "pct": 0},
             "dataQuality": data_quality,
@@ -1341,7 +1365,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
             "lastMeasurementAt": None,
             "daysSinceLastMeasurement": None,
         },
-        "series": {"daily": [], "ma14": [], "ewma": [], "muscleMass": [], "prediction": []},
+        "series": {"daily": [], "ma14": [], "ewma": [], "muscleMass": [], "bodyComposition": [], "prediction": []},
     }
 
 
@@ -1428,8 +1452,40 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
     visceral_fat_val, _ = _latest_with_delta("visceral_fat", digits=0)
     muscle_mass_val, muscle_mass_delta_30d = _latest_with_delta("muscle_mass_kg")
 
+    def _row_body_fat_kg(row: dict[str, Any]) -> float | None:
+        w = parse_float(row.get("weight_kg"))
+        bf = parse_float(row.get("body_fat_percent"))
+        if w is not None and w > 0 and bf is not None and bf > 0:
+            return w * bf / 100.0
+        return None
+
+    body_fat_kg_val = None
+    body_fat_kg_delta_30d = None
+    latest_bf_day = None
+    for r in reversed(rows):
+        bf_kg = _row_body_fat_kg(r)
+        if bf_kg is not None:
+            body_fat_kg_val = round(bf_kg, 2)
+            latest_bf_day = r["date"]
+            break
+    if body_fat_kg_val is not None and latest_bf_day is not None:
+        cutoff = (date.fromisoformat(latest_bf_day) - timedelta(days=30)).isoformat()
+        for r in reversed(rows):
+            if r["date"] <= cutoff:
+                past_bf_kg = _row_body_fat_kg(r)
+                if past_bf_kg is not None:
+                    body_fat_kg_delta_30d = round(body_fat_kg_val - round(past_bf_kg, 2), 2)
+                    break
+
+    body_comp_series, body_comp_meta = build_body_composition_series(rows, ewma_series)
+
     kcal_to_kg_default = parse_float(config.get("kcalToKgFactor")) or 7700.0
     height_cm = parse_float(config.get("heightCm"))
+    current_bmi = (
+        round(current_weight / ((height_cm / 100.0) ** 2), 1)
+        if (current_weight is not None and height_cm is not None and height_cm > 0)
+        else None
+    )
     body_fat_pct: float | None = None
     for r in reversed(rows[-14:] if len(rows) > 14 else rows):
         v = parse_float(r.get("body_fat_percent"))
@@ -1445,8 +1501,29 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
 
     # 감량률은 EWMA 기울기만으로 정한다. exerciseTrendWindow는 운동 추세, 보정, 백테스트의 학습 창에만 쓴다.
     trend_window = int(config.get("exerciseTrendWindow") or 28)
+    use_ratio_damping = features["ratioDampingForecast"]
+    damping_gamma = clamp_damping_gamma(parse_float(config.get("dampingGamma")))
+    dose_change_date = parse_iso_date_str(config.get("doseChangeDate"))
+
     loss_rate_detail = compute_weekly_loss_rate(ewma_series, ewma_series[-1]["date"])
-    weekly_loss_rate = loss_rate_detail["blended"]
+    dose_change_applied = False
+    if use_ratio_damping:
+        if loss_rate_detail["blended"] is not None:
+            recency = compute_recency_weekly_loss_rate(
+                ewma_series, ewma_series[-1]["date"], dose_change_date=dose_change_date,
+            )
+            if recency["weeklyLossKg"] is not None:
+                weekly_loss_rate = recency["weeklyLossKg"]
+                loss_rate_detail["blended"] = weekly_loss_rate
+                loss_rate_detail["model"] = "recency_weighted_ratio_damping"
+                dose_change_applied = bool(recency["doseChangeApplied"])
+            else:
+                weekly_loss_rate = loss_rate_detail["blended"]
+        else:
+            weekly_loss_rate = None
+    else:
+        weekly_loss_rate = loss_rate_detail["blended"]
+
     # 첫 측정 후 28일 창의 EWMA 점이 모자라면(대략 처음 13일) 감량률을 판단할 수 없다.
     # 이때는 예측을 숨기지 않고 현재 EWMA 수준을 그대로 잇는다(감량률 0으로 계산되는 평평한 예측).
     warming_up: tuple[int, int] | None = None
@@ -1457,8 +1534,20 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
         )
     if warming_up:
         loss_rate_detail["rateSource"] = "cold_start_flat"
+    elif weekly_loss_rate is not None:
+        loss_rate_detail["rateSource"] = "recency_weighted_ratio" if use_ratio_damping else "multi_window_blend"
     else:
-        loss_rate_detail["rateSource"] = "multi_window_blend" if weekly_loss_rate is not None else None
+        loss_rate_detail["rateSource"] = None
+
+    weekly_loss_pct = (
+        round((weekly_loss_rate / current_ewma) * 100.0, 2)
+        if (weekly_loss_rate is not None and current_ewma and current_ewma > 0)
+        else None
+    )
+    loss_rate_detail["weeklyLossPct"] = weekly_loss_pct
+    loss_rate_detail["dampingGamma"] = round(damping_gamma, 4)
+    loss_rate_detail["doseChangeDate"] = dose_change_date
+    loss_rate_detail["doseChangeApplied"] = dose_change_applied
 
     # D4: 활동 집계는 완료된 날(오늘 행 제외)만 쓴다. 이력이 하루뿐이면 그 하루를 쓴다.
     as_of = today or rows[-1]["date"]
@@ -1491,52 +1580,83 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
 
     recent7_avg_kcal = exercise_trend["recent7Avg"] or 0.0
     base_trend_loss = weekly_loss_rate if weekly_loss_rate is not None else 0.0
-    # 12주 값과 목표 도달일에는 느린 감량률(28일·56일 기울기의 평균)을 쓴다(재검토 MD2). 없으면 혼합 감량률과 같다.
-    # 기능을 껐거나 느린 감량률을 만들 수 없으면 None이고, 그때는 모든 기간이 혼합 감량률의 곡선이다.
-    long_range_rate = loss_rate_detail.get("longRangeRate") if features["slowLongRangeRate"] else None
+    # 12주 값과 목표 도달일: 비율 감쇠 모드에서는 recency rate + γ 감쇠로 일관 계산하고,
+    # legacy 모드에서는 느린 감량률(28일·56일 기울기의 평균)을 쓴다.
+    long_range_rate = None if use_ratio_damping else (loss_rate_detail.get("longRangeRate") if features["slowLongRangeRate"] else None)
     loss_rate_detail["longRangeApplied"] = long_range_rate is not None
 
     # Phase 1A: 운동 효율 캘리브레이션 (kcal_to_kg는 위에서 정한 동적 값 사용)
     calibration = compute_calibration(complete_rows, weekly_loss_rate, kcal_to_kg, window=trend_window)
     efficiency = calibration.get("exerciseEfficiency") or 1.0
 
-    # Phase 6: 활동 로그 기반 시나리오 — 운동 세션 평균 kcal로 구체화
-    smart_scenarios = build_smart_scenarios(
-        exercise_trend, opt_pct, con_pct, recent7_avg_kcal,
-        session_kcal=average_session_kcal(complete_rows, window=trend_window),
-    )
-
     target_weight = parse_float(config.get("targetWeightKg"))
     scenarios: dict[str, Any] = {}
     prediction_start = current_ewma  # 체중이 하나라도 있으면 EWMA가 있다
     if prediction_start is not None:
-        for name, sdef in smart_scenarios.items():
-            extra_weekly_kcal = sdef["extra_weekly_kcal"]
-            # Phase 2: 동적 kcal_to_kg · Phase 1A: 운동 효율 계수 적용
-            extra_weekly_loss_kg = (extra_weekly_kcal / kcal_to_kg) * efficiency
-            effective_loss = base_trend_loss + extra_weekly_loss_kg
-            long_loss = long_range_rate + extra_weekly_loss_kg if long_range_rate is not None else None
-            # 시나리오의 3개월 값도 운영 예측과 같은 함수로 낸다(12주는 느린 감량률의 감쇠 곡선).
-            three_month_proj = forecast_weight(prediction_start, effective_loss, 12, target_weight, long_loss)
-            scenarios[name] = {
-                "threeMonthWeightKg": round_or_none(three_month_proj, 2),
-                "weeklyKcalDelta": round_or_none(extra_weekly_kcal, 1),
-                "effectiveWeeklyLossKg": round_or_none(effective_loss, 4),
-                "longRangeWeeklyLossKg": round_or_none(long_loss, 4),
-                "label": sdef["label"],
-                "description": sdef["description"],
-            }
+        if use_ratio_damping:
+            base_ratio = (base_trend_loss / prediction_start) if (prediction_start > 0 and not warming_up) else 0.0
+            pace_scenarios = build_pace_scenarios(
+                prediction_start, base_ratio, gamma=damping_gamma, warming_up=bool(warming_up),
+            )
+            for name, sdef in pace_scenarios.items():
+                effective_loss = sdef["effective_weekly_loss_kg"]
+                three_month_proj = forecast_weight(
+                    prediction_start, effective_loss, 12, target_weight, None,
+                    ratio_damping=True, gamma=damping_gamma,
+                )
+                scenarios[name] = {
+                    "threeMonthWeightKg": round_or_none(three_month_proj, 2),
+                    "weeklyKcalDelta": 0.0,
+                    "effectiveWeeklyLossKg": round_or_none(effective_loss, 4),
+                    "longRangeWeeklyLossKg": None,
+                    "weeklyLossPct": sdef["weekly_loss_pct"],
+                    "paceMultiplier": sdef["pace_multiplier"],
+                    "label": sdef["label"],
+                    "description": sdef["description"],
+                    "assumptionText": sdef["assumption_text"],
+                }
+        else:
+            # legacy: 활동 로그 기반 시나리오
+            smart_scenarios = build_smart_scenarios(
+                exercise_trend, opt_pct, con_pct, recent7_avg_kcal,
+                session_kcal=average_session_kcal(complete_rows, window=trend_window),
+            )
+            for name, sdef in smart_scenarios.items():
+                extra_weekly_kcal = sdef["extra_weekly_kcal"]
+                extra_weekly_loss_kg = (extra_weekly_kcal / kcal_to_kg) * efficiency
+                effective_loss = base_trend_loss + extra_weekly_loss_kg
+                long_loss = long_range_rate + extra_weekly_loss_kg if long_range_rate is not None else None
+                three_month_proj = forecast_weight(
+                    prediction_start, effective_loss, 12, target_weight, long_loss, ratio_damping=False,
+                )
+                scen_pct = round((effective_loss / prediction_start) * 100.0, 2) if prediction_start > 0 else 0.0
+                scenarios[name] = {
+                    "threeMonthWeightKg": round_or_none(three_month_proj, 2),
+                    "weeklyKcalDelta": round_or_none(extra_weekly_kcal, 1),
+                    "effectiveWeeklyLossKg": round_or_none(effective_loss, 4),
+                    "longRangeWeeklyLossKg": round_or_none(long_loss, 4),
+                    "weeklyLossPct": scen_pct,
+                    "paceMultiplier": None,
+                    "label": sdef["label"],
+                    "description": sdef["description"],
+                    "assumptionText": sdef["description"],
+                }
 
     # base 시나리오의 effective_weekly_loss 를 예측/ETA/CI 에 사용
     base_effective_loss = scenarios.get("base", {}).get("effectiveWeeklyLossKg") or 0.0
     base_long_range_loss = scenarios.get("base", {}).get("longRangeWeeklyLossKg")
 
-    # 1개월 값은 혼합 감량률의 곡선, 3개월 값은 느린 감량률의 곡선에서 나온다(forecast_weight).
     one_month_weight = None
     three_month_weight = None
     if prediction_start is not None:
-        one_month_weight = round_or_none(forecast_weight(prediction_start, base_effective_loss, 4, target_weight, base_long_range_loss), 2)
-        three_month_weight = round_or_none(forecast_weight(prediction_start, base_effective_loss, 12, target_weight, base_long_range_loss), 2)
+        one_month_weight = round_or_none(forecast_weight(
+            prediction_start, base_effective_loss, 4, target_weight, base_long_range_loss,
+            ratio_damping=use_ratio_damping, gamma=damping_gamma,
+        ), 2)
+        three_month_weight = round_or_none(forecast_weight(
+            prediction_start, base_effective_loss, 12, target_weight, base_long_range_loss,
+            ratio_damping=use_ratio_damping, gamma=damping_gamma,
+        ), 2)
 
     # M5: ETA는 예측 곡선(감쇠)이 목표 + ε 이하로 처음 내려가는 날이다. 최대 104주까지 보고 닿지 않으면 beyond다.
     eta_tolerance = _eta_tolerance(config)
@@ -1546,8 +1666,11 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
     eta_range_days = None
     if target_weight is not None and prediction_start is not None:
         remaining_kg = round_or_none(prediction_start - target_weight, 2)
-        eta_status, eta_days = projected_eta(prediction_start, base_effective_loss, target_weight, eta_tolerance,
-                                             long_weekly_loss=base_long_range_loss)
+        eta_status, eta_days = projected_eta(
+            prediction_start, base_effective_loss, target_weight, eta_tolerance,
+            long_weekly_loss=base_long_range_loss,
+            ratio_damping=use_ratio_damping, gamma=damping_gamma,
+        )
         if warming_up and eta_status == "no_loss":
             # 감량률을 아직 정할 수 없는 초기다. "감량 추세 아님"이 아니라 모르는 것이다(배지는 "추세 판단 중").
             eta_status = "unknown"
@@ -1561,6 +1684,9 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
         train_window=trend_window,
         horizons=CI_HORIZONS,
         use_long_rate=features["slowLongRangeRate"],
+        use_ratio_damping=use_ratio_damping,
+        damping_gamma=damping_gamma,
+        dose_change_date=dose_change_date,
     )
     display_horizons = [f"{horizon}d" for horizon in BACKTEST_HORIZONS]
     backtest = {horizon: backtest_run["models"]["current"][horizon] for horizon in display_horizons}
@@ -1572,6 +1698,8 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
         backtest_samples=backtest_run["samples"],
         start_date=latest_date,  # 예측선과 같은 날짜에 점을 찍는다(EWMA 계열은 어제에서 끝날 수 있다)
         long_weekly_loss=base_long_range_loss,
+        ratio_damping=use_ratio_damping,
+        gamma=damping_gamma,
     )
     loss_intensity = classify_loss_intensity(
         base_effective_loss if base_effective_loss > 0 else None,
@@ -1601,8 +1729,11 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
     if eta_status == "date" and scenarios:
         def _scenario_eta(name: str) -> tuple[str, int | None]:
             scenario = scenarios.get(name, {})
-            return projected_eta(prediction_start, scenario.get("effectiveWeeklyLossKg"), target_weight, eta_tolerance,
-                                 long_weekly_loss=scenario.get("longRangeWeeklyLossKg"))
+            return projected_eta(
+                prediction_start, scenario.get("effectiveWeeklyLossKg"), target_weight, eta_tolerance,
+                long_weekly_loss=scenario.get("longRangeWeeklyLossKg"),
+                ratio_damping=use_ratio_damping, gamma=damping_gamma,
+            )
 
         fast_status, fast_days = _scenario_eta("optimistic")
         slow_status, slow_days = _scenario_eta("conservative")
@@ -1616,9 +1747,12 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
     }
     if prediction_start is not None:
         for name, scenario in scenarios.items():
-            series = build_scenario_series(latest_date, prediction_start, scenario["effectiveWeeklyLossKg"] or 0.0,
-                                           target_weight, spreads_by_week,
-                                           long_weekly_loss=scenario.get("longRangeWeeklyLossKg"))
+            series = build_scenario_series(
+                latest_date, prediction_start, scenario["effectiveWeeklyLossKg"] or 0.0,
+                target_weight, spreads_by_week,
+                long_weekly_loss=scenario.get("longRangeWeeklyLossKg"),
+                ratio_damping=use_ratio_damping, gamma=damping_gamma,
+            )
             scenario["series"] = series
             scenario["threeMonthWeightKg"] = series[-1]["valueKg"]
 
@@ -1668,7 +1802,7 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
         trend_display["rateSource"] = loss_rate_detail["rateSource"]
 
     model_diagnostics = {
-        "model": MODEL_NAME,
+        "model": MODEL_NAME if use_ratio_damping else LEGACY_MODEL_NAME,
         "confidence": confidence,
         "coverage": {
             "measuredDays": measured_count,
@@ -1702,8 +1836,11 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
             "weightMa7Kg": current_ma7,
             "weightMa14Kg": current_ma14,
             "weightEwmaKg": current_ewma,
+            "bmi": current_bmi,
             "bodyFatPercent": body_fat_percent_val,
             "bodyFatDelta30d": body_fat_delta_30d,
+            "bodyFatKg": body_fat_kg_val,
+            "bodyFatKgDelta30d": body_fat_kg_delta_30d,
             "visceralFat": visceral_fat_val,
             "muscleMassKg": muscle_mass_val,
             "muscleMassDelta30d": muscle_mass_delta_30d,
@@ -1726,6 +1863,7 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
         },
         "lossIntensity": loss_intensity,
         "plateau": plateau,
+        "bodyCompositionMeta": body_comp_meta,
         "predictionCI": prediction_ci,
         "modelDiagnostics": model_diagnostics,
         "insight": insight,
@@ -1748,8 +1886,12 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
             # 근육량은 잰 날만 싣는다(체성분을 주는 체중계로 잰 날).
             "muscleMass": [{"date": row["date"], "valueKg": row["muscle_mass_kg"]} for row in rows
                            if row.get("muscle_mass_kg") is not None],
-            "prediction": build_prediction_series(latest_date, current_ewma, base_effective_loss, target_weight=target_weight,
-                                                  long_weekly_loss=base_long_range_loss),
+            "bodyComposition": body_comp_series,
+            "prediction": build_prediction_series(
+                latest_date, current_ewma, base_effective_loss, target_weight=target_weight,
+                long_weekly_loss=base_long_range_loss,
+                ratio_damping=use_ratio_damping, gamma=damping_gamma,
+            ),
         },
     }
 
