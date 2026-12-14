@@ -465,6 +465,38 @@ class DashboardBrowserTests(unittest.TestCase):
         expect(page.locator('#weight-vault-gate')).to_be_hidden()
         self.assertEqual(errors, [])
 
+    def test_weight_card_reflects_goal_checkpoint_bmi_and_muscle(self):
+        from playwright.sync_api import expect
+        page, errors = self.open_page(width=360)
+        cfg = {'heightCm': 171, 'startWeightKg': 85.0, 'checkpointWeightKg': 78.0, 'targetWeightKg': 72.0, 'extendedTargetWeightKg': 68.0}
+        summary = {
+            'generatedAt': T.isoformat(),
+            'current': {'weightKg': 80.2, 'weightDate': '2026-10-28', 'weightEwmaKg': 80.0, 'bmi': 27.4, 'bodyFatPercent': 33.1, 'muscleMassKg': 30.2},
+            'goal': {'startWeightKg': 85.0, 'checkpointWeightKg': 78.0, 'targetWeightKg': 72.0, 'extendedTargetWeightKg': 68.0, 'remainingKg': 8.0},
+            'rolling': {'last7StepsAvg': 8100, 'last7ExerciseMinutes': 210, 'lossRateDetail': {'blended': 0.52}, 'exerciseTrend': {'deltaPct': 0.05}},
+            'predictions': {'oneMonthWeightKg': 78.1, 'threeMonthWeightKg': 74.6},
+            'modelDiagnostics': {'confidence': {'level': 'high', 'reasons': []}, 'trend': {'predictionEnabled': True}, 'longRange': {'status': 'ok'}},
+            'predictionCI': {'series': []},
+            'series': {'daily': [{'date': '2026-10-01', 'valueKg': 85.0}, {'date': '2026-10-28', 'valueKg': 80.2}],
+                       'ewma': [{'date': '2026-10-01', 'valueKg': 85.0}, {'date': '2026-10-28', 'valueKg': 80.0}],
+                       'prediction': []},
+        }
+        page.route('**/garmin-weight/config.json', lambda r: r.fulfill(json=cfg))
+        page.route('**/garmin-weight/data/summary.json', lambda r: r.fulfill(json=summary))
+        page.locator('#weight-refresh').click()
+
+        expect(page.locator('#weight-sub')).to_contain_text('추세 80.0 kg · BMI 27.4 (비만 1단계)')
+        expect(page.locator('#weight-goal-progress')).to_be_visible()
+        expect(page.locator('#weight-goal-start')).to_have_text('시작 85.0 kg')
+        expect(page.locator('#weight-goal-end')).to_have_text('목표 72.0 kg')
+        expect(page.locator('#weight-goal-pin')).to_be_visible()
+        expect(page.locator('#weight-goal-pin-label')).to_have_text('1차 78.0kg')
+        expect(page.locator('#weight-goal-note')).to_contain_text('1차(78.0kg)까지 2.0 kg')
+        expect(page.locator('#weight-goal')).to_have_text('72.0 kg')
+        expect(page.locator('#weight-comp-sub')).to_have_text('골격근 30.2 kg')
+        self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+        self.assertEqual(errors, [])
+
 
 if __name__ == '__main__':
     unittest.main()

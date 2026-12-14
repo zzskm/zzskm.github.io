@@ -78,5 +78,71 @@
     const p = points(summary, 30);
     return p.length > 1 ? p.at(-1).valueKg - p[0].valueKg : null;
   }
-  return { defaults, normalize, nudgeTime, work, points, weightChange, weightChart };
+  const finiteNumber = v => (v === null || v === undefined || v === '' || typeof v === 'boolean') ? null : (Number.isFinite(Number(v)) ? Number(v) : null);
+  function bmiLabel(bmi) {
+    if (!Number.isFinite(bmi)) return '';
+    if (bmi < 18.5) return '저체중';
+    if (bmi < 23.0) return '정상';
+    if (bmi < 25.0) return '과체중';
+    if (bmi < 30.0) return '비만 1단계';
+    return '비만 2단계 이상';
+  }
+  function weightGoal(summary, config) {
+    const c = summary?.current || {}, g = summary?.goal || {};
+    const daily = dated(summary?.series?.daily);
+    const firstDaily = daily.find(p => Number.isFinite(p.valueKg));
+    const currentKg = finiteNumber(c.weightEwmaKg) ?? finiteNumber(c.weightKg);
+    const measuredKg = finiteNumber(c.weightKg);
+    const startKg = finiteNumber(config?.startWeightKg) ?? finiteNumber(g.startWeightKg) ?? (firstDaily ? firstDaily.valueKg : null);
+    const checkpointKg = finiteNumber(config?.checkpointWeightKg) ?? finiteNumber(g.checkpointWeightKg);
+    const targetKg = finiteNumber(config?.targetWeightKg) ?? finiteNumber(g.targetWeightKg);
+    const extendedTargetKg = finiteNumber(config?.extendedTargetWeightKg) ?? finiteNumber(g.extendedTargetWeightKg);
+    const heightCm = finiteNumber(config?.heightCm);
+    const bmi = finiteNumber(c.bmi) ?? (measuredKg !== null && heightCm !== null && heightCm > 0 ? Math.round((measuredKg / ((heightCm / 100) ** 2)) * 10) / 10 : null);
+    const totalKg = startKg !== null && targetKg !== null ? startKg - targetKg : null;
+    const doneKg = startKg !== null && currentKg !== null ? Math.round((startKg - currentKg) * 10) / 10 : null;
+    const pct = totalKg !== null && totalKg > 0 && currentKg !== null
+      ? (currentKg <= targetKg ? 100 : Math.max(0, Math.min(100, ((startKg - currentKg) / totalKg) * 100)))
+      : null;
+    const remainingKg = finiteNumber(g.remainingKg) ?? (currentKg !== null && targetKg !== null ? Math.round((currentKg - targetKg) * 10) / 10 : null);
+    const hasCheckpoint = checkpointKg !== null && startKg !== null && targetKg !== null && checkpointKg < startKg && checkpointKg > targetKg;
+    const checkpointRemainingKg = checkpointKg !== null && currentKg !== null ? Math.round((currentKg - checkpointKg) * 10) / 10 : null;
+    const checkpointReached = checkpointKg !== null && currentKg !== null ? currentKg <= checkpointKg : false;
+    const checkpointPinPct = hasCheckpoint ? Math.max(8, Math.min(92, ((startKg - checkpointKg) / totalKg) * 100)) : null;
+
+    // Next upcoming milestone matching garmin-weight ladder: -5%, checkpoint, -10%, BMI<25, main target
+    let nextMilestone = null;
+    if (startKg !== null && targetKg !== null && startKg > targetKg && currentKg !== null) {
+      const lossPct = Math.round(((startKg - currentKg) / startKg) * 1000) / 10;
+      const raw = [];
+      const pct5 = Math.round(startKg * 0.95 * 10) / 10;
+      if (pct5 < startKg && pct5 > targetKg) raw.push({ kind: 'pct', pct: 5, weightKg: pct5, label: '−5%', priority: 2 });
+      if (hasCheckpoint) raw.push({ kind: 'checkpoint', weightKg: Math.round(checkpointKg * 10) / 10, label: '1차 목표', priority: 4 });
+      const pct10 = Math.round(startKg * 0.90 * 10) / 10;
+      if (pct10 < startKg && pct10 > targetKg) raw.push({ kind: 'pct', pct: 10, weightKg: pct10, label: '−10%', priority: 2 });
+      if (heightCm !== null && heightCm > 0) {
+        const hm = heightCm / 100;
+        if (startKg / (hm * hm) >= 25.0) {
+          const bmi25 = Math.floor((25.0 * hm * hm - 0.01) * 2) / 2;
+          if (bmi25 < startKg && bmi25 > targetKg) raw.push({ kind: 'bmi', weightKg: Math.round(bmi25 * 10) / 10, label: 'BMI < 25', priority: 3 });
+        }
+      }
+      raw.push({ kind: 'goal', weightKg: Math.round(targetKg * 10) / 10, label: '메인 목표', priority: 5 });
+      raw.sort((a, b) => b.weightKg - a.weightKg || b.priority - a.priority);
+      const steps = [];
+      for (const item of raw) {
+        const prev = steps[steps.length - 1];
+        if (prev && Math.abs(prev.weightKg - item.weightKg) <= 0.35) {
+          if (item.priority > prev.priority) steps[steps.length - 1] = item;
+        } else steps.push(item);
+      }
+      const next = steps.find(step => !((step.kind === 'pct' && lossPct >= step.pct) || currentKg <= step.weightKg + 1e-6));
+      if (next) nextMilestone = { label: next.label, weightKg: next.weightKg, remainKg: Math.max(0.1, Math.round((currentKg - next.weightKg) * 10) / 10) };
+    }
+    return {
+      startKg, checkpointKg, targetKg, extendedTargetKg, currentKg, bmi, bmiLabel: bmiLabel(bmi),
+      doneKg, pct, remainingKg, hasCheckpoint, checkpointRemainingKg, checkpointReached, checkpointPinPct, nextMilestone,
+    };
+  }
+  return { defaults, normalize, nudgeTime, work, points, weightChange, weightChart, bmiLabel, weightGoal };
 });

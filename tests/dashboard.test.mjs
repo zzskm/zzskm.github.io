@@ -97,3 +97,27 @@ test('weight chart ignores missing measurements and filters by calendar days', (
   assert.deepEqual(M.points(null),[]);
   assert.equal(M.weightChange({series:{daily:[{date:'2026-10-28',valueKg:84}]}}),null);
 });
+
+test('weightGoal computes checkpoint pin, BMI label, and next milestone', () => {
+  const cfg = {heightCm:171,startWeightKg:85.0,checkpointWeightKg:78.0,targetWeightKg:72.0,extendedTargetWeightKg:68.0};
+  const s = {
+    current:{weightKg:80.2,weightEwmaKg:80.0,bmi:27.4,muscleMassKg:30.2},
+    goal:{startWeightKg:85.0,checkpointWeightKg:78.0,targetWeightKg:72.0,extendedTargetWeightKg:68.0,remainingKg:8.0},
+    series:{daily:[{date:'2026-10-01',valueKg:85.0},{date:'2026-11-10',valueKg:80.2}]},
+  };
+  const g = M.weightGoal(s, cfg);
+  assert.equal(g.bmi, 27.4);
+  assert.equal(g.bmiLabel, '비만 1단계');
+  assert.equal(g.doneKg, 5.0);
+  assert.ok(Math.abs(g.pct - (5 / 13) * 100) < 1e-6);
+  assert.equal(g.hasCheckpoint, true);
+  assert.equal(g.checkpointReached, false);
+  assert.equal(g.checkpointRemainingKg, 2.0);
+  assert.ok(Math.abs(g.checkpointPinPct - (7 / 13) * 100) < 1e-6);
+  assert.deepEqual(g.nextMilestone, {label:'1차 목표',weightKg:78.0,remainKg:2.0});
+
+  // config이 없어도 summary.goal로 목표 체중을 안전하게 폴백한다.
+  const fallback = M.weightGoal(s, null);
+  assert.equal(fallback.targetKg, 72.0);
+  assert.equal(fallback.checkpointKg, 78.0);
+});

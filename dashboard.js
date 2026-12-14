@@ -204,14 +204,64 @@
   }
   function renderWeight() {
     const c = summary.current || {}, r = summary.rolling || {}, change = M.weightChange(summary);
+    const goal = M.weightGoal(summary, config);
     set('weight', fmt(c.weightKg));
+    const subParts = [];
+    if (Number.isFinite(c.weightEwmaKg)) subParts.push(`추세 ${fmt(c.weightEwmaKg)} kg`);
+    if (Number.isFinite(goal.bmi)) subParts.push(`BMI ${fmt(goal.bmi)}${goal.bmiLabel ? ` (${goal.bmiLabel})` : ''}`);
+    const subEl = $('weight-sub');
+    if (subEl) {
+      subEl.textContent = subParts.join(' · ');
+      subEl.hidden = !subParts.length;
+    }
     set('weight-change', Number.isFinite(change) ? `${signed(change)} kg` : '—');
     const p = M.points(summary, 30);
     set('weight-period', p.length > 1 ? `${p[0].date.slice(5).replace('-','.')} → ${p.at(-1).date.slice(5).replace('-','.')}` : '최근 30일 변화');
     const age = c.weightDate ? Math.floor((Date.parse(new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'})) - Date.parse(c.weightDate)) / 86400000) : null;
     set('weight-measured', c.weightDate ? `${c.weightDate} 측정${age > 1 ? ` · ${age}일 전 기록` : ''}` : '측정 기록 없음');
-    set('weight-goal', config ? `${fmt(config.targetWeightKg)} kg` : '—');
+    $('weight-measured').classList.toggle('is-caution', Number.isFinite(age) && age >= 3);
+
+    const progBox = $('weight-goal-progress');
+    if (progBox) {
+      const showProg = Number.isFinite(goal.startKg) && Number.isFinite(goal.targetKg) && Number.isFinite(goal.pct);
+      progBox.hidden = !showProg;
+      if (showProg) {
+        set('weight-goal-start', `시작 ${fmt(goal.startKg)} kg`);
+        set('weight-goal-end', `목표 ${fmt(goal.targetKg)} kg`);
+        const doneText = Number.isFinite(goal.doneKg) ? `누적 ${goal.doneKg >= 0 ? '−' : '+'}${fmt(Math.abs(goal.doneKg))} kg · ` : '';
+        set('weight-goal-pct', `${doneText}${Math.round(goal.pct)}%`);
+        $('weight-goal-fill').style.transform = `scaleX(${(goal.pct / 100).toFixed(4)})`;
+        $('weight-goal-bar').setAttribute('aria-valuenow', String(Math.round(goal.pct)));
+        const pin = $('weight-goal-pin'), wrap = $('weight-goal-wrap');
+        pin.hidden = !goal.hasCheckpoint;
+        wrap.dataset.hasPin = goal.hasCheckpoint ? 'true' : 'false';
+        if (goal.hasCheckpoint) {
+          pin.style.left = `${goal.checkpointPinPct.toFixed(2)}%`;
+          pin.dataset.reached = goal.checkpointReached ? 'true' : 'false';
+          set('weight-goal-pin-label', `1차 ${fmt(goal.checkpointKg)}kg`);
+        }
+        const notes = [];
+        if (goal.hasCheckpoint && !goal.checkpointReached && Number.isFinite(goal.checkpointRemainingKg)) {
+          notes.push(`1차(${fmt(goal.checkpointKg)}kg)까지 ${fmt(goal.checkpointRemainingKg)} kg`);
+        } else if (goal.hasCheckpoint && goal.checkpointReached && Number.isFinite(goal.remainingKg) && goal.remainingKg > 0) {
+          notes.push(`1차 ${fmt(goal.checkpointKg)} kg 달성 · 목표까지 ${fmt(goal.remainingKg)} kg`);
+        } else if (Number.isFinite(goal.remainingKg) && goal.remainingKg <= 0) {
+          notes.push(Number.isFinite(goal.extendedTargetKg) ? `메인 목표 달성 · 2차 확장 ${fmt(goal.extendedTargetKg)} kg 검토` : '메인 목표 달성');
+        }
+        if (goal.nextMilestone && (!goal.hasCheckpoint || goal.nextMilestone.label !== '1차 목표')) {
+          notes.push(`다음 마일스톤: ${goal.nextMilestone.label}(${fmt(goal.nextMilestone.weightKg)}kg)까지 ${fmt(goal.nextMilestone.remainKg)} kg`);
+        }
+        set('weight-goal-note', notes.join(' · '));
+      }
+    }
+
+    set('weight-goal', Number.isFinite(goal.targetKg) ? `${fmt(goal.targetKg)} kg` : '—');
+    const goalSub = goal.hasCheckpoint && !goal.checkpointReached && Number.isFinite(goal.checkpointRemainingKg)
+      ? `1차 ${fmt(goal.checkpointKg)} · −${fmt(goal.checkpointRemainingKg)}kg`
+      : (Number.isFinite(goal.remainingKg) ? (goal.remainingKg <= 0 ? '목표 도달' : `남은 ${fmt(goal.remainingKg)} kg`) : '');
+    set('weight-goal-sub', goalSub);
     set('weight-fat', `${fmt(c.bodyFatPercent)} %`);
+    set('weight-comp-sub', Number.isFinite(c.muscleMassKg) ? `골격근 ${fmt(c.muscleMassKg)} kg` : '');
     set('weight-steps', `${fmt(r.last7StepsAvg,0)} 보`);
     set('weight-exercise', `${fmt(r.last7ExerciseMinutes,0)} 분`);
     // 수집 시각은 Garmin에서 마지막으로 받아 온 시각(sync.lastSuccessAt)이다. 요약을 만든 시각(generatedAt)은

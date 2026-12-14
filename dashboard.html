@@ -64,14 +64,22 @@
       <section id="weight-panel" class="panel weight-panel" aria-labelledby="weight-title" tabindex="-1">
         <div class="panel-heading"><h2 id="weight-title"><span class="section-index">04</span> 체중과 활동</h2><a href="garmin-weight/index.html" class="text-link">전체 분석 ↗</a></div>
         <div id="weight-vault-gate" class="weight-vault-gate" hidden></div>
-        <div class="weight-heading"><div><p class="metric-label">최근 측정 체중</p><p class="weight-number"><span id="weight">—</span><span>kg</span></p></div><div class="weight-change"><strong id="weight-change">—</strong><span id="weight-period" class="muted">최근 30일 변화</span></div></div>
+        <div class="weight-heading"><div><p class="metric-label">최근 측정 체중</p><p class="weight-number"><span id="weight">—</span><span>kg</span></p><p id="weight-sub" class="weight-sub muted" hidden></p></div><div class="weight-change"><strong id="weight-change">—</strong><span id="weight-period" class="muted">최근 30일 변화</span></div></div>
+        <div id="weight-goal-progress" class="weight-goal-progress" hidden>
+          <div class="weight-goal-head"><span id="weight-goal-start">시작 —</span><strong id="weight-goal-pct">—</strong><span id="weight-goal-end">목표 —</span></div>
+          <div id="weight-goal-wrap" class="weight-progress-wrap">
+            <div id="weight-goal-bar" class="progress weight-progress" role="progressbar" aria-label="목표 체중 달성률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="weight-goal-fill" class="weight-progress-fill"></div></div>
+            <span id="weight-goal-pin" class="weight-progress-pin" hidden><span class="weight-progress-pin-tick" aria-hidden="true"></span><span id="weight-goal-pin-label" class="weight-progress-pin-label"></span></span>
+          </div>
+          <p id="weight-goal-note" class="weight-goal-note muted"></p>
+        </div>
         <div class="chart-header"><span id="weight-measured" class="muted">측정 기록 확인 중</span><div class="range-buttons" role="group" aria-label="체중 과거 기록 기간"><button type="button" data-days="30" aria-pressed="true">30일</button><button type="button" data-days="60" aria-pressed="false">60일</button></div></div>
         <div class="chart-toolbar"><div class="chart-legend" aria-label="차트 범례"><span class="legend-actual">실측</span><span class="legend-trend">추세</span><span class="legend-prediction">예측</span><span class="legend-band">80% 신뢰띠</span></div><button id="weight-prediction-toggle" class="subtle" type="button" aria-pressed="true">예측 켜짐</button></div>
         <div id="weight-chart" class="weight-chart" role="img" aria-label="체중 추이, 데이터 확인 중"></div>
         <div class="chart-labels"><span id="chart-start">—</span><span id="chart-caption">최근 기록과 향후 3개월</span><span id="chart-end">—</span></div>
         <div class="forecast-summary" aria-label="체중 추세와 예측 요약"><div><span>주간 추세</span><strong id="weight-trend">—</strong></div><div><span>1개월 후 예상</span><strong id="weight-month">—</strong></div><div><span>3개월 후 예상</span><strong id="weight-quarter">—</strong></div></div>
         <p id="weight-prediction-note" class="prediction-note" role="status">추세·예측 자료를 확인하고 있습니다.</p>
-        <div class="weight-stats"><div><span>목표 체중</span><strong id="weight-goal">—</strong></div><div><span>체지방률</span><strong id="weight-fat">—</strong></div><div><span>7일 평균 걸음</span><strong id="weight-steps">—</strong></div><div><span>7일 운동</span><strong id="weight-exercise">—</strong></div></div>
+        <div class="weight-stats"><div><span>목표 체중</span><strong id="weight-goal">—</strong><small id="weight-goal-sub" class="stat-sub muted"></small></div><div><span>체지방률</span><strong id="weight-fat">—</strong><small id="weight-comp-sub" class="stat-sub muted"></small></div><div><span>7일 평균 걸음</span><strong id="weight-steps">—</strong></div><div><span>7일 운동</span><strong id="weight-exercise">—</strong></div></div>
         <p id="weight-activity-trend" class="activity-note"></p>
         <div class="weight-footer"><p id="weight-status" class="muted" role="status">데이터를 불러오는 중입니다.</p><button id="weight-refresh" class="subtle" type="button">새로고침</button></div>
       </section>
