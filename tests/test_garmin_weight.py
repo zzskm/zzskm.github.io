@@ -1335,7 +1335,7 @@ class SummarySlimTests(unittest.TestCase):
         rows = [_daily_row((sync_garmin.date(2030, 1, 1) + sync_garmin.timedelta(days=d)).isoformat(), 84.0 - d * 0.01)
                 for d in range(40)]
         for summary in (sync_garmin.build_summary(rows, {"targetWeightKg": 78}), sync_garmin.build_summary([], {"targetWeightKg": 78})):
-            self.assertEqual({"daily", "ma14", "ewma", "muscleMass", "bodyComposition", "prediction"}, set(summary["series"]))
+            self.assertEqual({"daily", "ewma", "muscleMass", "bodyComposition", "prediction"}, set(summary["series"]))
             self.assertIn("series", summary["predictionCI"])
 
 
@@ -1458,7 +1458,8 @@ class PwaAssetTests(unittest.TestCase):
                 self.assertNotIn(".min.", tag)  # jsDelivr가 즉석에서 만드는 .min 파일은 SRI를 걸 수 없다
         self.assertNotIn("pretendardvariable.min.css", html)
         self.assertIn("dynamic-subset", html)
-        self.assertIn("JetBrains+Mono:wght@700&", html)
+        self.assertNotIn("fonts.googleapis.com", html)
+        self.assertNotIn("JetBrains+Mono", html)
 
 
 _MISSING = object()
@@ -1614,7 +1615,7 @@ class SummaryConsumerContractTests(unittest.TestCase):
         summary = sync_garmin.build_summary([], {"targetWeightKg": 78})
         self._assert_contract(summary)
         # 계획서 기준: 빈 요약에도 아래 키가 있어야 한다.
-        for path in ("coverage", "modelDiagnostics.dataQuality", "series.ma14"):
+        for path in ("coverage", "modelDiagnostics.dataQuality", "series.bodyComposition"):
             with self.subTest(path=path):
                 self.assertIsNot(_MISSING, _lookup(summary, path))
         self.assertFalse(summary["modelDiagnostics"]["trend"]["predictionEnabled"])
@@ -1848,6 +1849,52 @@ class RatioDampingAndBodyCompTests(unittest.TestCase):
                 diag["backtest"][h]["sampleCount"],
                 diag["modelAudit"]["legacy_target_decay"][h]["sampleCount"],
             )
+
+    def test_goal_checkpoint_and_extended_target_fields(self) -> None:
+        start = sync_garmin.date(2030, 1, 1)
+        rows = [
+            _daily_row((start + sync_garmin.timedelta(days=i)).isoformat(), round(85.0 - 0.1 * i, 2))
+            for i in range(40)
+        ]
+        cfg = {
+            "heightCm": 171,
+            "startWeightKg": 85.0,
+            "checkpointWeightKg": 78.0,
+            "targetWeightKg": 72.0,
+            "extendedTargetWeightKg": 68.0,
+        }
+        summary = sync_garmin.build_summary(rows, cfg)
+        goal = summary["goal"]
+        self.assertEqual(85.0, goal["startWeightKg"])
+        self.assertEqual(78.0, goal["checkpointWeightKg"])
+        self.assertEqual(72.0, goal["targetWeightKg"])
+        self.assertEqual(68.0, goal["extendedTargetWeightKg"])
+        self.assertFalse(goal["checkpointReached"])
+        self.assertGreater(goal["checkpointRemainingKg"], 0)
+        self.assertEqual("date", goal["checkpointEtaStatus"])
+        self.assertIsNotNone(goal["checkpointEtaDays"])
+        self.assertIsNotNone(goal["checkpointEtaDate"])
+        self.assertLess(goal["checkpointEtaDays"], goal["etaDays"])
+
+        # 이미 1차 체크포인트 이하일 때 checkpointReached=True, checkpointEtaStatus='reached'
+        reached_rows = [
+            _daily_row((start + sync_garmin.timedelta(days=i)).isoformat(), round(79.0 - 0.08 * i, 2))
+            for i in range(40)
+        ]
+        reached = sync_garmin.build_summary(reached_rows, cfg)["goal"]
+        self.assertTrue(reached["checkpointReached"])
+        self.assertEqual("reached", reached["checkpointEtaStatus"])
+        self.assertEqual(0, reached["checkpointEtaDays"])
+
+        # 빈 요약도 같은 goal 키를 유지한다
+        empty_goal = sync_garmin.build_summary([], cfg)["goal"]
+        self.assertEqual(sorted(goal), sorted(empty_goal))
+        self.assertEqual((85.0, 78.0, 72.0, 68.0), (
+            empty_goal["startWeightKg"],
+            empty_goal["checkpointWeightKg"],
+            empty_goal["targetWeightKg"],
+            empty_goal["extendedTargetWeightKg"],
+        ))
 
 
 if __name__ == "__main__":

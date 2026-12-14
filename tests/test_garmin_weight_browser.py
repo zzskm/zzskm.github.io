@@ -1106,12 +1106,11 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 route.continue_()
 
         page = self.open_page("steady", wait_until="domcontentloaded",
-                              intercept=[("https://cdn.jsdelivr.net/gh/**", hold_stylesheets),
-                                         ("https://fonts.googleapis.com/**", hold_stylesheets)])
-        self.assertEqual(2, len(held))
+                              intercept=[("https://cdn.jsdelivr.net/gh/**", hold_stylesheets)])
+        self.assertEqual(1, len(held))
         self.assertNotEqual("–", page.text_content("#currentWeight"))
         media = "[...document.querySelectorAll('link[rel=stylesheet][href^=http]')].map((link) => link.media)"
-        self.assertEqual(["print", "print"], page.evaluate(media))
+        self.assertEqual(["print"], page.evaluate(media))
         for route in held:
             route.continue_()
         page.wait_for_function(f"{media}.every((value) => value === 'all')", timeout=20000)
@@ -1656,6 +1655,51 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.wait_for_function("document.querySelector('.app').dataset.state === 'locked'")
         self.assertTrue(page.locator("#inbodyPanel").is_hidden())
         self.assertEqual([], errors)
+
+    def test_checkpoint_pin_milestone_ladder_and_gaining_warning(self) -> None:
+        start = date(2030, 1, 1)
+        cfg = {
+            "heightCm": 171,
+            "startWeightKg": 85.0,
+            "checkpointWeightKg": 78.0,
+            "targetWeightKg": 72.0,
+            "extendedTargetWeightKg": 68.0,
+        }
+        # 85.0 -> 78.5kg 감량 중 (EWMA ~79.6kg: 5% 마일스톤 80.8kg 통과, 1차 목표 78.0kg 미달성)
+        rows = [_row(start + timedelta(days=i), round(85.0 - 0.12 * i, 2)) for i in range(55)]
+        summary = sync_garmin.build_summary(rows, cfg)
+        page = self.open_page(
+            "steady",
+            intercept=[
+                ("**/garmin-weight/data/summary.json*", lambda r: r.fulfill(json=summary)),
+                ("**/garmin-weight/config.json*", lambda r: r.fulfill(json=cfg)),
+            ],
+        )
+        self.assertFalse(page.locator("#heroCheckpointPin").is_hidden())
+        self.assertEqual("1차 78.0kg", page.text_content("#heroCheckpointLabel").strip())
+        self.assertEqual("false", page.locator("#heroCheckpointPin").get_attribute("data-reached"))
+        self.assertIn("1차(78.0kg)까지", page.text_content("#toTargetSub"))
+        self.assertEqual("5% 달성", page.text_content("#insightTag").strip())
+        steps = page.locator("#milestoneSteps .milestone-step")
+        self.assertEqual(5, steps.count())
+        self.assertEqual(
+            ["achieved", "next", "upcoming", "upcoming", "upcoming"],
+            [steps.nth(i).get_attribute("data-state") for i in range(5)],
+        )
+
+        # 증량 구간에서는 백엔드 경고가 마일스톤 문구에 덮이지 않고 Guardrail 배지로 표시된다.
+        gaining_rows = [_row(start + timedelta(days=i), round(82.0 + 0.08 * i, 2)) for i in range(41)]
+        gaining_summary = sync_garmin.build_summary(gaining_rows, cfg)
+        page2 = self.open_page(
+            "steady",
+            intercept=[
+                ("**/garmin-weight/data/summary.json*", lambda r: r.fulfill(json=gaining_summary)),
+                ("**/garmin-weight/config.json*", lambda r: r.fulfill(json=cfg)),
+            ],
+        )
+        self.assertEqual("증량 주의", page2.text_content("#insightTag").strip())
+        self.assertIn("늘고 있어", page2.text_content("#insightHeadline") + " " + page2.text_content("#insightLines"))
+        self.assertFalse(page2.locator("#milestoneSteps").is_hidden())
 
 
 if __name__ == "__main__":

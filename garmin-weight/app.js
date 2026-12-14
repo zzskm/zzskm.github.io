@@ -40,8 +40,12 @@
 
   const {
     THEME,
+    finiteNumber,
+    makeEl,
+    nearestDay,
     fmtKg,
     fmtKgBare,
+    fmtSignedKg,
     fmtWeekly,
     endpointLabels,
     modelLabel,
@@ -61,6 +65,7 @@
     dateTicks,
     tickLabel,
     weeklyAverages,
+    bmiLabel,
     computeBmi,
     milestoneInsight,
     bodyCompositionBreakdown,
@@ -76,13 +81,6 @@
   function setText(id, value) {
     const node = el(id);
     if (node) node.textContent = value;
-  }
-
-  function makeEl(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = text;
-    return node;
   }
 
   function canonicalCacheUrl(relPath) {
@@ -115,11 +113,14 @@
     host.replaceChildren(dateSpan, valuesWrap);
   }
 
-  function fmtSignedKg(delta, digits = 1) {
-    if (!Number.isFinite(delta)) return '–';
-    const mag = Math.abs(delta).toFixed(digits);
-    if (Number(mag) === 0) return `±${mag} kg`;
-    return `${delta > 0 ? '+' : '−'}${mag} kg`;
+  function resolveGoalConfig(s, cfg, firstDaily) {
+    return {
+      startKg: finiteNumber(cfg?.startWeightKg) ?? finiteNumber(s?.goal?.startWeightKg) ?? (firstDaily ? firstDaily.valueKg : null),
+      checkpointKg: finiteNumber(cfg?.checkpointWeightKg) ?? finiteNumber(s?.goal?.checkpointWeightKg),
+      targetKg: finiteNumber(cfg?.targetWeightKg) ?? finiteNumber(s?.goal?.targetWeightKg),
+      extendedTargetKg: finiteNumber(cfg?.extendedTargetWeightKg) ?? finiteNumber(s?.goal?.extendedTargetWeightKg),
+      heightCm: finiteNumber(cfg?.heightCm),
+    };
   }
 
   function fmtRangeLabel(rangeVal) {
@@ -137,7 +138,8 @@
     const daily = s.series?.daily || [];
     const start = firstValidDaily(daily);
     const last = lastValidDaily(daily);
-    const target = Number.isFinite(Number(cfg?.targetWeightKg)) ? Number(cfg.targetWeightKg) : (s.goal?.targetWeightKg ?? 80);
+    const goalInfo = resolveGoalConfig(s, cfg, start);
+    const { startKg: startVal, checkpointKg, targetKg: target, extendedTargetKg, heightCm } = goalInfo;
 
     const diagnostics = s.modelDiagnostics || {};
     const confidence = diagnostics.confidence || {};
@@ -154,24 +156,34 @@
     const confidenceLevel = confidence.level || 'low';
     const longRangeCaveat = hasData && diagnostics.longRange && diagnostics.longRange.status !== 'ok';
 
-    const startVal = start ? start.valueKg : null;
     const lastVal = last ? last.valueKg : null;
+    const progressKg = Number.isFinite(trendKg) ? trendKg : lastVal;
     setText('currentWeight', fmtKgBare(current.weightKg));
     setText('trendWeight', Number.isFinite(trendKg) ? `${trendKg.toFixed(1)} kg` : '–');
 
     // BMI: 백엔드 current.bmi 우선, 없으면 config.heightCm으로 계산
-    const bmiComputed = computeBmi(current.weightKg, Number(cfg?.heightCm));
+    const bmiComputed = computeBmi(current.weightKg, heightCm);
     const bmiVal = Number.isFinite(current.bmi) ? current.bmi : (bmiComputed ? bmiComputed.bmi : null);
-    const bmiTier = Number.isFinite(bmiVal)
-      ? (bmiVal < 18.5 ? '저체중' : bmiVal < 23.0 ? '정상' : bmiVal < 25.0 ? '과체중' : bmiVal < 30.0 ? '비만 1단계' : '비만 2단계 이상')
-      : '';
     setText('bmiValue', Number.isFinite(bmiVal) ? bmiVal.toFixed(1) : '–');
-    setText('bmiLabel', bmiTier);
+    setText('bmiLabel', bmiLabel(bmiVal));
 
     setText('heroWeeklyChange', Number.isFinite(weeklyChange) ? `${fmtWeekly(weeklyChange)} kg/주` : '–');
     {
       const remaining = s.goal?.remainingKg;
       setText('toTarget', !Number.isFinite(remaining) ? '–' : remaining <= 0 ? '도달' : `${remaining.toFixed(1)} kg`);
+      let subText = '';
+      if (checkpointKg !== null && Number.isFinite(progressKg) && target !== null && checkpointKg > target) {
+        if (progressKg > checkpointKg) {
+          subText = `1차(${fmtKgBare(checkpointKg)}kg)까지 ${(progressKg - checkpointKg).toFixed(1)} kg`;
+        } else if (Number.isFinite(remaining) && remaining > 0) {
+          subText = `1차 ${fmtKgBare(checkpointKg)} kg 달성`;
+        } else if (extendedTargetKg !== null) {
+          subText = `2차 확장 ${fmtKgBare(extendedTargetKg)} kg 검토`;
+        }
+      } else if (Number.isFinite(remaining) && remaining <= 0 && extendedTargetKg !== null) {
+        subText = `2차 확장 ${fmtKgBare(extendedTargetKg)} kg 검토`;
+      }
+      setText('toTargetSub', subText);
     }
 
     setText('etaValue', fmtEta(s.goal));
@@ -183,6 +195,16 @@
       const etaStatus = s.goal?.etaStatus;
       const againstWeeklyChange = ['date', 'beyond'].includes(etaStatus) && Number.isFinite(weeklyChange) && weeklyChange <= 0;
       if (slowBasis && (etaStatus === 'no_loss' || againstWeeklyChange)) parts.push('장기 추세 기준');
+      if (
+        checkpointKg !== null
+        && !s.goal?.checkpointReached
+        && s.goal?.checkpointEtaStatus === 'date'
+        && Number.isFinite(s.goal?.checkpointEtaDays)
+        && s.goal.checkpointEtaDays > 0
+        && (etaStatus === 'beyond' || (Number.isFinite(s.goal?.etaDays) && s.goal.etaDays > 90))
+      ) {
+        parts.push(`1차 ${fmtEta({ etaStatus: 'date', etaDays: s.goal.checkpointEtaDays })}`);
+      }
       setText('etaSub', parts.filter(Boolean).join(' · '));
     }
 
@@ -224,10 +246,12 @@
         : confidenceLevel === 'low' ? '신뢰도 낮음 · 참고용' : '';
     }
 
-    // 목표 진행률 바 (transform: scaleX 전용)
-    const progressKg = Number.isFinite(trendKg) ? trendKg : lastVal;
+    // 목표 진행률 바 (transform: scaleX 전용) + 1차 체크포인트 핀
     const fillNode = el('heroProgressFill');
     const barNode = el('heroProgressBar');
+    const wrapNode = el('heroProgressWrap');
+    const pinNode = el('heroCheckpointPin');
+    const pinLabel = el('heroCheckpointLabel');
     if (Number.isFinite(startVal) && Number.isFinite(progressKg) && Number.isFinite(target)) {
       const totalKg = startVal - target;
       const done = startVal - progressKg;
@@ -238,17 +262,31 @@
       setText('goalProgressBig', `${pctGoal.toFixed(0)}% 달성`);
       if (fillNode) fillNode.style.transform = `scaleX(${(pctGoal / 100).toFixed(4)})`;
       if (barNode) barNode.setAttribute('aria-valuenow', String(Math.round(pctGoal)));
+
+      const showPin = checkpointKg !== null && totalKg > 0 && checkpointKg < startVal && checkpointKg > target;
+      if (pinNode && wrapNode) {
+        pinNode.hidden = !showPin;
+        wrapNode.dataset.hasPin = showPin ? 'true' : 'false';
+        if (showPin) {
+          const pinPct = Math.max(8, Math.min(92, ((startVal - checkpointKg) / totalKg) * 100));
+          pinNode.style.left = `${pinPct.toFixed(2)}%`;
+          pinNode.dataset.reached = progressKg <= checkpointKg ? 'true' : 'false';
+          if (pinLabel) pinLabel.textContent = `1차 ${fmtKgBare(checkpointKg)}kg`;
+        }
+      }
     } else {
-      setText('heroProgressStart', '시작 –');
+      setText('heroProgressStart', Number.isFinite(startVal) ? `시작 ${fmtKgBare(startVal)} kg` : '시작 –');
       setText('heroProgressTarget', Number.isFinite(target) ? `목표 ${fmtKgBare(target)} kg` : '목표 –');
       setText('heroProgressDelta', '누적 –');
       setText('goalProgressBig', '–');
       if (fillNode) fillNode.style.transform = 'scaleX(0)';
       if (barNode) barNode.setAttribute('aria-valuenow', '0');
+      if (pinNode) pinNode.hidden = true;
+      if (wrapNode) wrapNode.dataset.hasPin = 'false';
     }
 
     // L1 마일스톤 & 측정 공백 인사이트 카드
-    renderInsightCard(s, startVal, progressKg, isStale, daysSince);
+    renderInsightCard(s, goalInfo, progressKg, isStale, daysSince);
 
     // 체성분 핵심 수치 (소문자 단위)
     setText('muscleMass', Number.isFinite(current.muscleMassKg) ? current.muscleMassKg.toFixed(1) : '–');
@@ -299,13 +337,38 @@
     renderLossBreakdown();
   }
 
-  function renderInsightCard(s, startVal, progressKg, isStale, daysSince) {
+  function renderMilestoneSteps(steps) {
+    const host = el('milestoneSteps');
+    if (!host) return;
+    if (!Array.isArray(steps) || !steps.length) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    host.hidden = false;
+    host.replaceChildren(...steps.map((step) => {
+      const stateKey = step.achieved ? 'achieved' : (step.isNext ? 'next' : 'upcoming');
+      const chip = makeEl('span', 'milestone-step');
+      chip.dataset.state = stateKey;
+      chip.append(
+        makeEl('span', 'milestone-step-kg', step.shortLabel),
+        makeEl('span', 'milestone-step-label', step.label),
+      );
+      chip.title = step.achieved
+        ? `${step.label} (${step.weightKg.toFixed(1)} kg) 달성`
+        : `${step.label} (${step.weightKg.toFixed(1)} kg)까지 ${step.remainKg.toFixed(1)} kg 남음`;
+      return chip;
+    }));
+  }
+
+  function renderInsightCard(s, goalInfo, progressKg, isStale, daysSince) {
     const card = el('insightCard');
     const tag = el('insightTag');
     if (!card) return;
 
     const backendHeadline = s.insight?.headline || '';
     const backendExtra = (s.insight?.lines || []).slice(1).join(' ');
+    const backendState = s.insight?.state || null;
     const stalePriority = isStale || Boolean(s.insight?.stale);
 
     if (stalePriority) {
@@ -316,20 +379,46 @@
       }
       setText('insightHeadline', backendHeadline || `마지막 체중 측정 후 ${Math.round(daysSince)}일이 지났습니다.`);
       setText('insightLines', backendExtra || '체중계 동기화 상태를 확인하고 다시 측정해 주세요.');
+      renderMilestoneSteps([]);
       return;
     }
 
-    const milestone = milestoneInsight(startVal, progressKg);
+    const milestone = milestoneInsight(goalInfo.startKg, progressKg, {
+      targetKg: goalInfo.targetKg,
+      checkpointKg: goalInfo.checkpointKg,
+      heightCm: goalInfo.heightCm,
+      extendedTargetKg: goalInfo.extendedTargetKg,
+    });
+    const isWarnState = Boolean(backendHeadline)
+      && (backendState === 'gaining' || backendState === 'plateau_after_loss' || backendState === 'plateau_no_loss');
+
+    if (isWarnState) {
+      card.hidden = false;
+      if (tag) {
+        tag.textContent = backendState === 'gaining' ? '증량 주의' : '정체 구간';
+        tag.className = 'status-badge status-badge--guardrail';
+      }
+      setText('insightHeadline', backendHeadline);
+      const nextHint = milestone?.nextStep
+        ? `다음 마일스톤(${milestone.nextStep.label} · ${milestone.nextStep.weightKg.toFixed(1)} kg)까지 ${milestone.nextStep.remainKg.toFixed(1)} kg 남았습니다.`
+        : '';
+      setText('insightLines', [backendExtra, nextHint].filter(Boolean).join(' '));
+      renderMilestoneSteps(milestone?.steps || []);
+      return;
+    }
+
     if (milestone) {
       card.hidden = false;
       if (tag) {
-        tag.textContent = milestone.milestonePct > 0 ? `${milestone.milestonePct}% 달성` : '감량 인사이트';
+        tag.textContent = milestone.tag || (milestone.milestonePct > 0 ? `${milestone.milestonePct}% 달성` : '감량 인사이트');
         tag.className = 'status-badge status-badge--primary';
       }
       setText('insightHeadline', milestone.headline);
       const subParts = [milestone.detail];
       if (backendHeadline && backendHeadline !== milestone.headline) subParts.push(backendHeadline);
+      if (backendExtra) subParts.push(backendExtra);
       setText('insightLines', subParts.filter(Boolean).join(' '));
+      renderMilestoneSteps(milestone.steps || []);
       return;
     }
 
@@ -340,6 +429,7 @@
     }
     setText('insightHeadline', backendHeadline);
     setText('insightLines', backendExtra);
+    renderMilestoneSteps([]);
   }
 
   function renderModelStrip(s) {
@@ -555,33 +645,114 @@
     },
   };
 
+  function dateAxisOptions({ maxTicks = MAX_TICKS, spacingPx = TICK_SPACING_PX } = {}) {
+    return {
+      type: 'linear',
+      grid: { display: false },
+      border: { display: false },
+      afterBuildTicks: (axis) => {
+        const count = Math.min(maxTicks, Math.max(2, Math.floor(axis.width / spacingPx)));
+        axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
+      },
+      ticks: {
+        autoSkip: false,
+        maxRotation: 0,
+        color: THEME.tick,
+        font: { size: 11, weight: 500 },
+        callback(value, index, ticks) {
+          const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
+          return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
+        },
+      },
+    };
+  }
+
+  function ciBandDatasets(band, order) {
+    return [
+      {
+        label: 'ciUpper',
+        data: band.map((p) => ({ x: dayNumber(p.date), y: p.upper80 })),
+        borderColor: 'transparent',
+        borderWidth: 0,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        spanGaps: true,
+        fill: '+1',
+        backgroundColor: THEME.predictFill,
+        tension: 0.25,
+        order,
+      },
+      {
+        label: 'ciLower',
+        data: band.map((p) => ({ x: dayNumber(p.date), y: p.lower80 })),
+        borderColor: 'transparent',
+        borderWidth: 0,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        spanGaps: true,
+        fill: false,
+        tension: 0.25,
+        order,
+      },
+    ];
+  }
+
+  function chartGoalLines(s, cfg) {
+    const target = finiteNumber(cfg?.targetWeightKg) ?? finiteNumber(s?.goal?.targetWeightKg);
+    const checkpoint = finiteNumber(cfg?.checkpointWeightKg) ?? finiteNumber(s?.goal?.checkpointWeightKg);
+    const lines = [];
+    if (target !== null) lines.push({ value: target, label: `목표 ${target.toFixed(1)} kg`, dash: [5, 4], alpha: 1 });
+    if (checkpoint !== null && (target === null || Math.abs(checkpoint - target) >= 0.5)) {
+      lines.push({ value: checkpoint, label: `1차 ${checkpoint.toFixed(1)} kg`, dash: [3, 4], alpha: 0.65, insideOnly: true });
+    }
+    return lines;
+  }
+
   const targetLinePlugin = {
     id: 'targetLine',
     afterDatasetsDraw(chart, _args, opts) {
-      const target = opts?.value;
       const y = chart.scales.y;
-      if (!Number.isFinite(target) || !y) return;
+      if (!y) return;
+      const lines = Array.isArray(opts?.lines)
+        ? opts.lines
+        : (Number.isFinite(opts?.value) ? [{ value: opts.value, label: `목표 ${opts.value.toFixed(1)} kg`, dash: [5, 4], alpha: 1 }] : []);
+      if (!lines.length) return;
       const { ctx, chartArea: area } = chart;
-      const label = `목표 ${target.toFixed(1)} kg`;
+      const drawnLabelYs = [];
       ctx.save();
-      ctx.strokeStyle = THEME.target;
-      ctx.fillStyle = THEME.target;
       ctx.font = `600 11px ${THEME.font}`;
       ctx.textAlign = 'right';
-      if (target >= y.min && target <= y.max) {
-        const py = y.getPixelForValue(target);
-        ctx.setLineDash([5, 4]);
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.moveTo(area.left, py);
-        ctx.lineTo(area.right, py);
-        ctx.stroke();
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(label, area.right - 4, py - 4);
-      } else {
-        const below = target < y.min;
-        ctx.textBaseline = below ? 'bottom' : 'top';
-        ctx.fillText(`${label} ${below ? '↓' : '↑'}`, area.right - 4, below ? area.bottom - 4 : area.top + 4);
+      for (const line of lines) {
+        const val = line?.value;
+        if (!Number.isFinite(val)) continue;
+        const inRange = val >= y.min && val <= y.max;
+        if (!inRange && line.insideOnly) continue;
+        ctx.strokeStyle = THEME.target;
+        ctx.fillStyle = THEME.target;
+        ctx.globalAlpha = line.alpha ?? 1;
+        if (inRange) {
+          const py = y.getPixelForValue(val);
+          ctx.setLineDash(line.dash || [5, 4]);
+          ctx.lineWidth = line.insideOnly ? 1 : 1.25;
+          ctx.beginPath();
+          ctx.moveTo(area.left, py);
+          ctx.lineTo(area.right, py);
+          ctx.stroke();
+          const labelY = py - 4;
+          if (!drawnLabelYs.some((prevY) => Math.abs(prevY - labelY) < 15)) {
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(line.label, area.right - 4, labelY);
+            drawnLabelYs.push(labelY);
+          }
+        } else {
+          const below = val < y.min;
+          const labelY = below ? area.bottom - 4 : area.top + 4;
+          if (!drawnLabelYs.some((prevY) => Math.abs(prevY - labelY) < 15)) {
+            ctx.textBaseline = below ? 'bottom' : 'top';
+            ctx.fillText(`${line.label} ${below ? '↓' : '↑'}`, area.right - 4, labelY);
+            drawnLabelYs.push(labelY);
+          }
+        }
       }
       ctx.restore();
     },
@@ -661,13 +832,22 @@
     },
   };
 
-  // 포인터·터치 스크럽 바인딩 (마우스 이동 + 모바일 터치 드래그 모두 대응)
+  // 포인터·터치 스크럽 바인딩 (마우스 이동 + 모바일 터치 드래그 대응, rAF 스로틀로 이중 그리기 방지)
   // 차트가 모드 전환(주간 ↔ 일별)으로 재생성돼도 최신 콜백을 쓰도록 canvas에 핸들러를 갱신 저장한다.
   function bindChartScrub(canvas, getChart, onScrub, onLeave) {
     if (!canvas) return;
     canvas.__gwScrub = { getChart, onScrub, onLeave };
     if (canvas.dataset.scrubBound === 'true') return;
     canvas.dataset.scrubBound = 'true';
+
+    let rafId = 0;
+    const scheduleDraw = (chart) => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (chart && chart.ctx) chart.draw();
+      });
+    };
 
     const handlePoint = (evt) => {
       const cfg = canvas.__gwScrub;
@@ -677,7 +857,7 @@
       if (!elements || !elements.length) return;
       const first = elements[0];
       chart.$crosshairX = first.element?.x ?? null;
-      chart.draw();
+      scheduleDraw(chart);
       cfg.onScrub(first, chart);
     };
 
@@ -686,21 +866,24 @@
       const chart = cfg?.getChart();
       if (chart) {
         chart.$crosshairX = null;
-        chart.draw();
+        scheduleDraw(chart);
       }
       cfg?.onLeave();
     };
 
-    canvas.addEventListener('pointerdown', handlePoint);
-    canvas.addEventListener('pointermove', (evt) => {
-      if (evt.pointerType === 'mouse' || evt.buttons > 0 || evt.pressure > 0) handlePoint(evt);
-    });
-    canvas.addEventListener('pointerleave', handleLeave);
-    canvas.addEventListener('pointercancel', handleLeave);
-    canvas.addEventListener('touchmove', (evt) => {
-      if (evt.touches && evt.touches.length === 1) handlePoint(evt.touches[0]);
-    }, { passive: true });
-    canvas.addEventListener('touchend', handleLeave, { passive: true });
+    if (typeof window !== 'undefined' && 'PointerEvent' in window) {
+      canvas.addEventListener('pointerdown', handlePoint);
+      canvas.addEventListener('pointermove', (evt) => {
+        if (evt.pointerType === 'mouse' || evt.buttons > 0 || evt.pressure > 0) handlePoint(evt);
+      });
+      canvas.addEventListener('pointerleave', handleLeave);
+      canvas.addEventListener('pointercancel', handleLeave);
+    } else {
+      canvas.addEventListener('touchmove', (evt) => {
+        if (evt.touches && evt.touches.length === 1) handlePoint(evt.touches[0]);
+      }, { passive: true });
+      canvas.addEventListener('touchend', handleLeave, { passive: true });
+    }
   }
 
   function setNotice(id, text) {
@@ -738,13 +921,7 @@
       return;
     }
     const dayKey = Number.isFinite(indexOrPoint) ? indexOrPoint : (info.defaultDay ?? days[days.length - 1]);
-    // Find nearest day in days
-    let chosen = days[days.length - 1];
-    let bestDist = Infinity;
-    for (const d of days) {
-      const dist = Math.abs(d - dayKey);
-      if (dist < bestDist) { bestDist = dist; chosen = d; }
-    }
+    const chosen = nearestDay(days, dayKey);
     const rec = byDay.get(chosen);
     if (!rec) return;
     const dateLabel = fmtDate(dayIso(chosen), referenceDate());
@@ -885,7 +1062,7 @@
       item.textContent = forecast.weeks ? `예측 · ${forecast.weeks}주` : '예측';
     });
 
-    const target = Number(cfg?.targetWeightKg ?? s.goal?.targetWeightKg);
+    const goalLines = chartGoalLines(s, cfg);
 
     if (!state.charts.weight) {
       state.charts.weight = new Chart(canvas, {
@@ -900,28 +1077,10 @@
           plugins: {
             legend: { display: false },
             tooltip: { enabled: false },
-            targetLine: { value: null },
+            targetLine: { value: null, lines: [] },
           },
           scales: {
-            x: {
-              type: 'linear',
-              grid: { display: false },
-              border: { display: false },
-              afterBuildTicks: (axis) => {
-                const count = Math.min(MAX_TICKS, Math.max(2, Math.floor(axis.width / TICK_SPACING_PX)));
-                axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
-              },
-              ticks: {
-                autoSkip: false,
-                maxRotation: 0,
-                color: THEME.tick,
-                font: { size: 11, weight: 500 },
-                callback(value, index, ticks) {
-                  const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
-                  return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
-                },
-              },
-            },
+            x: dateAxisOptions({ maxTicks: MAX_TICKS, spacingPx: TICK_SPACING_PX }),
             y: {
               grid: { display: false },
               border: { display: false },
@@ -946,31 +1105,7 @@
 
     const whenLimited = (limitedVal, normalVal) => (ctx) => (ctx.raw?.limited ? limitedVal : normalVal);
     const datasets = [
-      {
-        label: 'ciUpper',
-        data: band.map((p) => ({ x: dayNumber(p.date), y: p.upper80 })),
-        borderColor: 'transparent',
-        borderWidth: 0,
-        pointRadius: 0,
-        pointHoverRadius: 0,
-        spanGaps: true,
-        fill: '+1',
-        backgroundColor: THEME.predictFill,
-        tension: 0.25,
-        order: 4,
-      },
-      {
-        label: 'ciLower',
-        data: band.map((p) => ({ x: dayNumber(p.date), y: p.lower80 })),
-        borderColor: 'transparent',
-        borderWidth: 0,
-        pointRadius: 0,
-        pointHoverRadius: 0,
-        spanGaps: true,
-        fill: false,
-        tension: 0.25,
-        order: 4,
-      },
+      ...ciBandDatasets(band, 4),
       {
         label: '예측',
         data: predLine.map((p) => ({ x: dayNumber(p.date), y: p.valueKg, lower: p.lower80, upper: p.upper80 })),
@@ -1016,7 +1151,8 @@
     if (allDays.length && lastX - firstX < 1) { firstX -= 1; lastX += 1; }
 
     const chart = state.charts.weight;
-    chart.options.plugins.targetLine.value = Number.isFinite(target) ? target : null;
+    chart.options.plugins.targetLine.value = goalLines[0]?.value ?? null;
+    chart.options.plugins.targetLine.lines = goalLines;
     chart.options.scales.x.min = firstX;
     chart.options.scales.x.max = lastX;
     chart.data.datasets = datasets;
@@ -1053,13 +1189,7 @@
       renderReadoutBar('bodyCompReadout', '', []);
       return;
     }
-    const targetDay = Number.isFinite(dayKey) ? dayKey : info.days[info.days.length - 1];
-    let chosen = info.days[info.days.length - 1];
-    let best = Infinity;
-    for (const d of info.days) {
-      const dist = Math.abs(d - targetDay);
-      if (dist < best) { best = dist; chosen = d; }
-    }
+    const chosen = nearestDay(info.days, dayKey);
     const rec = info.byDay.get(chosen);
     if (!rec) return;
     const items = [];
@@ -1111,25 +1241,7 @@
             tooltip: { enabled: false },
           },
           scales: {
-            x: {
-              type: 'linear',
-              grid: { display: false },
-              border: { display: false },
-              afterBuildTicks: (axis) => {
-                const count = Math.min(6, Math.max(2, Math.floor(axis.width / 64)));
-                axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
-              },
-              ticks: {
-                autoSkip: false,
-                maxRotation: 0,
-                color: THEME.tick,
-                font: { size: 11, weight: 500 },
-                callback(value, index, ticks) {
-                  const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
-                  return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
-                },
-              },
-            },
+            x: dateAxisOptions({ maxTicks: 6, spacingPx: 64 }),
             yMuscle: {
               type: 'linear',
               position: 'left',
@@ -1227,13 +1339,7 @@
       renderReadoutBar('forecastChartReadout', '', []);
       return;
     }
-    const targetDay = Number.isFinite(dayKey) ? dayKey : info.days[info.days.length - 1];
-    let chosen = info.days[info.days.length - 1];
-    let best = Infinity;
-    for (const d of info.days) {
-      const dist = Math.abs(d - targetDay);
-      if (dist < best) { best = dist; chosen = d; }
-    }
+    const chosen = nearestDay(info.days, dayKey);
     const rec = info.byDay.get(chosen);
     if (!rec) return;
     const items = [];
@@ -1263,7 +1369,7 @@
 
     const recentEwma = toXY(sliceByRange(s.series?.ewma || [], 28));
     const band = predPoints.filter((p) => Number.isFinite(p.upper80) && Number.isFinite(p.lower80));
-    const target = Number(cfg?.targetWeightKg ?? s.goal?.targetWeightKg);
+    const goalLines = chartGoalLines(s, cfg);
     const noAnim = prefersReducedMotion();
 
     if (!state.charts.forecast) {
@@ -1279,28 +1385,10 @@
           plugins: {
             legend: { display: false },
             tooltip: { enabled: false },
-            targetLine: { value: null },
+            targetLine: { value: null, lines: [] },
           },
           scales: {
-            x: {
-              type: 'linear',
-              grid: { display: false },
-              border: { display: false },
-              afterBuildTicks: (axis) => {
-                const count = Math.min(6, Math.max(2, Math.floor(axis.width / 64)));
-                axis.ticks = dateTicks(axis.min, axis.max, count).map((value) => ({ value }));
-              },
-              ticks: {
-                autoSkip: false,
-                maxRotation: 0,
-                color: THEME.tick,
-                font: { size: 11, weight: 500 },
-                callback(value, index, ticks) {
-                  const spansYears = yearOf(dayIso(this.min)) !== yearOf(dayIso(this.max));
-                  return tickLabel(value, index > 0 ? ticks[index - 1].value : null, spansYears);
-                },
-              },
-            },
+            x: dateAxisOptions({ maxTicks: 6, spacingPx: 64 }),
             y: {
               grid: { display: false },
               border: { display: false },
@@ -1321,31 +1409,7 @@
     }
 
     const datasets = [
-      {
-        label: 'ciUpper',
-        data: band.map((p) => ({ x: dayNumber(p.date), y: p.upper80 })),
-        borderColor: 'transparent',
-        borderWidth: 0,
-        pointRadius: 0,
-        pointHoverRadius: 0,
-        spanGaps: true,
-        fill: '+1',
-        backgroundColor: THEME.predictFill,
-        tension: 0.25,
-        order: 3,
-      },
-      {
-        label: 'ciLower',
-        data: band.map((p) => ({ x: dayNumber(p.date), y: p.lower80 })),
-        borderColor: 'transparent',
-        borderWidth: 0,
-        pointRadius: 0,
-        pointHoverRadius: 0,
-        spanGaps: true,
-        fill: false,
-        tension: 0.25,
-        order: 3,
-      },
+      ...ciBandDatasets(band, 3),
       {
         label: '최근 추세',
         data: recentEwma,
@@ -1380,7 +1444,8 @@
     if (maxX - minX < 1) { minX -= 1; maxX += 1; }
 
     const chart = state.charts.forecast;
-    chart.options.plugins.targetLine.value = Number.isFinite(target) ? target : null;
+    chart.options.plugins.targetLine.value = goalLines[0]?.value ?? null;
+    chart.options.plugins.targetLine.lines = goalLines;
     chart.options.scales.x.min = minX;
     chart.options.scales.x.max = maxX;
     chart.data.datasets = datasets;
@@ -1665,7 +1730,7 @@
     updateSyncStatus(summaryObj, { offlineCopy });
     setText(
       'statusLine',
-      `${configObj?.displayName || '체중 트래커'} · 목표 ${fmtKg(configObj?.targetWeightKg ?? summaryObj.goal?.targetWeightKg)} · ${(summaryObj.series?.daily || []).length}일 기록`,
+      `${configObj?.displayName || '체중 트래커'} · 목표 ${fmtKg(finiteNumber(configObj?.targetWeightKg) ?? finiteNumber(summaryObj.goal?.targetWeightKg))} · ${(summaryObj.series?.daily || []).length}일 기록`,
     );
     window.dispatchEvent(new CustomEvent('garmin-weight:summary-ready', { detail: { summary: summaryObj, config: configObj } }));
     appRoot.dataset.state = 'ready';

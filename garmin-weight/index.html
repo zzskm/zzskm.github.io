@@ -6,22 +6,19 @@
   <title>체중 대시보드</title>
   <!-- 공개 저장소·Pages라 누구나 볼 수 있다. 검색 노출만 막는다(2026-11-25 사용자 결정). -->
   <meta name="robots" content="noindex" />
-  <link rel="icon" href="./icons/icon.svg?v=20261212a" type="image/svg+xml" />
-  <link rel="icon" href="./icons/icon-192.png?v=20261212a" type="image/png" sizes="192x192" />
+  <link rel="icon" href="./icons/icon.svg?v=20261214a" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png?v=20261214a" type="image/png" sizes="192x192" />
   <!-- iOS 홈 화면 아이콘은 PNG만 쓴다. -->
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261212a" sizes="180x180" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261212a" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261214a" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261214a" />
   <meta name="theme-color" content="#F7F8FA" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="체중" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet" media="print" onload="this.media='all'" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" crossorigin="anonymous" />
   <link rel="stylesheet" href="../vault/vault.css?v=2" />
-  <link rel="stylesheet" href="./tokens.css?v=20261212a" />
-  <link rel="stylesheet" href="./style.css?v=20261212a" />
+  <link rel="stylesheet" href="./tokens.css?v=20261214a" />
+  <link rel="stylesheet" href="./style.css?v=20261214a" />
 </head>
 <body>
   <div class="app" data-state="loading">
@@ -90,6 +87,7 @@
             <div class="hero-metric">
               <span class="metric-label">목표까지</span>
               <span id="toTarget" class="metric-value">–</span>
+              <span id="toTargetSub" class="metric-sub"></span>
             </div>
             <div class="hero-metric hero-metric--eta">
               <span class="metric-label">목표 도달</span>
@@ -109,8 +107,14 @@
             </span>
             <span id="heroProgressTarget" class="progress-end">목표 –</span>
           </div>
-          <div class="progress-track" role="progressbar" id="heroProgressBar" aria-label="목표 달성률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <div class="progress-fill" id="heroProgressFill"></div>
+          <div class="progress-track-wrap" id="heroProgressWrap">
+            <div class="progress-track" role="progressbar" id="heroProgressBar" aria-label="목표 달성률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="progress-fill" id="heroProgressFill"></div>
+            </div>
+            <span class="progress-pin" id="heroCheckpointPin" hidden>
+              <span class="progress-pin-tick" aria-hidden="true"></span>
+              <span class="progress-pin-label" id="heroCheckpointLabel"></span>
+            </span>
           </div>
         </div>
       </section>
@@ -121,6 +125,7 @@
         <div class="insight-body">
           <p class="insight-headline" id="insightHeadline"></p>
           <p class="insight-lines" id="insightLines"></p>
+          <div class="milestone-steps" id="milestoneSteps" hidden aria-label="목표 마일스톤 단계"></div>
         </div>
       </section>
 
@@ -286,7 +291,7 @@
               <div class="calc-basis-body">
                 <p>선택한 기간의 시작 시점과 최근 시점 사이의 추세 체중(EWMA) 감량분을 체지방량 변화, 골격근량 변화, 그 밖(체수분·글리코겐 등)으로 분해합니다.</p>
                 <p>체성분 측정이 비어 있는 날은 해당 시점 체중 추세에 최근 5회 체성분 비율 이동평균을 곱해 보간하며, 보간일이 포함되면 상단에 추정 안내를 표시합니다.</p>
-                <p>지방 감량 비중 75% 이상은 양호, 60~74%는 단백질·근력 보강 권장, 근육 감량 비중 25% 초과 또는 골격근 2회 연속 하락 시 주의로 판정합니다.</p>
+                <p>지방 감량 비중 75% 이상은 양호, 60~74%는 단백질·근력 보강 권장, 근육 감량 비중 25% 초과 또는 골격근 2회 연속 하락(0.1 kg 이상) 시 주의로 판정합니다.</p>
               </div>
             </details>
           </section>
@@ -459,10 +464,10 @@
   <script async id="chartLib" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js" integrity="sha384-tgbB5AKnszdcfwcZtTfuhR3Ko1XZdlDfsLtkxiiAZiVkkXCkFmp+FQFh+V/UTo54" crossorigin="anonymous" onerror="this.dataset.failed='true'"></script>
   <script defer src="../vault/vault-core.js?v=2"></script>
   <script defer src="../vault/vault.js?v=2"></script>
-  <script defer src="./app.helpers.js?v=20261212a"></script>
-  <script defer src="./app.js?v=20261212a"></script>
-  <script defer src="./enhancements.js?v=20261212a"></script>
-  <script defer src="./private-log.js?v=20261212a"></script>
+  <script defer src="./app.helpers.js?v=20261214a"></script>
+  <script defer src="./app.js?v=20261214a"></script>
+  <script defer src="./enhancements.js?v=20261214a"></script>
+  <script defer src="./private-log.js?v=20261214a"></script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));}</script>
 </body>
 </html>

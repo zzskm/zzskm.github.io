@@ -4,42 +4,55 @@
   // Clean Light 디자인 토큰(tokens.css)과 일치하는 차트·상태 색.
   const THEME = {
     primary: '#6D28D9',
-    primaryTint: '#F3E8FF',
-    primaryFill: 'rgba(109, 40, 217, 0.09)',
     fat: '#E85D88',
     fatText: '#BE185D',
-    fatTint: '#FDF2F8',
-    otherBar: '#9CA3AF',
     guardrail: '#D97706',
-    guardrailText: '#92400E',
-    guardrailTint: '#FEF3C7',
     textPrimary: '#14171F',
-    textSecondary: '#6B7280',
-    bg: '#F7F8FA',
-    surface: '#FFFFFF',
-    surfaceSubtle: '#F3F4F6',
-    border: '#EAECEF',
-
-    // 차트 계열 별칭(하위 호환 + Clean Light 통일)
     actual: '#6B7280',
-    actualFill: 'rgba(109, 40, 217, 0.06)',
-    actualPoint: '#6D28D9',
-    ma7: '#6D28D9',
-    ma14: '#9CA3AF',
     predict: '#6D28D9',
     predictFill: 'rgba(109, 40, 217, 0.09)',
     target: '#6B7280',
-    muscle: '#6D28D9',
     tick: '#6B7280',
     crosshair: '#EAECEF',
     font: '"Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif',
-    grid: 'transparent',
-    syncStale: '#D97706',
-    syncWarn: '#D97706',
   };
+
+  function finiteNumber(v) {
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  const isFiniteNumber = (v) => finiteNumber(v) !== null;
 
   const fmtKg = (v, d = 1) => (Number.isFinite(v) ? `${v.toFixed(d)} kg` : '–');
   const fmtKgBare = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '–');
+
+  function fmtSignedKg(delta, digits = 1) {
+    if (!Number.isFinite(delta)) return '–';
+    const mag = Math.abs(delta).toFixed(digits);
+    if (Number(mag) === 0) return `±${mag} kg`;
+    return `${delta > 0 ? '+' : '−'}${mag} kg`;
+  }
+
+  function makeEl(tag, className, text, children = []) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (children && children.length) node.append(...children);
+    return node;
+  }
+
+  function nearestDay(days, targetDay) {
+    if (!days || !days.length) return null;
+    let chosen = days[days.length - 1];
+    if (!Number.isFinite(targetDay)) return chosen;
+    let best = Infinity;
+    for (const d of days) {
+      const dist = Math.abs(d - targetDay);
+      if (dist < best) { best = dist; chosen = d; }
+    }
+    return chosen;
+  }
 
   // 주간 감량률(양수 = 감량)을 체중 변화 방향으로 적는다: 감량은 −(U+2212), 증량은 +.
   // 반올림하면 0인 값은 ±0.00이다.
@@ -293,14 +306,16 @@
 
   // ---------- Clean Light 신규 순수 헬퍼 (Step 1 + Step 2) ----------
 
-  // 일별 실측을 ISO 주(월~일) 단위로 묶어 주간 평균 체중을 계산한다.
-  // rangeDays가 null/undefined이면 최근 8주, 숫자면 해당 일수 범위, 'all'이면 전체 주를 돌려준다.
+  // 일별 실측을 ISO 주(월~일) 단위로 먼저 묶어 첫 주의 부분 주 왜곡을 방지한 뒤 기간 필터를 적용한다.
+  // rangeDays가 null/undefined이면 최근 8주, 숫자면 해당 일수 범위와 겹치는 주, 'all'이면 전체 주를 돌려준다.
   function weeklyAverages(daily, rangeDays = null) {
     if (!Array.isArray(daily) || !daily.length) return [];
-    const scoped = rangeDays == null ? daily : sliceByRange(daily, rangeDays);
     const buckets = new Map();
-    for (const point of scoped) {
-      if (!point || typeof point.date !== 'string' || !Number.isFinite(point.valueKg)) continue;
+    let latestIso = null;
+    for (const point of daily) {
+      if (!point || typeof point.date !== 'string') continue;
+      if (!latestIso || point.date > latestIso) latestIso = point.date;
+      if (!Number.isFinite(point.valueKg)) continue;
       const d = dayNumber(point.date);
       const monday = d - ((((d - MONDAY) % 7) + 7) % 7);
       let entry = buckets.get(monday);
@@ -315,7 +330,15 @@
       if (point.date > entry.lastDate) entry.lastDate = point.date;
     }
     const ordered = [...buckets.values()].sort((a, b) => a.monday - b.monday);
-    const sliced = rangeDays == null ? ordered.slice(-8) : ordered;
+    let sliced;
+    if (rangeDays == null) {
+      sliced = ordered.slice(-8);
+    } else if (rangeDays === 'all' || !latestIso) {
+      sliced = ordered;
+    } else {
+      const cutoffDay = dayNumber(latestIso) - rangeDays;
+      sliced = ordered.filter((b) => (b.monday + 6) >= cutoffDay);
+    }
     return sliced.map((b, index) => {
       const weekStart = dayIso(b.monday);
       const weekEnd = dayIso(b.monday + 6);
@@ -336,17 +359,22 @@
     });
   }
 
+  // 대한비만학회 기준 BMI 구간 라벨.
+  function bmiLabel(bmi) {
+    if (!Number.isFinite(bmi)) return '';
+    if (bmi < 18.5) return '저체중';
+    if (bmi < 23.0) return '정상';
+    if (bmi < 25.0) return '과체중';
+    if (bmi < 30.0) return '비만 1단계';
+    return '비만 2단계 이상';
+  }
+
   // 체중(kg)과 신장(cm)으로 BMI와 간결한 구간 라벨을 계산한다.
   function computeBmi(weightKg, heightCm) {
     if (!Number.isFinite(weightKg) || !Number.isFinite(heightCm) || weightKg <= 0 || heightCm <= 0) return null;
     const heightM = heightCm / 100;
     const bmi = Math.round((weightKg / (heightM * heightM)) * 10) / 10;
-    const label = bmi < 18.5 ? '저체중'
-      : bmi < 23.0 ? '정상'
-      : bmi < 25.0 ? '과체중'
-      : bmi < 30.0 ? '비만 1단계'
-      : '비만 2단계 이상';
-    return { bmi, label };
+    return { bmi, label: bmiLabel(bmi) };
   }
 
   const MILESTONES = [
@@ -382,41 +410,239 @@
     },
   ];
 
-  // 시작 체중 대비 누적 감량률 마일스톤(3%, 5%, 10%, 15%, 20%) 판정 및 담백한 안내 문구.
-  function milestoneInsight(startKg, currentKg) {
+  // 시작 체중·1차 목표·BMI 25 미만·메인 목표를 결합한 자동 마일스톤 사다리 생성.
+  // 예: 171cm / 시작 85kg / 1차 78kg / 메인 72kg → 80.8(-5%) → 78.0(1차) → 76.5(-10%) → 73.0(BMI<25) → 72.0(목표)
+  function milestoneLadder(startKg, targetKg, opts = {}) {
+    if (!Number.isFinite(startKg) || !Number.isFinite(targetKg) || startKg <= targetKg) return [];
+    const checkpointKg = finiteNumber(opts.checkpointKg);
+    const heightCm = finiteNumber(opts.heightCm);
+    const extendedTargetKg = finiteNumber(opts.extendedTargetKg);
+    const candidates = [];
+
+    const pct5 = Math.round(startKg * 0.95 * 10) / 10;
+    if (pct5 < startKg && pct5 > targetKg) {
+      candidates.push({
+        id: 'pct-5',
+        kind: 'pct',
+        priority: 2,
+        pct: 5,
+        weightKg: pct5,
+        label: '−5%',
+        shortLabel: `${pct5.toFixed(1)}kg`,
+        tag: '5% 달성',
+        headline: `시작 대비 5% 감량(${pct5.toFixed(1)} kg)을 넘었어요`,
+        detail: '혈당·혈압 등 대사 건강에 의미 있는 변화가 나타나는 구간입니다.',
+      });
+    }
+
+    if (checkpointKg !== null && checkpointKg < startKg && checkpointKg > targetKg) {
+      candidates.push({
+        id: 'checkpoint',
+        kind: 'checkpoint',
+        priority: 4,
+        pct: Math.round(((startKg - checkpointKg) / startKg) * 1000) / 10,
+        weightKg: Math.round(checkpointKg * 10) / 10,
+        label: '1차 목표',
+        shortLabel: `${checkpointKg.toFixed(1)}kg`,
+        tag: '1차 목표 달성',
+        headline: `1차 목표(${checkpointKg.toFixed(1)} kg)에 도달했어요`,
+        detail: '초기 감량 구간을 안정적으로 통과했습니다. 메인 목표까지 리듬을 이어가세요.',
+      });
+    }
+
+    const pct10 = Math.round(startKg * 0.90 * 10) / 10;
+    if (pct10 < startKg && pct10 > targetKg) {
+      candidates.push({
+        id: 'pct-10',
+        kind: 'pct',
+        priority: 2,
+        pct: 10,
+        weightKg: pct10,
+        label: '−10%',
+        shortLabel: `${pct10.toFixed(1)}kg`,
+        tag: '10% 달성',
+        headline: `시작 대비 10% 감량(${pct10.toFixed(1)} kg)을 넘었어요`,
+        detail: '대사와 심혈관 지표 전반의 긍정적 변화가 기대되는 구간입니다.',
+      });
+    }
+
+    if (heightCm !== null && heightCm > 0) {
+      const heightM = heightCm / 100;
+      const startBmi = startKg / (heightM * heightM);
+      if (startBmi >= 25.0) {
+        const bmi25Kg = Math.floor((25.0 * heightM * heightM - 0.01) * 2) / 2;
+        if (bmi25Kg < startKg && bmi25Kg > targetKg) {
+          candidates.push({
+            id: 'bmi-25',
+            kind: 'bmi',
+            priority: 3,
+            pct: Math.round(((startKg - bmi25Kg) / startKg) * 1000) / 10,
+            weightKg: Math.round(bmi25Kg * 10) / 10,
+            label: 'BMI < 25',
+            shortLabel: `${bmi25Kg.toFixed(1)}kg`,
+            tag: '비만 탈출',
+            headline: `BMI 25 미만(${bmi25Kg.toFixed(1)} kg) 비만 탈출 분기점을 넘었어요`,
+            detail: '대한비만학회 기준 과체중 구간에 진입했습니다. 메인 목표까지 버퍼를 확보해 보세요.',
+          });
+        }
+      }
+    }
+
+    const mainDetail = extendedTargetKg !== null && extendedTargetKg < targetKg
+      ? `비만 구간을 안정적으로 벗어났어요. 인바디로 골격근 유지 상태를 확인한 뒤 2차 확장 목표(${extendedTargetKg.toFixed(1)} kg) 또는 유지 전환을 결정해 보세요.`
+      : '메인 목표 체중에 도달했어요. 골격근과 영양 균형을 보며 유지 전략으로 이어가세요.';
+    candidates.push({
+      id: 'target',
+      kind: 'goal',
+      priority: 5,
+      pct: Math.round(((startKg - targetKg) / startKg) * 1000) / 10,
+      weightKg: Math.round(targetKg * 10) / 10,
+      label: '메인 목표',
+      shortLabel: `${targetKg.toFixed(1)}kg`,
+      tag: '목표 달성',
+      headline: `메인 목표(${targetKg.toFixed(1)} kg)를 달성했어요`,
+      detail: mainDetail,
+    });
+
+    // 체중 내림차순 정렬 후 0.35kg 이내로 겹치는 항목은 우선순위 높은 항목만 유지
+    candidates.sort((a, b) => b.weightKg - a.weightKg || b.priority - a.priority);
+    const merged = [];
+    for (const item of candidates) {
+      const prev = merged[merged.length - 1];
+      if (prev && Math.abs(prev.weightKg - item.weightKg) <= 0.35) {
+        if (item.priority > prev.priority) merged[merged.length - 1] = item;
+      } else {
+        merged.push(item);
+      }
+    }
+    return merged;
+  }
+
+  // 시작 체중 대비 누적 감량률 마일스톤 판정.
+  // opts에 targetKg가 주어지면 체크포인트·BMI 25·메인 목표를 통합한 사다리 모드로 계산하고,
+  // 생략되면 기존 3/5/10/15/20% 마일스톤으로 호환 동작한다.
+  function milestoneInsight(startKg, currentKg, opts = null) {
     if (!Number.isFinite(startKg) || !Number.isFinite(currentKg) || startKg <= 0) return null;
     const lostKg = Math.round((startKg - currentKg) * 100) / 100;
     const lossPct = Math.round(((lostKg / startKg) * 100) * 10) / 10;
+
+    const targetKg = finiteNumber(opts?.targetKg);
+    if (targetKg !== null && startKg > targetKg) {
+      const ladder = milestoneLadder(startKg, targetKg, opts || {});
+      let nextAssigned = false;
+      const steps = ladder.map((step) => {
+        const achieved = (step.kind === 'pct' && lossPct >= step.pct) || currentKg <= step.weightKg + 1e-6;
+        const isNext = !achieved && !nextAssigned;
+        if (isNext) nextAssigned = true;
+        return {
+          ...step,
+          achieved,
+          isNext,
+          remainKg: achieved ? 0 : Math.max(0.1, Math.round((currentKg - step.weightKg) * 10) / 10),
+        };
+      });
+      const achievedSteps = steps.filter((step) => step.achieved);
+      const latestStep = achievedSteps.length ? achievedSteps[achievedSteps.length - 1] : null;
+      const nextStep = steps.find((step) => step.isNext) || null;
+      const milestonePct = latestStep ? latestStep.pct : 0;
+
+      if (latestStep) {
+        const nextHint = nextStep
+          ? ` 다음 단계: ${nextStep.label}(${nextStep.weightKg.toFixed(1)} kg)까지 ${nextStep.remainKg.toFixed(1)} kg 남았습니다.`
+          : '';
+        return {
+          mode: 'ladder',
+          milestonePct,
+          nextMilestonePct: nextStep ? nextStep.pct : null,
+          lostKg,
+          lossPct,
+          tag: latestStep.tag,
+          headline: latestStep.headline,
+          detail: `${latestStep.detail}${nextHint}`,
+          latestStep,
+          nextStep,
+          steps,
+        };
+      }
+
+      if (lostKg > 0 && nextStep) {
+        return {
+          mode: 'ladder',
+          milestonePct: 0,
+          nextMilestonePct: nextStep.pct,
+          lostKg,
+          lossPct,
+          tag: '다음 마일스톤',
+          headline: `시작 대비 ${lossPct.toFixed(1)}% 감량 중이에요`,
+          detail: `첫 마일스톤(${nextStep.label} · ${nextStep.weightKg.toFixed(1)} kg)까지 ${nextStep.remainKg.toFixed(1)} kg 남았습니다.`,
+          latestStep: null,
+          nextStep,
+          steps,
+        };
+      }
+
+      return {
+        mode: 'ladder',
+        milestonePct: 0,
+        nextMilestonePct: nextStep ? nextStep.pct : null,
+        lostKg,
+        lossPct,
+        tag: '목표 로드맵',
+        headline: '시작 체중 근처에서 흐름을 기록 중이에요',
+        detail: nextStep
+          ? `첫 마일스톤(${nextStep.label} · ${nextStep.weightKg.toFixed(1)} kg)까지 ${nextStep.remainKg.toFixed(1)} kg 남았습니다.`
+          : '꾸준히 기록하면 주간 추세와 체성분 변화를 더 정확히 볼 수 있습니다.',
+        latestStep: null,
+        nextStep,
+        steps,
+      };
+    }
+
     for (const tier of MILESTONES) {
       if (lossPct >= tier.pct) {
         return {
+          mode: 'pct',
           milestonePct: tier.pct,
           nextMilestonePct: tier.next,
           lostKg,
           lossPct,
+          tag: `${tier.pct}% 달성`,
           headline: tier.headline,
           detail: tier.detail,
+          latestStep: null,
+          nextStep: null,
+          steps: [],
         };
       }
     }
     if (lostKg > 0) {
       const remainTo3 = Math.max(0.1, Math.round((startKg * 0.03 - lostKg) * 10) / 10);
       return {
+        mode: 'pct',
         milestonePct: 0,
         nextMilestonePct: 3,
         lostKg,
         lossPct,
+        tag: '감량 인사이트',
         headline: `시작 대비 ${lossPct.toFixed(1)}% 감량 중이에요`,
         detail: `첫 마일스톤(3%)까지 ${remainTo3.toFixed(1)} kg 남았습니다.`,
+        latestStep: null,
+        nextStep: null,
+        steps: [],
       };
     }
     return {
+      mode: 'pct',
       milestonePct: 0,
       nextMilestonePct: 3,
       lostKg,
       lossPct,
+      tag: '감량 인사이트',
       headline: '시작 체중 근처에서 흐름을 기록 중이에요',
       detail: '꾸준히 기록하면 주간 추세와 체성분 변화를 더 정확히 볼 수 있습니다.',
+      latestStep: null,
+      nextStep: null,
+      steps: [],
     };
   }
 
@@ -435,14 +661,14 @@
     );
     const hasEstimated = valid.some((p) => Boolean(p.estimated));
 
-    // 골격근 최근 2구간 연속 하락 여부(실측 우선, 없으면 전체 유효점 기준)
+    // 골격근 최근 2구간 연속 하락 여부(실측 우선, 없으면 전체 유효점 기준, BIA 수분 오차 감안 0.10kg 기준)
     const measuredMuscle = valid.filter((p) => !p.estimated);
     const muscleSample = measuredMuscle.length >= 3 ? measuredMuscle : valid;
     let consecutiveMuscleDrop = false;
     if (muscleSample.length >= 3) {
       const tail = muscleSample.slice(-3);
-      consecutiveMuscleDrop = tail[2].muscleMassKg < tail[1].muscleMassKg - 0.05
-        && tail[1].muscleMassKg < tail[0].muscleMassKg - 0.05;
+      consecutiveMuscleDrop = tail[2].muscleMassKg < tail[1].muscleMassKg - 0.1
+        && tail[1].muscleMassKg < tail[0].muscleMassKg - 0.1;
     }
 
     if (valid.length < 2) {
@@ -565,17 +791,24 @@
   window.GWAppHelpers = {
     THEME,
     WEEKLY_RULES,
+    finiteNumber,
+    isFiniteNumber,
+    makeEl,
+    nearestDay,
     trendOn,
     weeklyLosses,
     weighInsPerWeek,
     weekState,
     weeklyRate,
     weeklyAverages,
+    bmiLabel,
     computeBmi,
+    milestoneLadder,
     milestoneInsight,
     bodyCompositionBreakdown,
     fmtKg,
     fmtKgBare,
+    fmtSignedKg,
     fmtWeekly,
     endpointLabels,
     modelLabel,

@@ -604,6 +604,14 @@ body {
   color: var(--text-secondary);
 }
 
+.progress-track-wrap {
+  position: relative;
+}
+
+.progress-track-wrap[data-has-pin="true"] {
+  padding-bottom: 22px;
+}
+
 .progress-track {
   position: relative;
   height: 10px;
@@ -620,6 +628,41 @@ body {
   transform-origin: left center;
   transform: scaleX(0);
   transition: transform 320ms var(--ease);
+}
+
+.progress-pin {
+  position: absolute;
+  top: -2px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.progress-pin-tick {
+  width: 2px;
+  height: 14px;
+  border-radius: var(--radius-pill);
+  background: var(--text-secondary);
+}
+
+.progress-pin-label {
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-pin[data-reached="true"] .progress-pin-tick {
+  background: var(--primary);
+}
+
+.progress-pin[data-reached="true"] .progress-pin-label {
+  color: var(--primary);
 }
 
 /* ====================== L1 INSIGHT & PRIVATE BRIEF ====================== */
@@ -653,6 +696,50 @@ body {
 
 .insight-lines:empty {
   display: none;
+}
+
+.milestone-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: var(--space-3);
+}
+
+.milestone-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.milestone-step-kg {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.milestone-step[data-state="achieved"] {
+  border-color: transparent;
+  background: var(--primary-tint);
+  color: var(--primary);
+}
+
+.milestone-step[data-state="achieved"] .milestone-step-kg {
+  color: var(--primary);
+}
+
+.milestone-step[data-state="next"] {
+  border-color: var(--primary);
+  background: var(--surface);
+  color: var(--text-primary);
 }
 
 .private-brief {

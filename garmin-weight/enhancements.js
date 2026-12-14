@@ -2,8 +2,7 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const isFiniteNumber = (v) => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
-  const { fmtWeekly, modelLabel, weeklyRate, fmtDateShort, WEEKLY_RULES } = window.GWAppHelpers;
+  const { isFiniteNumber, makeEl: node, fmtWeekly, modelLabel, weeklyRate, fmtDateShort, WEEKLY_RULES } = window.GWAppHelpers;
 
   function isLowConfidence(summary) {
     return summary?.modelDiagnostics?.confidence?.level === 'low';
@@ -206,14 +205,6 @@
     }
     if (rate.plateau) return { tone: 'warn', text: `정체 · ${WEEKLY_RULES.plateauWeeks}주 연속 ${WEEKLY_RULES.plateauPct}% 미만` };
     return { tone: 'ok', text: `정체 아님 · 최근 7일 ${fmtPctChange(latest.lossPct)}` };
-  }
-
-  function node(tag, className, text, children = []) {
-    const n = document.createElement(tag);
-    if (className) n.className = className;
-    if (text !== undefined && text !== null) n.textContent = text;
-    children.forEach((child) => n.appendChild(child));
-    return n;
   }
 
   function weeklyRow(week, reference) {

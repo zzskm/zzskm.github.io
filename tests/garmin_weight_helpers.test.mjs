@@ -343,4 +343,90 @@ test('bodyCompositionBreakdown은 3단계 판정, 연속 근손실 경보(muscle
   assert.equal(smallLoss.tone, 'neutral');
   assert.equal(smallLoss.muscleGuard, false);
   assert.equal(smallLoss.verdict, '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.');
+
+  // 6) BIA 0.06kg 수준의 미세 흔들림 2연속 하락은 근손실 오경보로 잡지 않는다(0.10kg 기준)
+  const tinyJitter = plainOf(bodyCompositionBreakdown({
+    ewma: [
+      { date: '2030-01-01', valueKg: 90.0 },
+      { date: '2030-02-01', valueKg: 86.0 },
+    ],
+    bodyComposition: [
+      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.00, estimated: false },
+      { date: '2030-01-15', bodyFatKg: 28.4, muscleMassKg: 34.94, estimated: false },
+      { date: '2030-02-01', bodyFatKg: 26.8, muscleMassKg: 34.88, estimated: false },
+    ],
+  }, 'all'));
+  assert.equal(tinyJitter.consecutiveMuscleDrop, false);
+  assert.equal(tinyJitter.muscleGuard, false);
+});
+
+test('finiteNumber는 null/빈문자열/boolean을 0으로 오인하지 않는다', () => {
+  const { finiteNumber } = helpers;
+  assert.equal(finiteNumber(null), null);
+  assert.equal(finiteNumber(undefined), null);
+  assert.equal(finiteNumber(''), null);
+  assert.equal(finiteNumber(false), null);
+  assert.equal(finiteNumber(true), null);
+  assert.equal(finiteNumber('72.0'), 72);
+  assert.equal(finiteNumber(0), 0);
+});
+
+test('weeklyAverages는 기간 컷오프가 주 중간에 걸려도 첫 주의 전체 요일 평균을 보존한다', () => {
+  // 2030-01-07(월)~2030-02-17(일): 1주차(01-14 월~일)는 월~수 90kg, 목~일 80kg -> 완전 주 평균 84.29kg
+  const daily = [];
+  const base = Date.UTC(2030, 0, 14);
+  for (let i = 0; i < 35; i += 1) {
+    const isoDate = new Date(base + i * 86400000).toISOString().slice(0, 10);
+    const val = i < 3 ? 90.0 : (i < 7 ? 80.0 : 82.0);
+    daily.push({ date: isoDate, valueKg: val });
+  }
+  // 30일 컷오프는 2030-01-18(금)이지만 해당 ISO 주(2030-01-14~01-20)의 월~수 값도 모두 포함해야 한다.
+  const weeks = plainOf(weeklyAverages(daily, 30));
+  assert.equal(weeks[0].weekStart, '2030-01-14');
+  assert.equal(weeks[0].count, 7);
+  assert.equal(weeks[0].avgKg, Math.round(((90 * 3 + 80 * 4) / 7) * 100) / 100);
+});
+
+test('milestoneLadder와 milestoneInsight는 171cm · 85→78→72kg 목표 사다리를 정확히 생성·판정한다', () => {
+  const { milestoneLadder } = helpers;
+  const opts = { targetKg: 72.0, checkpointKg: 78.0, heightCm: 171, extendedTargetKg: 68.0 };
+  const ladder = plainOf(milestoneLadder(85.0, 72.0, opts));
+  assert.deepEqual(
+    ladder.map((s) => [s.weightKg, s.label]),
+    [
+      [80.8, '−5%'],
+      [78.0, '1차 목표'],
+      [76.5, '−10%'],
+      [73.0, 'BMI < 25'],
+      [72.0, '메인 목표'],
+    ],
+  );
+
+  // 시작 직후(83.5kg): 첫 마일스톤 80.8kg 안내
+  const mEarly = plainOf(milestoneInsight(85.0, 83.5, opts));
+  assert.equal(mEarly.tag, '다음 마일스톤');
+  assert.equal(mEarly.nextStep.weightKg, 80.8);
+  assert.equal(mEarly.nextStep.remainKg, 2.7);
+
+  // 1차 목표 통과(77.5kg): 1차 목표 달성, 다음은 76.5kg(-10%)
+  const mCp = plainOf(milestoneInsight(85.0, 77.5, opts));
+  assert.equal(mCp.tag, '1차 목표 달성');
+  assert.equal(mCp.nextStep.weightKg, 76.5);
+  assert.deepEqual(mCp.steps.map((s) => s.achieved), [true, true, false, false, false]);
+
+  // BMI 25 미만 진입(72.8kg): 비만 탈출, 다음은 72.0kg 메인 목표
+  const mBmi = plainOf(milestoneInsight(85.0, 72.8, opts));
+  assert.equal(mBmi.tag, '비만 탈출');
+  assert.equal(mBmi.nextStep.weightKg, 72.0);
+
+  // 메인 목표 달성(71.8kg): 2차 확장 목표(68.0kg) 안내 포함
+  const mGoal = plainOf(milestoneInsight(85.0, 71.8, opts));
+  assert.equal(mGoal.tag, '목표 달성');
+  assert.equal(mGoal.nextStep, null);
+  assert.match(mGoal.detail, /68\.0 kg/);
+
+  // 근접 마일스톤(0.35kg 이내)은 우선순위 높은 항목(1차 목표 > -10%)으로 병합
+  const overlap = plainOf(milestoneLadder(85.0, 72.0, { checkpointKg: 76.6, heightCm: 171 }));
+  assert.equal(overlap.filter((s) => Math.abs(s.weightKg - 76.6) <= 0.35).length, 1);
+  assert.equal(overlap.find((s) => Math.abs(s.weightKg - 76.6) <= 0.35).label, '1차 목표');
 });
