@@ -977,6 +977,239 @@ body {
 }
 
 /* ====================== 용량별 보기 시작 ====================== */
+/* 용량 결과를 기다리는 동안에는 탭과 기간 버튼의 자리만 지킨다. 주간이 보였다가 바뀌지 않게 한다. */
+.app[data-state="loading"] .weight-trend-card .seg,
+.weight-trend-card[data-dose="wait"] .seg,
+.weight-trend-card[data-dose="wait"] .card-toolbar,
+.weight-trend-card[data-dose="wait"] .chart-readout {
+  visibility: hidden;
+}
+
+.bodycomp-card .range-slot {
+  margin-bottom: var(--space-4);
+}
+
+.dose-now {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dose-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 10px;
+  margin: 0 0 6px;
+  font-size: clamp(20px, 5.5vw, 24px);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dose-delta {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* 범례와 읽기 줄은 같은 자리를 번갈아 쓴다. 높이와 아래 여백이 같아야 차트가 움직이지 않는다. */
+.dose-legend,
+.weight-trend-card[data-view="dose"] .chart-readout {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  min-height: 24px;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: pre;
+}
+
+.dose-key {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+}
+
+.dose-key.is-other {
+  width: 5px;
+  height: 5px;
+  margin-left: 14px;
+  background: var(--text-secondary);
+  opacity: 0.55;
+}
+
+.readout-dose,
+.readout-kg {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.readout-kg {
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.weight-trend-card[data-view="dose"] .chart-wrap {
+  height: 250px;
+}
+
+.dose-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.dose-row {
+  display: grid;
+  grid-template-columns: 12px minmax(52px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 48px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.dose-row:last-child {
+  min-height: 42px;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.dose-swatch {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--other-bar);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.dose-swatch.is-shade {
+  background: var(--border);
+}
+
+.dose-swatch.is-current {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.dose-mg {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dose-span {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.dose-span > span {
+  white-space: pre;
+}
+
+.dose-change {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.dose-change strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dose-change small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.dose-row.is-before .dose-mg,
+.dose-row.is-before .dose-change strong {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* 좁은 폭에서는 시작 → 끝 체중을 용량 아래 줄로 내린다. */
+@media (max-width: 379px) {
+  .weight-trend-card .seg-btn {
+    padding-inline: 8px;
+  }
+
+  .dose-row {
+    grid-template-columns: 12px auto minmax(0, 1fr) auto;
+    padding: 8px 0;
+  }
+
+  .dose-span {
+    display: contents;
+  }
+
+  .dose-mg {
+    grid-area: 1 / 2;
+  }
+
+  .dose-weeks {
+    grid-area: 1 / 3;
+  }
+
+  .dose-sep {
+    display: none;
+  }
+
+  .dose-range {
+    grid-area: 2 / 2 / auto / span 2;
+  }
+
+  .dose-weeks,
+  .dose-range {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .dose-swatch {
+    grid-area: 1 / 1;
+  }
+
+  .dose-change {
+    grid-area: 1 / 4 / span 2 / auto;
+  }
+}
+
+@media (min-width: 768px) {
+  .weight-trend-card[data-view="dose"] .chart-wrap {
+    height: 300px;
+  }
+}
 /* ====================== 용량별 보기 끝 ====================== */
 
 /* ====================== FORECAST & GUARDRAIL ====================== */

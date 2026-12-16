@@ -22,6 +22,8 @@
     config: null,
     range: 90,
     chartMode: 'weekly',
+    pickedMode: null, // 사용자가 고른 탭. 고르지 않았으면 null이고, 잠그면 지운다.
+    dose: { trend: null, known: false }, // known: 이번에 연 뒤 용량 결과를 받았는가
     scenario: 'base',
     charts: {
       weight: null,
@@ -833,7 +835,7 @@
   };
 
   // 포인터·터치 스크럽 바인딩 (마우스 이동 + 모바일 터치 드래그 대응, rAF 스로틀로 이중 그리기 방지)
-  // 차트가 모드 전환(주간 ↔ 일별)으로 재생성돼도 최신 콜백을 쓰도록 canvas에 핸들러를 갱신 저장한다.
+  // 차트가 모드 전환(용량별 · 주간 · 일별)으로 재생성돼도 최신 콜백을 쓰도록 canvas에 핸들러를 갱신 저장한다.
   function bindChartScrub(canvas, getChart, onScrub, onLeave) {
     if (!canvas) return;
     canvas.__gwScrub = { getChart, onScrub, onLeave };
@@ -897,6 +899,10 @@
   function renderWeightReadoutAt(indexOrPoint) {
     const info = state.readoutData.weight;
     if (!info) return;
+    if (info.mode === 'dose') {
+      showDoseReadout(indexOrPoint);
+      return;
+    }
     if (info.mode === 'weekly') {
       const weeks = info.weeks;
       if (!weeks.length) {
@@ -962,20 +968,23 @@
     setNotice('chartNotice', '');
 
     const isWeekly = state.chartMode === 'weekly';
-    canvas.dataset.chartMode = state.chartMode;
     const dailyLegend = el('weightDailyLegend');
-    if (dailyLegend) dailyLegend.hidden = isWeekly;
+    if (dailyLegend) dailyLegend.hidden = state.chartMode !== 'daily';
 
-    // 모드 전환 시 X축 타입(category vs linear)이 바뀌므로 차트 인스턴스를 깨끗하게 재생성
-    const existing = state.charts.weight;
-    const neededType = isWeekly ? 'category' : 'linear';
-    if (existing && existing.options.scales.x.type !== neededType) {
-      existing.destroy();
+    // 보기마다 축·플러그인이 다르므로 보기가 바뀌면 차트를 새로 만든다(일별과 용량별은 축 종류가 같아 축으로는 구분할 수 없다).
+    if (state.charts.weight && canvas.dataset.chartMode !== state.chartMode) {
+      state.charts.weight.destroy();
       state.charts.weight = null;
     }
+    canvas.dataset.chartMode = state.chartMode;
 
     Chart.defaults.font.family = THEME.font;
     Chart.defaults.color = THEME.tick;
+
+    if (state.chartMode === 'dose') {
+      renderDoseChart(canvas, updateMode);
+      return;
+    }
 
     const noAnim = prefersReducedMotion();
 
@@ -1174,6 +1183,447 @@
   }
 
   // ====================== 용량별 보기 시작 ======================
+  // 용량과 그 계산 결과는 private-log.js가 이벤트로 보낸다. 여기서는 메모를 읽지 않고 받은 것만 그린다.
+  const DOSE_WAIT_MS = 2000;
+  const WEIGHT_CHART_LABEL = '체중 추이 차트';
+  // 그림 영역 바깥 여백(px). 위는 용량 글자, 아래는 가로축 글자, 왼쪽은 체중 눈금 자리다.
+  const DOSE_PAD = { top: 26, right: 12, bottom: 24 };
+  const DOSE_BAND_TOP = 22;
+  const DOSE_AXIS_WIDTH = 36;
+
+  let doseWait = null; // { promise, finish }. 잠금을 푼 뒤 한 번만 기다린다.
+
+  function waitForDose() {
+    if (state.dose.known || !window.Vault?.isUnlocked('me')) return Promise.resolve();
+    if (!doseWait) {
+      let finish;
+      const promise = new Promise((resolve) => { finish = resolve; });
+      const timer = setTimeout(() => endDoseWait(), DOSE_WAIT_MS);
+      doseWait = { promise, finish, timer, active: true };
+    }
+    return doseWait.promise;
+  }
+
+  function endDoseWait() {
+    if (!doseWait?.active) return;
+    doseWait.active = false;
+    clearTimeout(doseWait.timer);
+    syncDoseView();
+    doseWait.finish();
+  }
+
+  // 사용자가 고른 탭이 먼저다. 고르지 않았으면 용량별을 그릴 수 있을 때 용량별, 아니면 주간이다.
+  function resolveChartMode() {
+    const ready = Boolean(state.dose.trend);
+    const { pickedMode } = state;
+    if (pickedMode && (pickedMode !== 'dose' || ready)) return pickedMode;
+    return ready ? 'dose' : 'weekly';
+  }
+
+  // 앞 보기의 글자가 남지 않게 읽기 줄과 차트 설명을 비운다.
+  function clearWeightView() {
+    state.readoutData.weight = null;
+    el('weightChartReadout')?.replaceChildren();
+    el('weightChart')?.setAttribute('aria-label', WEIGHT_CHART_LABEL);
+  }
+
+  // 탭, 큰 글씨, 목록, 기간 버튼 자리를 지금 상태에 맞춘다. 보기가 바뀌었으면 true.
+  function syncDoseView() {
+    const { trend } = state.dose;
+    const mode = resolveChartMode();
+    const changed = mode !== state.chartMode;
+    const isDose = mode === 'dose';
+    state.chartMode = mode;
+    if (changed) clearWeightView();
+
+    const card = el('weightTrendCard');
+    if (card) {
+      card.dataset.dose = trend ? 'on' : doseWait?.active ? 'wait' : 'off';
+      card.dataset.view = mode;
+    }
+    const tab = el('doseTab');
+    if (tab) tab.hidden = !trend;
+    document.querySelectorAll('.seg-btn[data-chart-mode]').forEach((btn) => {
+      const on = btn.dataset.chartMode === mode;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+
+    renderDoseSummary(trend, isDose);
+    renderDoseList(trend, isDose);
+    showDoseReadout(null);
+    placeRangeGroup(isDose);
+    return changed;
+  }
+
+  // 같은 기간 버튼 묶음을 옮겨 붙인다. 용량별 차트는 기간을 쓰지 않으므로 체성분 변화 카드로 보낸다.
+  function placeRangeGroup(isDose) {
+    const group = el('rangeGroup');
+    const weightSlot = el('weightRangeSlot');
+    const bodySlot = el('bodyRangeSlot');
+    if (!group || !weightSlot || !bodySlot) return;
+    const slot = isDose ? bodySlot : weightSlot;
+    if (group.parentNode !== slot) {
+      const focused = group.contains(document.activeElement) ? document.activeElement : null;
+      slot.append(group);
+      focused?.focus({ preventScroll: true });
+    }
+    bodySlot.hidden = !isDose;
+    const toolbar = weightSlot.closest('.card-toolbar');
+    if (toolbar) toolbar.hidden = isDose;
+  }
+
+  function renderDoseSummary(trend, visible) {
+    const text = trend ? window.GWDoseTrend.headline(trend) : null;
+    setText('doseNow', text?.now || '');
+    setText('doseTotal', text?.total || '');
+    setText('doseChange', text?.change || '');
+    const change = el('doseChange');
+    if (change) change.hidden = !text?.change;
+    const box = el('doseSummary');
+    if (box) box.hidden = !visible;
+  }
+
+  function doseRow(period) {
+    const text = window.GWDoseTrend.periodText(period);
+    const tone = period.current ? ' is-current' : period.before ? ' is-before' : '';
+    const swatch = makeEl('span', `dose-swatch${period.current ? ' is-current' : period.shade ? ' is-shade' : ''}`);
+    swatch.setAttribute('aria-hidden', 'true');
+
+    // "8주 · 89.2 → 83.3 kg"를 주 수와 체중으로 나눠 담는다. 이어 읽으면 원래 글자 그대로다.
+    const span = makeEl('span', 'dose-span');
+    const cut = text.span.indexOf(' · ');
+    if (cut < 0) span.textContent = text.span;
+    else {
+      span.append(
+        makeEl('span', 'dose-weeks', text.span.slice(0, cut)),
+        makeEl('span', 'dose-sep', ' · '),
+        makeEl('span', 'dose-range', text.span.slice(cut + 3)),
+      );
+    }
+
+    const change = makeEl('span', 'dose-change');
+    if (text.change) change.append(makeEl('strong', '', text.change));
+    if (text.perWeek) change.append(' ', makeEl('small', '', text.perWeek));
+
+    const row = makeEl('li', `dose-row${tone}`);
+    row.append(swatch, makeEl('strong', 'dose-mg', text.name), ' ', span, ' ', change);
+    return row;
+  }
+
+  function renderDoseList(trend, visible) {
+    const list = el('doseList');
+    if (!list) return;
+    const periods = trend ? [trend.before, ...trend.periods].filter(Boolean) : [];
+    list.replaceChildren(...periods.map(doseRow));
+    list.hidden = !visible || !periods.length;
+  }
+
+  // 범례와 읽기 줄은 높이가 같고 한 번에 하나만 보인다. 그래서 바뀌어도 차트가 움직이지 않는다.
+  function showDoseReadout(point) {
+    const legend = el('doseLegend');
+    const bar = el('weightChartReadout');
+    if (!legend || !bar) return;
+    const isDose = state.chartMode === 'dose';
+    const on = isDose && Boolean(point);
+    if (isDose) {
+      bar.replaceChildren(...(on ? [
+        makeEl('span', 'readout-date', fmtDate(point.date, state.dose.trend?.asOf)),
+        ' · ',
+        makeEl('span', 'readout-dose', point.dose ? `${point.dose} ${point.week}주차` : '투약 전'),
+        ' · ',
+        makeEl('span', 'readout-kg', `${point.kg.toFixed(1)} kg`),
+      ] : []));
+    }
+    legend.hidden = on;
+    bar.hidden = isDose && !on;
+  }
+
+  const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function doseChartView(trend) {
+    let fromX = dayNumber(trend.axis.fromDate);
+    let toX = dayNumber(trend.axis.toDate);
+    const periods = [trend.before, ...trend.periods].filter(Boolean)
+      .map((p) => ({ period: p, from: dayNumber(p.fromDate), to: dayNumber(p.toDate) }));
+    // 첫 투약일이 오늘이면 폭이 0이다. 하루씩 벌리고 띠도 같이 늘린다.
+    if (toX - fromX < 1) {
+      fromX -= 1;
+      toX += 1;
+      periods[0].from = fromX;
+      periods[periods.length - 1].to = toX;
+    }
+    const toPoint = (p) => ({ x: dayNumber(p.date), y: p.kg, date: p.date, kg: p.kg, dose: p.dose, week: p.week });
+    return {
+      trend,
+      fromX,
+      toX,
+      periods,
+      line: trend.line.map(toPoint),
+      dots: trend.dots.map(toPoint),
+      firstDoseX: dayNumber(trend.periods[0].fromDate),
+      colors: { current: cssColor('--primary-tint'), shade: cssColor('--surface-subtle'), surface: cssColor('--surface') },
+    };
+  }
+
+  // 구간 띠. 눈금선보다 먼저 그려 띠 위로 눈금선이 보이게 한다.
+  function drawDoseBands(chart, view) {
+    const { ctx, chartArea: area, scales: { x } } = chart;
+    const top = area.top - DOSE_BAND_TOP;
+    const bands = view.periods.map(({ period, from, to }) => {
+      const left = x.getPixelForValue(from);
+      return { x: left, w: x.getPixelForValue(to) - left, text: window.GWDoseTrend.periodText(period).name, current: Boolean(period.current), shade: period.shade };
+    });
+    ctx.save();
+    bands.forEach((band, i) => {
+      ctx.fillStyle = band.current ? view.colors.current : band.shade ? view.colors.shade : view.colors.surface;
+      ctx.fillRect(band.x, top, band.w, area.bottom - top);
+      if (i === 0) return;
+      ctx.fillStyle = `${THEME.textPrimary}22`;
+      ctx.fillRect(Math.round(band.x), top, 1, area.bottom - top);
+    });
+
+    const fontOf = (current) => (current ? `700 12px ${THEME.font}` : `600 11px ${THEME.font}`);
+    const widthOf = (text, current) => {
+      ctx.font = fontOf(current);
+      return ctx.measureText(text).width;
+    };
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = THEME.textPrimary;
+    window.GWDoseTrend.bandLabels(bands, widthOf, area.right).forEach(({ index, x: center }) => {
+      const band = bands[index];
+      ctx.font = fontOf(band.current);
+      // 회색 띠 위에서도 글자 대비가 4.5를 넘도록 보조 글자색 대신 본문색을 옅게 쓴다.
+      ctx.globalAlpha = band.current ? 1 : 0.7;
+      ctx.fillText(band.text, center, area.top - DOSE_BAND_TOP / 2 + 1);
+    });
+    ctx.restore();
+  }
+
+  // 값 이름표는 처음과 마지막만. 마지막은 오른쪽 맞춤으로 안쪽에 둔다.
+  function drawDoseValues(chart, view) {
+    const { ctx, chartArea: area, scales: { x, y } } = chart;
+    const sides = window.GWDoseTrend.labelSides(view.trend.line);
+    const put = (point, side, weight, isLast) => {
+      const text = point.kg.toFixed(1);
+      ctx.font = `${weight} 12px ${THEME.font}`;
+      const width = ctx.measureText(text).width;
+      const px = x.getPixelForValue(point.x);
+      const right = isLast ? px + 5 : px + width / 2;
+      const left = Math.min(Math.max(right - width, area.left + 2), chart.width - width);
+      const gap = isLast ? 17 : 14;
+      ctx.fillText(text, left, y.getPixelForValue(point.y) + (side === 'above' ? -gap : gap));
+    };
+    ctx.save();
+    ctx.fillStyle = THEME.textPrimary;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if (view.line.length > 1) put(view.line[0], sides.first, 600, false);
+    put(view.line[view.line.length - 1], sides.last, 700, true);
+    ctx.restore();
+  }
+
+  // 가로축은 첫 투약일과 지금뿐이다. 겹치면 왼쪽 글자를 먼저 왼쪽으로, 모자라면 오른쪽 글자를 오른쪽으로 민다.
+  function drawDoseAxis(chart, view) {
+    const { ctx, chartArea: area, scales: { x } } = chart;
+    const [first] = view.trend.periods;
+    const { last } = view.trend;
+    ctx.save();
+    ctx.font = `500 11px ${THEME.font}`;
+    ctx.fillStyle = THEME.tick;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const label = (text, px) => {
+      const width = ctx.measureText(text).width;
+      // 가운데 맞춤이 왼쪽 눈금 자리로 넘어가면 그 날짜에서 시작하게 둔다.
+      const start = px - width / 2 < area.left ? Math.max(px, area.left) : px - width / 2;
+      return { text, width, left: Math.min(start, chart.width - width) };
+    };
+    const a = label(`${fmtDate(first.fromDate)} 첫 투약`, x.getPixelForValue(view.firstDoseX));
+    const b = label(last.isNow ? '지금' : fmtDate(last.date), x.getPixelForValue(dayNumber(last.date)));
+    let overlap = a.left + a.width + 10 - b.left;
+    if (overlap > 0) {
+      const moved = Math.min(overlap, Math.max(0, a.left));
+      a.left -= moved;
+      overlap -= moved;
+      b.left = Math.min(b.left + overlap, chart.width - b.width);
+    }
+    const textY = area.bottom + 15;
+    [a, b].forEach((item) => ctx.fillText(item.text, item.left, textY));
+    ctx.restore();
+  }
+
+  const doseTrendPlugin = {
+    id: 'gwDoseTrend',
+    beforeDraw(chart) {
+      if (chart.$gwDose && chart.chartArea) drawDoseBands(chart, chart.$gwDose);
+    },
+    beforeDatasetsDraw(chart) {
+      // 공용 십자선 색은 구간 띠 위에서 보이지 않아 여기서 따로 그린다.
+      const px = chart.$crosshairX;
+      const area = chart.chartArea;
+      if (!area || !Number.isFinite(px)) return;
+      chart.ctx.save();
+      chart.ctx.fillStyle = `${THEME.textPrimary}66`;
+      chart.ctx.fillRect(Math.round(px), area.top, 1, area.bottom - area.top);
+      chart.ctx.restore();
+    },
+    afterDatasetsDraw(chart) {
+      const view = chart.$gwDose;
+      if (!view || !chart.chartArea) return;
+      drawDoseValues(chart, view);
+      drawDoseAxis(chart, view);
+    },
+  };
+
+  function createDoseChart(canvas) {
+    // 세로축은 그림 영역의 실제 높이로 정한다. 크기가 바뀌면 Chart.js가 다시 부른다.
+    const scaleOf = (axis) => {
+      const view = axis.chart.$gwDose;
+      return view ? window.GWDoseTrend.yScale(view.trend.axis.minKg, view.trend.axis.maxKg, axis.maxHeight) : null;
+    };
+    const chart = new Chart(canvas, {
+      type: 'line',
+      data: { datasets: [] },
+      plugins: [doseTrendPlugin],
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        layout: { padding: DOSE_PAD },
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        scales: {
+          x: { type: 'linear', display: false },
+          y: {
+            type: 'linear',
+            bounds: 'data',
+            border: { display: false },
+            grid: { color: `${THEME.textPrimary}12`, drawTicks: false },
+            ticks: {
+              color: THEME.tick,
+              font: { size: 11, weight: 500 },
+              padding: 6,
+              autoSkip: false,
+              callback(value) { return (this.$gwStep ?? 1) < 1 ? value.toFixed(1) : String(value); },
+            },
+            afterDataLimits(axis) {
+              const scale = scaleOf(axis);
+              if (!scale) return;
+              axis.min = scale.min;
+              axis.max = scale.max;
+            },
+            afterBuildTicks(axis) {
+              const scale = scaleOf(axis);
+              if (!scale) return;
+              axis.$gwStep = scale.step;
+              axis.ticks = scale.ticks.map((value) => ({ value }));
+            },
+            afterFit(axis) { axis.width = DOSE_AXIS_WIDTH; },
+          },
+        },
+      },
+    });
+    bindChartScrub(
+      canvas,
+      () => state.charts.weight,
+      (elem, ch) => renderWeightReadoutAt(ch.data.datasets[elem.datasetIndex]?.data?.[elem.index] ?? null),
+      () => renderWeightReadoutAt(null),
+    );
+    return chart;
+  }
+
+  function renderDoseChart(canvas, updateMode) {
+    const { trend } = state.dose;
+    if (!trend) return;
+    if (!state.charts.weight) state.charts.weight = createDoseChart(canvas);
+    const chart = state.charts.weight;
+    const view = doseChartView(trend);
+    const lastIdx = view.line.length - 1;
+    const isLast = (ctx) => ctx.dataIndex === lastIdx;
+    // 점 간격이 좁으면 점과 흰 테두리를 줄여 선이 이어져 보이게 한다.
+    const lineRadius = (ch) => {
+      const x = ch.scales.x;
+      const span = x && lastIdx > 0 ? x.getPixelForValue(view.line[lastIdx].x) - x.getPixelForValue(view.line[0].x) : NaN;
+      return Number.isFinite(span) ? Math.max(2.4, Math.min(4, (span / lastIdx) * 0.36)) : 4;
+    };
+    const crowded = view.dots.length > 150;
+    const dotColor = `${THEME.actual}${crowded ? '47' : '66'}`;
+
+    chart.$gwDose = view;
+    chart.options.scales.x.min = view.fromX;
+    chart.options.scales.x.max = view.toX;
+    chart.data.datasets = [
+      {
+        label: '투약한 날 측정',
+        data: view.line,
+        borderColor: THEME.primary,
+        borderWidth: 2,
+        borderJoinStyle: 'round',
+        borderCapStyle: 'round',
+        tension: 0,
+        fill: false,
+        clip: false,
+        pointRadius: (ctx) => (isLast(ctx) ? 6 : lineRadius(ctx.chart)),
+        pointHoverRadius: (ctx) => (isLast(ctx) ? 6 : lineRadius(ctx.chart)),
+        pointBackgroundColor: THEME.primary,
+        pointHoverBackgroundColor: THEME.primary,
+        pointBorderColor: view.colors.surface,
+        pointHoverBorderColor: view.colors.surface,
+        pointBorderWidth: (ctx) => (isLast(ctx) ? 2.5 : lineRadius(ctx.chart) > 3 ? 2 : 1),
+        pointHoverBorderWidth: (ctx) => (isLast(ctx) ? 2.5 : lineRadius(ctx.chart) > 3 ? 2 : 1),
+        order: 0,
+      },
+      {
+        label: '다른 날 측정',
+        data: view.dots,
+        showLine: false,
+        clip: false,
+        pointRadius: crowded ? 1.2 : 2,
+        pointHoverRadius: crowded ? 1.2 : 2,
+        pointBackgroundColor: dotColor,
+        pointHoverBackgroundColor: dotColor,
+        pointBorderWidth: 0,
+        pointHoverBorderWidth: 0,
+        order: 1,
+      },
+    ];
+    state.readoutData.weight = { mode: 'dose' };
+    showDoseReadout(null);
+    canvas.setAttribute('aria-label', window.GWDoseTrend.headline(trend).aria);
+    chart.update(updateMode);
+  }
+
+  function clearDose() {
+    if (doseWait) {
+      const { finish, timer } = doseWait;
+      doseWait = null;
+      clearTimeout(timer);
+      finish();
+    }
+    state.dose.trend = null;
+    state.dose.known = false;
+    state.pickedMode = null;
+    return syncDoseView();
+  }
+
+  function handleDoseReady({ trend = null, reason = '' } = {}) {
+    let changed;
+    if (reason === 'locked') {
+      changed = clearDose();
+    } else {
+      state.dose.trend = reason === 'ready' ? trend : null;
+      state.dose.known = true;
+      changed = syncDoseView();
+      endDoseWait();
+    }
+    // 첫 차트를 그리는 중이면 drawCharts가 이어서 그린다.
+    if (appRoot.dataset.chart === 'drawn' && (changed || state.chartMode === 'dose')) renderWeightChart('none');
+  }
+
+  // private-log.js가 먼저 보내도 놓치지 않게 스크립트를 읽는 즉시 듣는다.
+  window.addEventListener('garmin-weight:dose-ready', (event) => handleDoseReady(event.detail || {}));
   // ====================== 용량별 보기 끝 ======================
 
   // ====================== CHART 2: 체성분 2라인 (골격근 vs 체지방) ======================
@@ -1471,17 +1921,11 @@
 
   // ====================== CONTROLS & SHORTCUTS ======================
   function bindControls() {
-    // 주간 추이 / 일별·예측 토글
+    // 용량별 / 주간 / 일별·예측 토글. 지금 탭을 다시 눌러도 고른 것으로 기억한다.
     document.querySelectorAll('.seg-btn[data-chart-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const mode = btn.dataset.chartMode;
-        if (!mode || mode === state.chartMode) return;
-        state.chartMode = mode;
-        document.querySelectorAll('.seg-btn[data-chart-mode]').forEach((b) => {
-          b.classList.toggle('is-active', b === btn);
-          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
-        });
-        renderWeightChart('none');
+        state.pickedMode = btn.dataset.chartMode;
+        if (syncDoseView()) renderWeightChart('none');
       });
     });
 
@@ -1494,7 +1938,7 @@
           b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
         });
         renderLossBreakdown();
-        renderWeightChart();
+        if (state.chartMode !== 'dose') renderWeightChart();
         renderBodyCompChart();
       });
     });
@@ -1619,10 +2063,13 @@
       appRoot.dataset.chart = 'empty';
       return;
     }
-    if (!window.Chart) {
+    // 잠금이 풀린 채 열리면 용량 결과를 잠깐 기다린다. 주간이 보였다가 용량별로 바뀌지 않게 하려는 것이다.
+    const doseSettled = waitForDose();
+    syncDoseView();
+    if (!window.Chart || doseWait?.active) {
       appRoot.dataset.chart = 'loading';
       setNotice('chartNotice', '차트를 불러오는 중입니다.');
-      const ok = await chartLibrary();
+      const [ok] = await Promise.all([chartLibrary(), doseSettled]);
       if (request !== chartRequest) return;
       if (!ok) {
         setNotice('chartNotice', '차트 라이브러리를 불러오지 못했습니다. 숫자는 최신입니다.');
@@ -1654,7 +2101,12 @@
   }
 
   function showLockedGate(error) {
+    chartRequest += 1; // 기다리던 그리기를 버린다.
     destroyAllCharts();
+    clearDose();
+    clearWeightView();
+    delete el('weightChart')?.dataset.chartMode;
+    delete appRoot.dataset.chart;
     state.summary = null;
     state.config = null;
     lastFingerprint = null;
