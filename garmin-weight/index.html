@@ -54,58 +54,46 @@
     </header>
 
     <main class="dashboard-shell">
-      <!-- L1: 상단 요약 히어로 -->
+      <!-- L1: 요약 세 줄 (현재 체중 / 지표 네 칸 / 목표 진행) -->
       <section class="card hero" data-stale="false" aria-label="현재 체중 요약">
-        <div class="hero-top">
-          <div class="hero-status-group">
-            <span class="status-badge status-badge--neutral" id="statusBadge">불러오는 중</span>
-            <span class="hero-status-reason" id="statusReason"></span>
+        <div class="hero-head">
+          <div class="hero-top">
+            <h1 class="hero-weight">
+              <span id="currentWeight" class="hero-weight-num">–</span><span class="hero-weight-unit">kg</span>
+            </h1>
+            <div class="hero-side">
+              <span class="status-badge status-badge--neutral" id="statusBadge">불러오는 중</span>
+              <span class="hero-last" id="heroLastWrap">마지막 측정 <strong id="lastEntry">–</strong></span>
+            </div>
           </div>
-          <span class="hero-last" id="heroLastWrap">마지막 측정 <strong id="lastEntry">–</strong></span>
+          <p class="hero-status-reason" id="statusReason"></p>
         </div>
 
-        <div class="hero-main">
-          <h1 class="hero-weight">
-            <span id="currentWeight" class="hero-weight-num">–</span><span class="hero-weight-unit">kg</span>
-          </h1>
-          <div class="hero-metrics">
-            <div class="hero-metric">
-              <span class="metric-label">추세 체중</span>
-              <span id="trendWeight" class="metric-value">–</span>
-            </div>
-            <div class="hero-metric">
-              <span class="metric-label">BMI</span>
-              <span class="metric-value-line">
-                <span id="bmiValue" class="metric-value">–</span>
-                <span id="bmiLabel" class="metric-sub"></span>
-              </span>
-            </div>
-            <div class="hero-metric">
-              <span class="metric-label">주간 변화</span>
-              <span id="heroWeeklyChange" class="metric-value">–</span>
-            </div>
-            <div class="hero-metric">
-              <span class="metric-label">목표까지</span>
-              <span id="toTarget" class="metric-value">–</span>
-              <span id="toTargetSub" class="metric-sub"></span>
-            </div>
-            <div class="hero-metric hero-metric--eta">
-              <span class="metric-label">목표 도달</span>
-              <span id="etaValue" class="metric-value">–</span>
-              <span id="etaSub" class="metric-sub"></span>
-            </div>
+        <div class="hero-metrics">
+          <div class="hero-metric">
+            <span class="metric-label">추세 체중</span>
+            <span id="trendWeight" class="metric-value">–</span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-label">주간 변화</span>
+            <span id="heroWeeklyChange" class="metric-value">–</span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-label">목표까지</span>
+            <span id="toTarget" class="metric-value">–</span>
+            <span id="toTargetSub" class="metric-sub"></span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-label">BMI</span>
+            <span id="bmiValue" class="metric-value">–</span>
+            <span id="bmiLabel" class="metric-sub"></span>
           </div>
         </div>
 
         <div class="hero-progress">
           <div class="hero-progress-meta">
-            <span id="heroProgressStart" class="progress-end">시작 –</span>
-            <span class="progress-mid">
-              <span id="heroProgressDelta">누적 –</span>
-              <span class="progress-sep" aria-hidden="true">·</span>
-              <strong id="goalProgressBig">–</strong>
-            </span>
-            <span id="heroProgressTarget" class="progress-end">목표 –</span>
+            <span class="hero-progress-end"><span id="heroProgressStart">시작 –</span> · <span id="heroProgressDelta">–</span> · <strong id="goalProgressBig">–</strong></span>
+            <span class="hero-progress-end"><span id="heroProgressTarget">목표 –</span> · <span id="etaValue">–</span><span id="etaAfter" hidden> 뒤</span></span>
           </div>
           <div class="progress-track-wrap" id="heroProgressWrap">
             <div class="progress-track" role="progressbar" id="heroProgressBar" aria-label="목표 달성률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -119,22 +107,10 @@
         </div>
       </section>
 
-      <!-- L1: 누적 감량 마일스톤 & 측정 공백 인사이트 -->
-      <section class="card insight-card" id="insightCard" hidden aria-label="감량 인사이트">
-        <span class="status-badge status-badge--primary" id="insightTag">마일스톤</span>
-        <div class="insight-body">
-          <p class="insight-headline" id="insightHeadline"></p>
-          <p class="insight-lines" id="insightLines"></p>
-          <div class="milestone-steps" id="milestoneSteps" hidden aria-label="목표 마일스톤 단계"></div>
-        </div>
-      </section>
-
-      <!-- L1/L2 경계: 비공개 투약 브리프 (잠금 해제 시 private-log.js가 채운다) -->
-      <section class="card private-brief" id="privateBrief" hidden aria-label="투약 요약"></section>
-
-      <!-- L2: 핵심 시각화 2컬럼 그리드 -->
+      <!-- L2: PC는 왼쪽 체중 추이·예상 체중, 오른쪽 나머지. 휴대폰은 한 줄로 서고 순서는 style.css의 order가 정한다.
+           키보드 순서가 휴대폰 화면 순서와 가깝도록 예상 체중을 오른쪽 열 뒤에 둔다. -->
       <div class="l2-grid">
-        <div class="l2-col-left">
+        <div class="l2-col-trend">
           <!-- 용량별 보기 시작 -->
           <!-- L2 좌 1: 체중 추이 (용량별 / 주간 / 일별·예측). 용량별 탭은 비공개 기록을 연 뒤에만 보인다. -->
           <section class="card weight-trend-card" id="weightTrendCard" data-dose="off">
@@ -179,68 +155,23 @@
             <ul class="dose-list" id="doseList" aria-label="용량 구간별 체중 변화" hidden></ul>
           </section>
           <!-- 용량별 보기 끝 -->
-
-          <!-- L2 좌 2: 예상 체중 (헤더 시나리오 토글 통합) -->
-          <section class="card forecast-card">
-            <div class="card-head">
-              <h2 class="card-title">예상 체중</h2>
-              <div class="seg scenario-seg" role="group" aria-label="감량 페이스 시나리오">
-                <button class="seg-btn scenario" data-scenario="optimistic" type="button" aria-pressed="false">낙관</button>
-                <button class="seg-btn scenario is-active" data-scenario="base" type="button" aria-pressed="true">기준</button>
-                <button class="seg-btn scenario" data-scenario="conservative" type="button" aria-pressed="false">보수</button>
-              </div>
-            </div>
-
-            <p class="card-subtext" id="scenarioAssumption">현재 페이스 유지</p>
-
-            <div id="predictionGuard" class="prediction-guard" hidden>
-              <div class="prediction-guard-head">
-                <span class="status-badge status-badge--guardrail" id="predictionGuardTitle">참고용 예측</span>
-                <span class="prediction-guard-note" id="predictionGuardNote"></span>
-              </div>
-              <p id="predictionGuardText" class="prediction-guard-sub">최근 측정률이 낮아 현재는 실제 체중과 추세를 먼저 봅니다.</p>
-            </div>
-
-            <div class="forecast-metrics">
-              <div class="forecast-metric">
-                <span class="metric-label">1개월 예상</span>
-                <span id="forecastOneMonth" class="metric-value">–</span>
-              </div>
-              <div class="forecast-metric">
-                <span class="metric-label">3개월 예상</span>
-                <span id="forecastThreeMonth" class="metric-value">–</span>
-              </div>
-              <div class="forecast-metric">
-                <span class="metric-label">적용 페이스</span>
-                <span id="forecastPace" class="metric-value">–</span>
-              </div>
-            </div>
-
-            <div class="chart-readout" id="forecastChartReadout" aria-live="polite"></div>
-            <div class="chart-wrap chart-wrap--sm">
-              <canvas id="forecastChart" aria-label="예상 체중 시나리오 차트" role="img"></canvas>
-              <p class="chart-notice" id="forecastChartNotice" role="status" hidden></p>
-            </div>
-
-            <div class="scenario-compare" aria-label="3개월 시나리오 비교">
-              <div class="scenario-compare-item" data-compare="optimistic">
-                <span class="scenario-compare-label">낙관 3개월</span>
-                <span class="scenario-compare-val" id="scenarioOpt">–</span>
-              </div>
-              <div class="scenario-compare-item is-active" data-compare="base">
-                <span class="scenario-compare-label">기준 3개월</span>
-                <span class="scenario-compare-val" id="scenarioBase">–</span>
-              </div>
-              <div class="scenario-compare-item" data-compare="conservative">
-                <span class="scenario-compare-label">보수 3개월</span>
-                <span class="scenario-compare-val" id="scenarioCon">–</span>
-              </div>
-            </div>
-          </section>
         </div>
 
         <div class="l2-col-right">
-          <!-- L2 우 1: 체성분 변화 (골격근 vs 체지방 2라인) -->
+          <!-- L2 우 1: 투약 상태 (잠금을 푼 동안에만 private-log.js가 채운다) -->
+          <section class="card private-brief" id="privateBrief" hidden aria-label="투약 상태"></section>
+
+          <!-- L2 우 2: 마일스톤 & 측정 공백 인사이트 -->
+          <section class="card insight-card" id="insightCard" hidden aria-label="감량 인사이트">
+            <span class="status-badge status-badge--primary" id="insightTag">마일스톤</span>
+            <div class="insight-body">
+              <p class="insight-headline" id="insightHeadline"></p>
+              <p class="insight-lines" id="insightLines"></p>
+              <div class="milestone-steps" id="milestoneSteps" hidden aria-label="목표 마일스톤 단계"></div>
+            </div>
+          </section>
+
+          <!-- L2 우 3: 체성분 변화 (골격근 vs 체지방 2라인) -->
           <section class="card bodycomp-card">
             <div class="card-head">
               <div class="card-head-title-wrap">
@@ -285,7 +216,7 @@
             </div>
           </section>
 
-          <!-- L2 우 2: 빠진 N kg의 구성 -->
+          <!-- L2 우 4: 빠진 N kg의 구성 -->
           <section class="card loss-breakdown-card" id="lossBreakdownCard">
             <div class="card-head">
               <h2 class="card-title" id="lossBreakdownTitle">빠진 체중의 구성</h2>
@@ -311,7 +242,7 @@
             </details>
           </section>
 
-          <!-- L2/L3 우 3: Garmin 7일 활동 방어 카드 -->
+          <!-- L2 우 5: Garmin 7일 활동 방어 카드 -->
           <section class="card activity-card">
             <div class="card-head">
               <h2 class="card-title">최근 7일 활동</h2>
@@ -334,7 +265,7 @@
             </div>
           </section>
 
-          <!-- L2/L3 우 4: 인바디 체크포인트 (잠금 해제 & 기록 있을 때만 표시) -->
+          <!-- L2 우 6: 인바디 체크포인트 (잠금 해제 & 기록 있을 때만 표시) -->
           <section class="card inbody-card" id="inbodyPanel" hidden>
             <div class="card-head">
               <div>
@@ -344,6 +275,67 @@
               <span class="status-badge status-badge--neutral" id="inbodyVerdict" role="status"></span>
             </div>
             <div class="inbody-body" id="inbodyBody"></div>
+          </section>
+        </div>
+
+        <div class="l2-col-forecast">
+          <!-- L2 좌 2: 예상 체중 (헤더 시나리오 토글 통합) -->
+          <section class="card forecast-card">
+            <div class="card-head">
+              <h2 class="card-title">예상 체중</h2>
+              <div class="seg scenario-seg" role="group" aria-label="감량 페이스 시나리오">
+                <button class="seg-btn scenario" data-scenario="optimistic" type="button" aria-pressed="false">낙관</button>
+                <button class="seg-btn scenario is-active" data-scenario="base" type="button" aria-pressed="true">기준</button>
+                <button class="seg-btn scenario" data-scenario="conservative" type="button" aria-pressed="false">보수</button>
+              </div>
+            </div>
+
+            <p class="card-subtext" id="scenarioAssumption">현재 페이스 유지</p>
+            <p class="card-subtext forecast-eta" id="etaSubRow" hidden>목표 도달 예상 · <span id="etaSub"></span></p>
+
+            <div id="predictionGuard" class="prediction-guard" hidden>
+              <div class="prediction-guard-head">
+                <span class="status-badge status-badge--guardrail" id="predictionGuardTitle">참고용 예측</span>
+                <span class="prediction-guard-note" id="predictionGuardNote"></span>
+              </div>
+              <p id="predictionGuardText" class="prediction-guard-sub">최근 측정률이 낮아 현재는 실제 체중과 추세를 먼저 봅니다.</p>
+            </div>
+
+            <div class="forecast-metrics">
+              <div class="forecast-metric">
+                <span class="metric-label">1개월 예상</span>
+                <span id="forecastOneMonth" class="metric-value">–</span>
+              </div>
+              <div class="forecast-metric">
+                <span class="metric-label">3개월 예상</span>
+                <span id="forecastThreeMonth" class="metric-value">–</span>
+              </div>
+              <div class="forecast-metric">
+                <span class="metric-label">적용 페이스</span>
+                <span id="forecastPace" class="metric-value">–</span>
+              </div>
+            </div>
+
+            <div class="chart-readout" id="forecastChartReadout" aria-live="polite"></div>
+            <div class="chart-wrap chart-wrap--sm">
+              <canvas id="forecastChart" aria-label="예상 체중 시나리오 차트" role="img"></canvas>
+              <p class="chart-notice" id="forecastChartNotice" role="status" hidden></p>
+            </div>
+
+            <div class="scenario-compare" aria-label="3개월 시나리오 비교">
+              <div class="scenario-compare-item" data-compare="optimistic">
+                <span class="scenario-compare-label">낙관 3개월</span>
+                <span class="scenario-compare-val" id="scenarioOpt">–</span>
+              </div>
+              <div class="scenario-compare-item is-active" data-compare="base">
+                <span class="scenario-compare-label">기준 3개월</span>
+                <span class="scenario-compare-val" id="scenarioBase">–</span>
+              </div>
+              <div class="scenario-compare-item" data-compare="conservative">
+                <span class="scenario-compare-label">보수 3개월</span>
+                <span class="scenario-compare-val" id="scenarioCon">–</span>
+              </div>
+            </div>
           </section>
         </div>
       </div>
