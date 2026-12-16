@@ -43,6 +43,35 @@ SVG_FITS = """sel => {
 }"""
 BAR_RATIO = """([bar,fill]) => document.querySelector(fill).getBoundingClientRect().width
     / document.querySelector(bar).getBoundingClientRect().width"""
+# 화면에 보이는 글자의 자리. 줄이 나뉘면 줄마다 하나씩이다. 차트(SVG)의 글자는 뺀다.
+TEXT_BOXES = """sel => {
+    const boxes=[], walker=document.createTreeWalker(document.querySelector(sel),NodeFilter.SHOW_TEXT);
+    while(walker.nextNode()) {
+        const node=walker.currentNode, parent=node.parentElement, range=document.createRange();
+        if(!node.data.trim() || parent.closest('svg') || getComputedStyle(parent).visibility==='hidden') continue;
+        range.selectNodeContents(node);
+        for(const {left,top,right,bottom} of range.getClientRects()) if(right>left) boxes.push({text:node.data.trim(),left,top,right,bottom});
+    }
+    return boxes;
+}"""
+# 이 이름의 봉투는 푼 뒤에 붙잡아 둔다. window.releaseDecrypt()를 부르면 돌려준다.
+HOLD_DECRYPT = """name => {
+    const decrypt=window.Vault.decryptEnvelope, gate=new Promise(resolve=>{ window.releaseDecrypt=resolve; });
+    window.decryptHeld=false;
+    window.Vault.decryptEnvelope=async (envelope,target)=>{
+        const payload=await decrypt(envelope,target);
+        if(target===name) { window.decryptHeld=true; await gate; }
+        return payload;
+    };
+}"""
+# 용량별 보기가 생기기 전의 HTML을 흉내 낸다. 새 요소와 스크립트를 빼고, 자리만 있던 요소에서는 새 id만 뺀다.
+OLD_HTML = """async () => {
+    const doc=new DOMParser().parseFromString(await (await fetch('dashboard.html')).text(),'text/html');
+    doc.querySelectorAll('#weight-dose-summary,#weight-dose-view,[data-view="dose"],#weight-forecast-caveat,script[src*="dose-trend"]').forEach(e=>e.remove());
+    doc.querySelectorAll('#weight-range-summary,#weight-range-view,#weight-stats,#weight-goal-cell').forEach(e=>e.removeAttribute('id'));
+    doc.querySelector('#weight-panel').removeAttribute('data-dose');
+    return '<!doctype html>'+doc.documentElement.outerHTML;
+}"""
 
 
 def load_script(name):
@@ -189,7 +218,7 @@ class DashboardBrowserTests(unittest.TestCase):
 
     def open_sealed(self, width=1280, private=None, summary=None, unlock=True):
         """잠긴 요약·설정·메모로 대시보드를 연다. 돌려주는 server를 고치면 다음 요청부터 그 자료가 나간다.
-        server['private']가 숫자면 그 상태 코드로 답한다."""
+        값이 숫자면 그 상태 코드로 답하고, 목록이면 답하지 않고 요청을 그 목록에 모은다(나중에 fulfill로 답한다)."""
         from playwright.sync_api import expect
         keys_json = (ROOT / 'tests' / 'fixtures' / 'vault' / 'site' / 'vault' / 'keys.json').read_text(encoding='utf-8')
         summary = summary or dose_summary()
@@ -200,7 +229,8 @@ class DashboardBrowserTests(unittest.TestCase):
         def serve(key):
             def handler(route):
                 body = server[key]
-                if isinstance(body, int): route.fulfill(status=body, body='unavailable')
+                if isinstance(body, list): body.append(route)
+                elif isinstance(body, int): route.fulfill(status=body, body='unavailable')
                 else: route.fulfill(json=body)
             return handler
 
@@ -259,6 +289,28 @@ class DashboardBrowserTests(unittest.TestCase):
         for each in (30, 60):
             expect(page.locator(f'[data-days="{each}"]')).to_have_attribute('aria-pressed', str(each == days).lower())
         expect(page.locator('#weight-chart svg')).to_be_visible()
+
+    def refresh_sealed(self, page, server, last_kg):
+        """새 체중으로 새로고침한다. 새 체중이 보이면 새 요약이 그려진 것이다."""
+        from playwright.sync_api import expect
+        server['summary'] = self.seal('garmin-weight/data/summary.json', dose_summary(last_kg))
+        page.locator('#weight-refresh').click()
+        expect(page.locator('#weight')).to_have_text(f'{last_kg:.1f}')
+
+    def assert_weight_locked(self, page):
+        """카드가 잠긴 채이고 용량이나 거기서 나온 글자가 없다."""
+        from playwright.sync_api import expect
+        expect(page.locator('#weight-panel')).to_have_attribute('data-locked', 'true')
+        expect(page.locator('#weight-vault-gate')).to_be_visible()
+        for selector in DOSE_PARTS + RANGE_PARTS + ('#weight',):
+            expect(page.locator(selector)).to_be_hidden()
+        self.assertNotRegex(page.locator('#weight-panel').evaluate('e=>e.outerHTML'), r'\d\s*mg')
+
+    @staticmethod
+    def text_outside_card(page):
+        card = page.locator('#weight-panel').bounding_box()
+        return [box['text'] for box in page.evaluate(TEXT_BOXES, '#weight-panel')
+                if box['left'] < card['x'] - 1 or box['right'] > card['x'] + card['width'] + 1]
 
     def test_one_document_shared_settings_and_bus_controls(self):
         from playwright.sync_api import expect
@@ -709,11 +761,8 @@ class DashboardBrowserTests(unittest.TestCase):
         self.assert_dose_view(page)
 
         def refresh(last_kg):
-            # 새 체중이 보이면 새 요약이 그려진 것이다. 메모도 다시 받을 때까지 기다린다.
-            server['summary'] = self.seal('garmin-weight/data/summary.json', dose_summary(last_kg))
             with page.expect_response('**/garmin-weight/data/private.enc.json*', timeout=5000):
-                page.locator('#weight-refresh').click()
-            expect(page.locator('#weight')).to_have_text(f'{last_kg:.1f}')
+                self.refresh_sealed(page, server, last_kg)
 
         page.locator('[data-days="60"]').click()
         refresh(82.2)
@@ -755,6 +804,120 @@ class DashboardBrowserTests(unittest.TestCase):
                 expect(page.locator('#weight-status')).to_contain_text('동기화')
                 self.assertNotRegex(page.locator('#weight-panel').evaluate('e=>e.outerHTML'), r'\d\s*mg')
                 self.assertEqual(errors, [])
+
+    def test_notes_sealed_with_another_key_do_not_lock_the_card(self):
+        """메모만 다른 키 번호로 봉인된 경우. 이것을 풀려다 요약의 키까지 버리면 다음 새로고침에서 카드가 잠긴다."""
+        from playwright.sync_api import expect
+        notes = self.seal_notes(dose_notes())
+        page, errors, server = self.open_sealed(private={**notes, 'kid': notes['kid'] + 1})
+        for last_kg in (None, 82.2, 82.0):
+            with self.subTest(last_kg=last_kg):
+                if last_kg is not None:
+                    self.refresh_sealed(page, server, last_kg)
+                expect(page.locator('#weight-panel')).to_have_attribute('data-dose', 'off')
+                expect(page.locator('[data-view="dose"]')).to_be_hidden()
+                self.assert_range_view(page, 30)
+                expect(page.locator('#weight-panel')).not_to_have_attribute('data-locked', 'true')
+        self.assertEqual(errors, [])
+
+    def test_late_notes_survive_a_failed_refresh_but_not_a_lock(self):
+        """첫 메모 응답이 늦는 동안 새로고침했고 두 번째 메모 요청은 실패했다."""
+        from playwright.sync_api import expect
+        for lock in (False, True):
+            with self.subTest(lock=lock):
+                held = []
+                page, errors, server = self.open_sealed(private=held)
+                server['private'] = 503
+                # 메모도 다시 받을 때까지 기다린다.
+                with page.expect_response('**/garmin-weight/data/private.enc.json*', timeout=5000):
+                    self.refresh_sealed(page, server, 82.2)
+                self.assertEqual(len(held), 1)
+                if lock:
+                    page.evaluate('Vault.lock()')
+                    self.assert_weight_locked(page)
+                with page.expect_event('requestfinished', lambda r: 'private.enc.json' in r.url, timeout=5000):
+                    held[0].fulfill(json=self.seal_notes(dose_notes()))
+                if lock:
+                    page.wait_for_timeout(300)  # 아무 일도 없어야 해서 기다릴 신호가 없다
+                    self.assert_weight_locked(page)
+                else:
+                    self.assert_dose_view(page)
+                    expect(page.locator('#weight-dose-total')).to_have_text('95.0 → 82.2 kg')
+                self.assertEqual(errors, [])
+
+    def test_late_notes_switch_the_view_only_if_it_was_left_alone(self):
+        from playwright.sync_api import expect
+        for touched in (False, True):
+            with self.subTest(touched=touched):
+                held = []
+                page, errors, _ = self.open_sealed(private=held)
+                # 2초가 지나면 30일 보기가 먼저 나온다.
+                expect(page.locator('#weight-panel')).to_have_attribute('data-dose', 'off')
+                self.assert_range_view(page, 30)
+                expect(page.locator('[data-view="dose"]')).to_be_hidden()
+                if touched:
+                    page.locator('#weight-prediction-toggle').click()
+                    expect(page.locator('#weight-prediction-toggle')).to_have_text('예측 꺼짐')
+                held[0].fulfill(json=self.seal_notes(dose_notes()))
+                expect(page.locator('[data-view="dose"]')).to_be_visible()
+                if touched:
+                    self.assert_range_view(page, 30)
+                    expect(page.locator('#weight-prediction-toggle')).to_have_text('예측 꺼짐')
+                else:
+                    self.assert_dose_view(page)
+                self.assertEqual(errors, [])
+
+    def test_view_controls_stay_hidden_until_the_summary_arrives(self):
+        from playwright.sync_api import expect
+        page, errors = self.open_page()
+        held = []
+        page.route('**/garmin-weight/data/summary.json', lambda r: held.append(r))
+        with page.expect_request('**/garmin-weight/data/summary.json'):
+            page.reload()
+        expect(page.locator('#verdict-text')).to_contain_text('분')
+        page.clock.run_for(3000)  # 메모를 기다리는 2초와 상관없이 요약이 올 때까지 숨긴다
+        for selector in ('#weight-period', '#weight-change', '[data-days="30"]', '[data-days="60"]', '[data-view="dose"]'):
+            expect(page.locator(selector)).to_be_hidden()
+        held[0].fulfill(status=503, body='unavailable')
+        expect(page.locator('#weight-status')).to_contain_text('불러오지 못했습니다')
+        expect(page.locator('#weight-panel')).to_have_attribute('data-dose', 'off')
+        self.assertEqual(errors, [])
+
+    def test_lock_during_decryption_keeps_the_card_locked(self):
+        from playwright.sync_api import expect
+        page, errors, server = self.open_sealed()
+        self.assert_dose_view(page)
+        page.evaluate(HOLD_DECRYPT, 'garmin-weight/data/summary.json')
+        page.locator('#weight-refresh').click()
+        page.wait_for_function('window.decryptHeld', timeout=5000)
+        page.evaluate('Vault.lock()')
+        self.assert_weight_locked(page)
+        page.evaluate('window.releaseDecrypt()')
+        expect(page.locator('#weight-refresh')).to_be_enabled()
+        self.assert_weight_locked(page)
+        # 코드를 다시 넣으면 평소처럼 열린다.
+        self.unlock(page)
+        self.assert_dose_view(page)
+        self.assertEqual(errors, [])
+
+    def test_new_script_works_with_the_previous_html(self):
+        """배포 직후에는 캐시에 남은 옛 HTML과 새 dashboard.js가 섞일 수 있다."""
+        from playwright.sync_api import expect
+        page, errors, _ = self.open_sealed()
+        old_html = page.evaluate(OLD_HTML)
+        page.route('**/dashboard.html', lambda r: r.fulfill(content_type='text/html; charset=utf-8', body=old_html))
+        page.reload()
+        expect(page.locator('#weight-dose-view')).to_have_count(0)
+        expect(page.locator('#bus-widget #hero')).to_be_visible()
+        expect(page.locator('#bus-error')).to_be_hidden()
+        expect(page.locator('#weight')).to_have_text('82.4')
+        expect(page.locator('#weight-chart svg')).to_be_visible()
+        page.locator('[data-days="60"]').click()
+        expect(page.locator('[data-days="60"]')).to_have_attribute('aria-pressed', 'true')
+        page.wait_for_load_state('networkidle')
+        page.evaluate('Vault.lock()')
+        expect(page.locator('#weight-vault-gate')).to_be_visible()
+        self.assertEqual(errors, [])
 
     def test_goal_bar_fill_has_a_real_width(self):
         """채움의 폭이 0이라 막대가 늘 비어 보이던 오류. 스타일 값이 아니라 화면에 그려진 폭을 잰다."""
@@ -814,6 +977,53 @@ class DashboardBrowserTests(unittest.TestCase):
                     page.wait_for_function(SVG_FITS, arg=chart, timeout=5000)
                     self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
                     self.assertEqual(page.evaluate(outside), [])
+        self.assertEqual(errors, [])
+
+    def test_long_weight_texts_fit_narrow_cards(self):
+        from playwright.sync_api import expect
+        page, errors = self.open_page(width=320)
+
+        def serve(kg, **cfg):
+            page.route('**/garmin-weight/config.json', lambda r: r.fulfill(json=cfg))
+            page.route('**/garmin-weight/data/summary.json', lambda r: r.fulfill(json={
+                'generatedAt': T.isoformat(), 'current': {'weightKg': kg, 'weightDate': '2026-10-28', 'weightEwmaKg': kg},
+                'series': {'daily': [{'date': '2026-10-01', 'valueKg': cfg['startWeightKg']}, {'date': '2026-10-28', 'valueKg': kg}]}}))
+            page.locator('#weight-refresh').click()
+            expect(page.locator('#weight')).to_have_text(f'{kg:.1f}')
+
+        serve(118.4, heightCm=175, startWeightKg=124.0, checkpointWeightKg=110.0, targetWeightKg=95.0)
+        expect(page.locator('#weight-sub')).to_contain_text('BMI 38.7 (비만 2단계 이상)')
+        card, sub = page.locator('#weight-panel').bounding_box(), page.locator('.weight-sub').bounding_box()
+        self.assertGreaterEqual(sub['x'], card['x'])
+        self.assertLessEqual(sub['x'] + sub['width'], card['x'] + card['width'])
+        self.assertEqual(self.text_outside_card(page), [])
+
+        page.set_viewport_size({'width': 360, 'height': 1000})
+        serve(82.4, heightCm=175, startWeightKg=96.0, checkpointWeightKg=86.0, targetWeightKg=76.0)
+        expect(page.locator('#weight-goal-pct')).to_have_text('누적 −13.6 kg · 68%')
+        for part in ('#weight-goal-start', '#weight-goal-pct', '#weight-goal-end'):
+            with self.subTest(part=part):
+                tops = [box['top'] for box in page.evaluate(TEXT_BOXES, part)]
+                self.assertLess(max(tops) - min(tops), 4)
+        self.assertEqual(self.text_outside_card(page), [])
+        self.assertEqual(errors, [])
+
+    def test_doubled_text_does_not_collide_in_the_dose_card(self):
+        page, errors, _ = self.open_sealed(width=390)
+        self.assert_dose_view(page)
+        page.evaluate("""() => [...document.querySelectorAll('*')].map(e=>[e,parseFloat(getComputedStyle(e).fontSize)*2])
+            .forEach(([e,size])=>{ e.style.fontSize=size+'px'; })""")
+        boxes = page.evaluate(TEXT_BOXES, '#weight-dose-list')
+        self.assertTrue(boxes)
+
+        def collide(a, b):
+            # 글자 상자는 줄 높이보다 조금 클 수 있어, 낮은 쪽 높이의 4분의 1까지 겹치는 것은 이웃한 줄로 본다.
+            across = min(a['right'], b['right']) - max(a['left'], b['left'])
+            down = min(a['bottom'], b['bottom']) - max(a['top'], b['top'])
+            return across > 1 and down > min(a['bottom'] - a['top'], b['bottom'] - b['top']) / 4
+
+        self.assertEqual([(a['text'], b['text']) for i, a in enumerate(boxes) for b in boxes[i + 1:] if collide(a, b)], [])
+        self.assertEqual(self.text_outside_card(page), [])
         self.assertEqual(errors, [])
 
     def test_weight_page_and_dashboard_show_the_same_dose_text(self):
