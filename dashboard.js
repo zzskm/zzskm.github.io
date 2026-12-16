@@ -144,14 +144,24 @@
   const DISABLED_REASONS = {insufficient_data:'예측에 필요한 자료가 부족합니다.'};
   const disabledReason = code => (typeof code === 'string' && code && !/^[a-z0-9_]+$/.test(code)) ? code : (DISABLED_REASONS[code] || '예측에 필요한 자료가 부족합니다.');
   const SYNC_LATE_HOURS = 24; // 체중 페이지와 같은 기준이다
+  // 30·60일 보기의 제목. 고른 기간의 첫 측정과 마지막 측정을 비교한다.
+  function renderRangeSummary() {
+    const p = M.points(summary, range);
+    set('weight-change', p.length > 1 ? `${signed(p.at(-1).valueKg - p[0].valueKg)} kg` : '—');
+    set('weight-period', p.length > 1 ? `${p[0].date.slice(5).replace('-','.')} → ${p.at(-1).date.slice(5).replace('-','.')}` : `최근 ${range}일 변화`);
+  }
   function renderChart() {
+    renderRangeSummary();
     const {actual:points,trend,prediction,band} = M.weightChart(summary, range, showPrediction), host = $('weight-chart');
-    document.querySelectorAll('[data-days]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === range)));
+    document.querySelectorAll('[data-days]').forEach(b => b.setAttribute('aria-pressed', String(weightView === 'range' && Number(b.dataset.days) === range)));
     $('weight-prediction-toggle').setAttribute('aria-pressed', String(showPrediction));
     set('weight-prediction-toggle', `예측 ${showPrediction ? '켜짐' : '꺼짐'}`);
     document.querySelector('.legend-trend').hidden = !trend.length;
     document.querySelector('.legend-prediction').hidden = !prediction.length;
     document.querySelector('.legend-band').hidden = !band.length;
+    // 글자가 찌그러지지 않게 실제 크기로 그린다. 숨어 있으면 폭이 0이라 그리지 않고, 다시 보일 때 ResizeObserver가 그린다.
+    const width = host.clientWidth, height = host.clientHeight;
+    if (!width || !height) return;
     if (!points.length) {
       host.textContent = '이 기간에 측정 기록이 없습니다.';
       host.setAttribute('aria-label', '선택 기간에 체중 측정 기록 없음');
@@ -162,8 +172,8 @@
     const low = Math.min(...values) - .3, high = Math.max(...values) + .3;
     const dates = all.map(p => p.date).sort();
     const first = Date.parse(dates[0]), last = Date.parse(dates.at(-1));
-    const x = p => 8 + (Date.parse(p.date) - first) / (last - first || 1) * 432;
-    const y = value => 170 - (value - low) / (high - low) * 150;
+    const x = p => 8 + (Date.parse(p.date) - first) / (last - first || 1) * (width - 54);
+    const y = value => height - 20 - (value - low) / (high - low) * (height - 40);
     const xy = list => list.map(p => `${x(p).toFixed(2)},${y(p.valueKg).toFixed(2)}`).join(' ');
     const chartDate = value => value.slice(5).replace('-', '.');
     const label = `${points[0].date}부터 ${points.at(-1).date}까지 실측 ${points.length}건.${trend.length ? ' 추세선 포함.' : ''}${prediction.length ? ` ${prediction.at(-1).date} 예측 ${fmt(prediction.at(-1).valueKg)}kg.${band.length ? ' 80% 신뢰띠 포함.' : ''}` : ''}`;
@@ -171,13 +181,13 @@
     const bandPoints = [...band.map(p => `${x(p)},${y(p.upper)}`),...band.slice().reverse().map(p => `${x(p)},${y(p.lower)}`)].join(' ');
     const ticks = [high,(high + low) / 2,low];
     // Every interpolated value is a finite number or an ISO date from validated points.
-    host.innerHTML = `<svg viewBox="0 0 500 190" preserveAspectRatio="none" aria-hidden="true">
-      ${ticks.map(v => `<path class="chart-grid" d="M0 ${y(v)}H448"/><text class="chart-axis" x="458" y="${y(v)+4}">${v.toFixed(1)}</text>`).join('')}
+    host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-hidden="true">
+      ${ticks.map(v => `<path class="chart-grid" d="M0 ${y(v)}H${width - 38}"/><text class="chart-axis" x="${width}" y="${y(v)+4}" text-anchor="end">${v.toFixed(1)}</text>`).join('')}
       ${band.length > 1 ? `<polygon class="chart-band" points="${bandPoints}"/>` : ''}
-      <polygon class="chart-area" points="${x(points[0])},178 ${xy(points)} ${x(points.at(-1))},178"/>
+      <polygon class="chart-area" points="${x(points[0])},${height - 12} ${xy(points)} ${x(points.at(-1))},${height - 12}"/>
       ${line(points,'chart-line')}${line(trend,'chart-trend')}${line(prediction,'chart-prediction')}
       ${points.map(p => `<circle class="chart-dot" cx="${x(p)}" cy="${y(p.valueKg)}" r="2.5"/>`).join('')}
-      ${prediction.length ? `<path class="chart-boundary" d="M${x(prediction[0])} 12V178"/>` : ''}
+      ${prediction.length ? `<path class="chart-boundary" d="M${x(prediction[0])} 12V${height - 12}"/>` : ''}
       </svg>`;
     host.setAttribute('aria-label', label);
     set('chart-start', chartDate(dates[0])); set('chart-end', chartDate(dates.at(-1)));
@@ -198,12 +208,17 @@
     // 등급이 높아도 3개월 값이 장기 추정이면 그렇게 적고 주의 색을 유지한다(garmin-weight 재검토 MD5).
     const longRange = {worse_than_flat:"3개월 값은 장기 추정입니다(84일 검증에서 '변화 없음' 가정보다 오차가 큼).", unverified:'3개월 값은 장기 추정입니다(84일 검증 표본 부족).'}[diag.longRange?.status] || '';
     set('weight-prediction-note', available ? `현재 감량 페이스 기준 · 최근 측정과 2주 예측 신뢰도 ${confidenceLabel}${reasons ? ` — ${reasons}` : ''}.${longRange ? ` ${longRange}` : ''} 자료 생성 시점의 참고용 예측입니다.` : `예측 보류 · ${disabledReason(diag.trend?.disabledReason)}`);
-    $('weight-prediction-note').classList.toggle('is-caution', !available || confidence.level !== 'high' || Boolean(longRange));
+    const caution = !available || confidence.level !== 'high' || Boolean(longRange);
+    $('weight-prediction-note').classList.toggle('is-caution', caution);
+    // 긴 설명은 30·60일 보기에만 있다. 예상 체중을 어디까지 믿을지는 보기와 상관없이 짧게 적는다.
+    set('weight-forecast-caveat', available ? `2주 예측 신뢰도 ${confidenceLabel}${longRange ? ' · 3개월 값은 장기 추정' : ''}` : `예측 보류 · ${disabledReason(diag.trend?.disabledReason)}`);
+    $('weight-forecast-caveat').classList.toggle('is-caution', caution);
+    $('weight-forecast-caveat').hidden = false;
     const activity = summary.rolling?.exerciseTrend;
     set('weight-activity-trend', Number.isFinite(activity?.deltaPct) ? `운동 칼로리 ${signed(activity.deltaPct * 100)}% · 최근 7일 평균 / 이전 21일 평균` : '운동량 비교 자료가 아직 없습니다.');
   }
   function renderWeight() {
-    const c = summary.current || {}, r = summary.rolling || {}, change = M.weightChange(summary);
+    const c = summary.current || {}, r = summary.rolling || {};
     const goal = M.weightGoal(summary, config);
     set('weight', fmt(c.weightKg));
     const subParts = [];
@@ -211,20 +226,29 @@
     if (Number.isFinite(goal.bmi)) subParts.push(`BMI ${fmt(goal.bmi)}${goal.bmiLabel ? ` (${goal.bmiLabel})` : ''}`);
     const subEl = $('weight-sub');
     if (subEl) {
-      subEl.textContent = subParts.join(' · ');
+      // 화면에는 두 줄로 보인다. 구분점은 숨기지만 글자로는 남는다.
+      subEl.replaceChildren(...subParts.flatMap((text, i) => {
+        const part = document.createElement('span');
+        part.textContent = text;
+        if (!i) return [part];
+        const separator = document.createElement('span');
+        separator.className = 'weight-sub-separator';
+        separator.textContent = ' · ';
+        return [separator, part];
+      }));
       subEl.hidden = !subParts.length;
     }
-    set('weight-change', Number.isFinite(change) ? `${signed(change)} kg` : '—');
-    const p = M.points(summary, 30);
-    set('weight-period', p.length > 1 ? `${p[0].date.slice(5).replace('-','.')} → ${p.at(-1).date.slice(5).replace('-','.')}` : '최근 30일 변화');
     const age = c.weightDate ? Math.floor((Date.parse(new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'})) - Date.parse(c.weightDate)) / 86400000) : null;
-    set('weight-measured', c.weightDate ? `${c.weightDate} 측정${age > 1 ? ` · ${age}일 전 기록` : ''}` : '측정 기록 없음');
+    set('weight-measured', c.weightDate ? `${Number(c.weightDate.slice(5,7))}월 ${Number(c.weightDate.slice(8,10))}일${age > 1 ? ` · ${age}일 전` : ''}` : '측정 기록 없음');
     $('weight-measured').classList.toggle('is-caution', Number.isFinite(age) && age >= 3);
 
     const progBox = $('weight-goal-progress');
     if (progBox) {
       const showProg = Number.isFinite(goal.startKg) && Number.isFinite(goal.targetKg) && Number.isFinite(goal.pct);
       progBox.hidden = !showProg;
+      // 진행 막대에 목표가 나오므로 아래 칸은 막대가 없을 때만 보인다.
+      $('weight-goal-cell').hidden = showProg;
+      $('weight-stats').dataset.columns = showProg ? '3' : '4';
       if (showProg) {
         set('weight-goal-start', `시작 ${fmt(goal.startKg)} kg`);
         set('weight-goal-end', `목표 ${fmt(goal.targetKg)} kg`);
@@ -238,18 +262,21 @@
         if (goal.hasCheckpoint) {
           pin.style.left = `${goal.checkpointPinPct.toFixed(2)}%`;
           pin.dataset.reached = goal.checkpointReached ? 'true' : 'false';
-          set('weight-goal-pin-label', `1차 ${fmt(goal.checkpointKg)}kg`);
+          set('weight-goal-pin-label', `1차 ${fmt(goal.checkpointKg)} kg`);
         }
         const notes = [];
         if (goal.hasCheckpoint && !goal.checkpointReached && Number.isFinite(goal.checkpointRemainingKg)) {
-          notes.push(`1차(${fmt(goal.checkpointKg)}kg)까지 ${fmt(goal.checkpointRemainingKg)} kg`);
+          notes.push(`1차까지 ${fmt(goal.checkpointRemainingKg)} kg`);
         } else if (goal.hasCheckpoint && goal.checkpointReached && Number.isFinite(goal.remainingKg) && goal.remainingKg > 0) {
-          notes.push(`1차 ${fmt(goal.checkpointKg)} kg 달성 · 목표까지 ${fmt(goal.remainingKg)} kg`);
+          notes.push(`1차 달성 · 목표까지 ${fmt(goal.remainingKg)} kg`);
         } else if (Number.isFinite(goal.remainingKg) && goal.remainingKg <= 0) {
           notes.push(Number.isFinite(goal.extendedTargetKg) ? `메인 목표 달성 · 2차 확장 ${fmt(goal.extendedTargetKg)} kg 검토` : '메인 목표 달성');
         }
-        if (goal.nextMilestone && (!goal.hasCheckpoint || goal.nextMilestone.label !== '1차 목표')) {
-          notes.push(`다음 마일스톤: ${goal.nextMilestone.label}(${fmt(goal.nextMilestone.weightKg)}kg)까지 ${fmt(goal.nextMilestone.remainKg)} kg`);
+        const next = goal.nextMilestone;
+        if (next?.label === '메인 목표') {
+          if (!notes.length || (goal.hasCheckpoint && !goal.checkpointReached)) notes.push(`목표까지 ${fmt(next.remainKg)} kg`);
+        } else if (next && next.label !== '1차 목표') {
+          notes.push(`${next.label}(${fmt(next.weightKg)} kg)까지 ${fmt(next.remainKg)} kg`);
         }
         set('weight-goal-note', notes.join(' · '));
       }
@@ -370,6 +397,7 @@
     }
   });
   $('weight-refresh').addEventListener('click', loadWeight);
+  new ResizeObserver(() => { if (summary) renderChart(); }).observe($('weight-chart'));
   $('weight-prediction-toggle').addEventListener('click', () => { showPrediction = !showPrediction; renderChart(); });
   document.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { range = Number(b.dataset.days); showWeightView('range', {byUser:true}); renderChart(); }));
 
