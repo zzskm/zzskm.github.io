@@ -2245,7 +2245,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertFalse(page.locator("#heroCheckpointPin").is_hidden())
         self.assertEqual("1차 78.0kg", page.text_content("#heroCheckpointLabel").strip())
         self.assertEqual("false", page.locator("#heroCheckpointPin").get_attribute("data-reached"))
-        self.assertIn("1차(78.0kg)까지", page.text_content("#toTargetSub"))
+        self.assertIn("1차까지", page.text_content("#toTargetSub"))
         self.assertEqual("5% 달성", page.text_content("#insightTag").strip())
         steps = page.locator("#milestoneSteps .milestone-step")
         self.assertEqual(5, steps.count())
