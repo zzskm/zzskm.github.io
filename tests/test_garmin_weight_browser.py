@@ -396,8 +396,8 @@ def dose_case(plan: tuple, *, start: date, lead_days: int, cut_days: int, steps:
 
 
 def signed(value: float, digits: int = 1) -> str:
-    """음수는 −(U+2212), 양수는 +, 반올림해 0이면 부호 없이."""
-    size = js_fixed(abs(value), digits)
+    """음수는 −(U+2212), 양수는 +, 반올림해 0이면 부호 없이. 십진수로 본 크기를 반올림한다(−1.075는 −1.08)."""
+    size = str(Decimal(f"{abs(value):.12g}").quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
     return size if float(size) == 0 else f"{'−' if value < 0 else '+'}{size}"
 
 
