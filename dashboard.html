@@ -62,11 +62,11 @@
         <div id="clock-view"><p class="muted" role="status">알람을 준비하고 있습니다.</p></div>
       </section>
 
-      <section id="weight-panel" class="panel weight-panel" aria-labelledby="weight-title" tabindex="-1">
+      <section id="weight-panel" class="panel weight-panel" data-dose="wait" aria-labelledby="weight-title" tabindex="-1">
         <div class="panel-heading"><h2 id="weight-title"><span class="section-index">04</span> 체중과 활동</h2><a href="garmin-weight/index.html" class="text-link">전체 분석 ↗</a></div>
         <div id="weight-vault-gate" class="weight-vault-gate" hidden></div>
         <div class="weight-heading">
-          <div><p class="metric-label">최근 측정 체중 · <span id="weight-measured">측정 기록 확인 중</span></p><p class="weight-number"><span id="weight">—</span><span>kg</span></p></div>
+          <div><p class="metric-label">최근 측정 체중 <span class="weight-measured-part">· <span id="weight-measured">측정 기록 확인 중</span></span></p><p class="weight-number"><span id="weight">—</span><span>kg</span></p></div>
           <p id="weight-sub" class="weight-sub muted" hidden></p>
         </div>
         <div id="weight-goal-progress" class="weight-goal-progress" hidden>
@@ -83,9 +83,9 @@
           <div class="range-buttons" role="group" aria-label="체중 차트 보기"><button type="button" data-view="dose" aria-pressed="false" hidden>용량별</button><button type="button" data-days="30" aria-pressed="true">30일</button><button type="button" data-days="60" aria-pressed="false">60일</button></div>
         </div>
         <div id="weight-dose-view" hidden>
-          <p id="weight-dose-legend" class="dose-legend"><span class="dose-key" aria-hidden="true"></span>투약한 날 측정<span class="dose-key is-other" aria-hidden="true"></span>다른 날 측정</p>
+          <p id="weight-dose-legend" class="dose-legend"><span class="dose-legend-item"><span class="dose-key" aria-hidden="true"></span>투약한 날 측정</span> <span class="dose-legend-item"><span class="dose-key is-other" aria-hidden="true"></span>다른 날 측정</span></p>
           <div id="weight-dose-chart" class="dose-chart" role="img"></div>
-          <ul id="weight-dose-list" class="dose-list" aria-label="최근 용량 구간별 체중 변화"></ul>
+          <ul id="weight-dose-list" class="dose-list" role="list" aria-label="최근 용량 구간별 체중 변화"></ul>
           <p id="weight-dose-more" class="dose-more muted" hidden></p>
         </div>
         <div id="weight-range-view">
