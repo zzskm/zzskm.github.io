@@ -123,6 +123,8 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
     def start_server(self) -> None:
         handler = functools.partial(PagesLikeHandler, directory=str(self.site))
         http.server.ThreadingHTTPServer.allow_reuse_address = True
+        # 대기열이 기본값(5)이면 브라우저 테스트를 여럿 함께 돌릴 때 Windows가 연결을 거부해서 페이지 파일이 빠진다.
+        http.server.ThreadingHTTPServer.request_queue_size = 128
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()

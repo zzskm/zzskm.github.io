@@ -604,6 +604,8 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 raise RuntimeError(message)
             raise unittest.SkipTest(message)
         cls.browser = cls.pw.chromium.launch(executable_path=executable, headless=True)
+        # 대기열이 기본값(5)이면 브라우저 테스트를 여럿 함께 돌릴 때 Windows가 연결을 거부해서 페이지 파일이 빠진다.
+        http.server.ThreadingHTTPServer.request_queue_size = 128
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(ROOT)))
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
