@@ -161,14 +161,19 @@ class DashboardBrowserTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join()
 
-    def open_page(self, width=1280, fail_weight=False, fail_bus=False, stale=False, storage=None):
+    def open_page(self, width=1280, fail_weight=False, fail_bus=False, stale=False, storage=None, frozen=False):
+        """시계는 T에서 시작해 실제 시간처럼 간다. frozen이면 T에 멈춰 있고 타이머만 돈다.
+
+        퇴근까지 남은 시간은 T에서 1초만 지나도 분이 바뀐다. 분까지 맞춰 보는 테스트는 frozen으로 열어야 PC가 바빠도 결과가 같다.
+        """
         context = self.browser.new_context(viewport={'width':width,'height':1000},timezone_id='Asia/Seoul',color_scheme='light')
         self.addCleanup(context.close)
         page = context.new_page()
         errors=[]
         page.on('pageerror',lambda e: errors.append(str(e)))
         self.record_private_requests(page)
-        page.clock.install(time=T)
+        if frozen: page.clock.set_fixed_time(T)
+        else: page.clock.install(time=T)
         state={'start':{'h':8,'m':37},'end':{'h':18,'m':30},'baseH':8,'baseM':0,'breakH':1,'breakM':0,'notifyEnabled':False}
         cfg={'enabled':True,'leads':[5],'windows':[],'armedAtMs':int(T.timestamp()*1000)-3600000}
         page.add_init_script('localStorage.setItem("wht.state.v2",'+json.dumps(json.dumps(state))+');localStorage.setItem("busAlarm.v1.cfg",'+json.dumps(json.dumps(cfg))+');'
@@ -316,7 +321,7 @@ class DashboardBrowserTests(unittest.TestCase):
 
     def test_one_document_shared_settings_and_bus_controls(self):
         from playwright.sync_api import expect
-        page,errors=self.open_page()
+        page,errors=self.open_page(frozen=True)
         expect(page.locator('#weight')).to_have_text('84.3')
         expect(page.locator('#verdict-text')).to_contain_text('8분')
         artifact=os.getenv('DASHBOARD_SCREENSHOT_DIR')
@@ -411,7 +416,7 @@ class DashboardBrowserTests(unittest.TestCase):
 
     def test_partial_failures_keep_work_and_stale_bus_uncertainty(self):
         from playwright.sync_api import expect
-        page,errors=self.open_page(fail_weight=True,stale=True)
+        page,errors=self.open_page(fail_weight=True,stale=True,frozen=True)
         expect(page.locator('#weight-status')).to_contain_text('불러오지 못했습니다')
         expect(page.locator('#verdict-text')).to_contain_text('판단 보류')
         expect(page.locator('#remain')).to_have_text('00:30')
@@ -419,7 +424,7 @@ class DashboardBrowserTests(unittest.TestCase):
 
     def test_time_nudges_save_wrap_and_update_countdown(self):
         from playwright.sync_api import expect
-        page,errors=self.open_page()
+        page,errors=self.open_page(frozen=True)
         page.get_by_role('button',name='퇴근 5분 늦추기',exact=True).click()
         expect(page.locator('#work-end')).to_have_value('18:35')
         expect(page.locator('#remain')).to_have_text('00:35')
