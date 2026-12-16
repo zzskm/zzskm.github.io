@@ -11,6 +11,7 @@
   const INBODY_SITE_NAME = 'garmin-weight/inbody.enc.json';
   const STORE_KEY = 'gw-private-log-key';
   const CHART_ID = 'weightChart';
+  const FETCH_TIMEOUT_MS = 10000;
   const KDF_NAME = 'PBKDF2-SHA256';
   const MIN_ITERATIONS = 100000;
   const isVaultEnvelope = (value) => Boolean(value && typeof value === 'object' && value.v === 2 && value.alg === 'A256GCM');
@@ -421,7 +422,7 @@
     }
     const todayDay = dayOf(today);
     return {
-      settings, doses, periods, current, weeksOnDose, weekNumber, losses, weighIns, measuredEnough, plateau, tooFast, checks, consider,
+      asOf, settings, doses, periods, current, weeksOnDose, weekNumber, losses, weighIns, measuredEnough, plateau, tooFast, checks, consider,
       next, pen, currentClicks: current ? clicksFor(current.mg, pen) : null,
       nextDose: nextDoseOf(doses, todayDay),
       penUsage: penUsage(doses, pen, todayDay),
@@ -474,6 +475,11 @@
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
+    ctx.fillStyle = rootStyle.getPropertyValue('--text-primary').trim() || '#14171F';
+    // 추세선이나 인바디 세로선이 지나가도 읽히게 카드 바탕색 테두리를 두른다.
+    ctx.strokeStyle = rootStyle.getPropertyValue('--surface').trim() || '#FFFFFF';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
     const widthOf = (text, current) => {
       ctx.font = fontOf(current);
       return ctx.measureText(text).width;
@@ -482,7 +488,10 @@
       const { text, current } = bands[index];
       if (!text) continue;
       ctx.font = fontOf(current);
-      ctx.fillStyle = rootStyle.getPropertyValue(current ? '--text-primary' : '--text-secondary').trim() || '#6B7280';
+      ctx.globalAlpha = 1;
+      ctx.strokeText(text, x, area.top + 2);
+      // 회색 띠 위에서도 대비가 4.5를 넘도록 보조 글자색 대신 본문색을 옅게 쓴다(용량별 탭과 같다).
+      ctx.globalAlpha = current ? 1 : 0.7;
       ctx.fillText(text, x, area.top + 2);
     }
     ctx.restore();
@@ -529,7 +538,7 @@
     ctx.restore();
   }
 
-  // 일별 차트의 표시: 데이터 뒤에 용량 구간 띠(회색과 흰색 번갈아), 앞에 구간별 용량 글자와 인바디 세로선.
+  // 일별 차트의 표시: 데이터 뒤에 용량 구간 띠(회색과 흰색 번갈아), 앞에 인바디 세로선과 구간별 용량 글자.
   const markerPlugin = {
     id: 'gwPrivateMarkers',
     beforeDatasetsDraw(chart) {
@@ -545,19 +554,21 @@
     afterDatasetsDraw(chart) {
       if (!state.notes?.length || !isDailyChart(chart)) return;
       const rootStyle = getComputedStyle(document.documentElement);
-      if (state.trend) drawDoseLabels(chart, rootStyle);
       drawInbodyLines(chart, rootStyle);
+      if (state.trend) drawDoseLabels(chart, rootStyle);
     },
   };
 
   let registered = false;
+  function registerMarkers() {
+    if (registered || !window.Chart) return;
+    window.Chart.register(markerPlugin);
+    registered = true;
+  }
+
   function redrawChart() {
-    if (!window.Chart) return;
-    if (!registered) {
-      window.Chart.register(markerPlugin);
-      registered = true;
-    }
-    window.Chart.getChart?.(CHART_ID)?.update('none');
+    registerMarkers();
+    window.Chart?.getChart?.(CHART_ID)?.update('none');
   }
 
   // 용량별 추세를 app.js에 알린다(dose-ready). reason을 주지 않으면 지금 메모와 요약으로 계산한다.
@@ -645,6 +656,7 @@
     const verdictEl = $('inbodyVerdict');
     if (!panel || !body) return;
     body.replaceChildren();
+    if (eyebrow) eyebrow.textContent = '';
     if (verdictEl) {
       verdictEl.textContent = '';
       verdictEl.dataset.tone = '';
@@ -845,8 +857,12 @@
     }
     const unmet = a.checks.filter((check) => !check.ok).map((check) => {
       if (check.key === 'plateau') return `정체 ${RULES.plateauWeeks}주`;
-      // "N주째"와 헷갈리지 않게 4주가 채워지는 날짜를 붙인다.
-      if (check.key === 'weeks') return `${check.label}(${fmtKoreanDay(dayIso(dayOf(a.current.startDate) + RULES.minWeeksOnDose * 7), false)}부터)`;
+      // "N주째"와 헷갈리지 않게 4주가 채워지는 날짜를 붙인다. 판정은 요약의 마지막 날로 세므로, 그날이 되었는데도
+      // 미충족이면 요약이 아직 그날까지 오지 않은 것이다.
+      if (check.key === 'weeks') {
+        const day = dayOf(a.current.startDate) + RULES.minWeeksOnDose * 7;
+        return `${check.label}(${day <= dayOf(a.asOf) ? '다음 동기화 때 반영' : `${fmtKoreanDay(dayIso(day), false)}부터`})`;
+      }
       return check.label;
     });
     return { term, strong: `${a.checks.length}개 중 ${a.checks.length - unmet.length}개 충족`, small: `남은 조건: ${unmet.join(', ')}`, tone: '' };
@@ -1021,6 +1037,8 @@
     $('privateLogView').hidden = !unlocked;
   }
 
+  // 잠금은 두 번 알려질 수 있다. 이미 있는 입력 칸은 다시 만들지 않고, 새 안내가 없으면 앞의 안내를 남긴다.
+  let vaultEntry = null;
   function showVaultGate(error) {
     vaultMode = true;
     const gate = $('privateLogVaultGate');
@@ -1031,7 +1049,11 @@
     const code = error && error.code;
     const msg = code === 'stale' ? window.Vault.message(error)
       : code === 'expired' ? '만료되었습니다. 코드를 다시 넣어 주세요.' : '';
-    window.Vault.mountEntry(gate, { message: msg, onUnlocked: () => { if (state.notes === null) openViaVault(); } });
+    if (vaultEntry && gate.contains(vaultEntry.form)) {
+      if (msg) vaultEntry.setMessage(msg);
+      return;
+    }
+    vaultEntry = window.Vault.mountEntry(gate, { message: msg, onUnlocked: () => { if (state.notes === null) openViaVault(); } });
   }
 
   function applyNotes(notes, viaVault) {
@@ -1039,6 +1061,8 @@
     const unchanged = state.notes !== null && JSON.stringify(valid) === JSON.stringify(state.notes);
     unlockedViaVault = viaVault;
     setMessage(`${valid.length}건`);
+    // 메모만 다시 받은 때는 이미 연 인바디 기록을 그대로 쓴다(바뀌지 않는 파일이다).
+    if (vaultMode && window.Vault && !state.inbody) loadInbodyFile();
     // 다시 받은 메모가 같으면 화면을 건드리지 않는다.
     if (unchanged) return;
     state.notes = valid;
@@ -1047,8 +1071,17 @@
     showUnlocked(true);
     sendDose();
     redrawChart();
-    // 메모만 다시 받은 때는 이미 연 인바디 기록을 그대로 쓴다(바뀌지 않는 파일이다).
-    if (vaultMode && window.Vault && !state.inbody) loadInbodyFile();
+  }
+
+  // JSON 파일 하나를 받는다. 응답이 10초 안에 다 오지 않으면 그만둔다. controller를 주면 부른 쪽에서도 멈출 수 있다.
+  async function getJson(url, controller = new AbortController()) {
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(`${url}?ts=${Date.now()}`, { cache: 'no-store', signal: controller.signal });
+      return { status: response.status, raw: response.ok ? await response.json() : null };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // 옮겨 둔 인바디 기록을 받아 메모 기록에 합친다. 파일이 없거나 풀 수 없으면 메모 기록만 보여 준다.
@@ -1057,11 +1090,8 @@
     const ticket = ++inbodyTicket;
     let file = null;
     try {
-      const response = await fetch(`${INBODY_URL}?ts=${Date.now()}`, { cache: 'no-store' });
-      if (response.ok) {
-        const raw = await response.json();
-        if (isVaultEnvelope(raw)) file = parseInbodyFile(await window.Vault.decryptEnvelope(raw, INBODY_SITE_NAME));
-      }
+      const { raw } = await getJson(INBODY_URL);
+      if (isVaultEnvelope(raw)) file = parseInbodyFile(await window.Vault.decryptEnvelope(raw, INBODY_SITE_NAME));
     } catch {
       file = null;
     }
@@ -1078,8 +1108,10 @@
   let openedAt = 0;
   const isCurrent = (job) => job.ticket === openTicket;
 
-  function startOpening(quiet, work) {
-    const job = { ticket: ++openTicket, quiet, promise: null };
+  // typed: 넣은(또는 이 브라우저에 남은) 비밀번호·코드로 여는 일. 새로고침이나 garmin-weight:locked가 버리지 않는다.
+  function startOpening(quiet, work, { typed = false } = {}) {
+    cancelOpening();
+    const job = { ticket: openTicket, quiet, typed, controller: new AbortController(), promise: null };
     opening = job;
     openedAt = Date.now();
     job.promise = work(job).finally(() => {
@@ -1090,6 +1122,7 @@
 
   function cancelOpening() {
     openTicket += 1;
+    opening?.controller.abort();
     opening = null;
   }
 
@@ -1101,19 +1134,14 @@
     return false;
   }
 
-  async function fetchNotes() {
-    let response;
+  async function fetchNotes(job) {
     try {
-      response = await fetch(`${DATA_URL}?ts=${Date.now()}`, { cache: 'no-store' });
-    } catch {
-      return { problem: '기록을 받지 못했습니다. 연결을 확인해 주세요.' };
-    }
-    if (response.status === 404) return { problem: '아직 저장된 기록이 없습니다.' };
-    if (!response.ok) return { problem: `기록을 받지 못했습니다 (${response.status}).` };
-    try {
-      return { raw: await response.json() };
-    } catch {
-      return { problem: '기록을 열 수 없습니다.' };
+      const { status, raw } = await getJson(DATA_URL, job.controller);
+      if (status === 404) return { problem: '아직 저장된 기록이 없습니다.' };
+      if (status < 200 || status > 299) return { problem: `기록을 받지 못했습니다 (${status}).` };
+      return { raw };
+    } catch (error) {
+      return { problem: error?.name === 'SyntaxError' ? '기록을 열 수 없습니다.' : '기록을 받지 못했습니다. 연결을 확인해 주세요.' };
     }
   }
 
@@ -1125,7 +1153,7 @@
       return opening.promise;
     }
     return startOpening(quiet, async (job) => {
-      const { raw, problem } = await fetchNotes();
+      const { raw, problem } = await fetchNotes(job);
       if (!isCurrent(job)) return false;
       if (problem) return openFailed(job, problem);
       if (!isVaultEnvelope(raw)) return openFailed(job);
@@ -1155,7 +1183,7 @@
   function unlock(passphrase, remember, { quiet = false } = {}) {
     setMessage('여는 중…');
     return startOpening(false, async (job) => {
-      const { raw, problem } = await fetchNotes();
+      const { raw, problem } = await fetchNotes(job);
       if (!isCurrent(job)) return false;
       if (problem) return openFailed(job, problem);
       const viaVault = Boolean(isVaultEnvelope(raw) && window.Vault);
@@ -1185,20 +1213,30 @@
       else storeKey(passphrase, remember);
       applyNotes(payload.notes, viaVault);
       return true;
-    });
+    }, { typed: true });
   }
 
   // 요약을 새로 받으면 메모도 다시 받는다(vault로 연 경우만). 처음 열 때 두 번 받지 않도록, 연 뒤의 첫 요약과
-  // 방금 받은 메모가 있는 동안의 뒤따르는 요약(저장본 다음에 오는 새 요약)은 넘긴다. 사용자가 누른 새로고침은 넘기지 않는다.
+  // 방금 받은 메모가 있는 동안의 뒤따르는 요약(저장본 다음에 오는 새 요약)은 넘긴다. 사용자가 누른 새로고침은 넘기지 않고,
+  // 앞 요청이 아직 끝나지 않았으면 그것을 버리고 새로 받는다.
   const REFETCH_AFTER_MS = 60 * 1000;
   let summarySeen = false;
   function refetchNotes() {
     const first = !summarySeen;
     summarySeen = true;
-    if (first || opening || !window.Vault?.isUnlocked('me')) return;
+    // 첫 요약이어도 메모가 이미 실패로 끝났으면 다시 받는다. 아직 연 적이 없으면 init()이 연다.
+    if (first && (!openedAt || opening || state.notes !== null)) return;
+    if (!window.Vault?.isUnlocked('me')) return;
     if (state.notes !== null && !unlockedViaVault) return;
     const asked = document.querySelector('.app')?.dataset.busy === 'true';
-    if (asked || Date.now() - openedAt >= REFETCH_AFTER_MS) openViaVault({ quiet: true });
+    if (opening) {
+      if (!asked || opening.typed) return;
+      const { quiet } = opening;
+      cancelOpening();
+      openViaVault({ quiet });
+    } else if (asked || Date.now() - openedAt >= REFETCH_AFTER_MS) {
+      openViaVault({ quiet: true });
+    }
   }
 
   function clearView() {
@@ -1219,6 +1257,11 @@
     if (vaultMode) showVaultGate({ code: 'locked' });
     sendDose('locked');
     redrawChart();
+  }
+
+  // 비밀번호로 연 옛 형식의 기록은 공용 잠금과 상관없다.
+  function clearOnLock() {
+    if (unlockedViaVault || vaultMode || state.notes === null) clearView();
   }
 
   function lock() {
@@ -1247,11 +1290,16 @@
     window.addEventListener('vault:change', (event) => {
       const type = event.detail && event.detail.type;
       if (type === 'lock') {
-        // 비밀번호로 연 옛 형식의 기록은 공용 잠금과 상관없다.
-        if (unlockedViaVault || vaultMode || state.notes === null) clearView();
+        clearOnLock();
       } else if (window.Vault?.isUnlocked('me') && state.notes === null) {
         openViaVault({ quiet: true });
       }
+    });
+    // 만료나 키 교체로 잠기면 vault:change 없이 화면만 잠긴다. 잠긴 채 열릴 때도 오므로, 연 것도 여는 중인 것도 없으면
+    // 그대로 두고(왜 잠겼는지 적은 안내가 남는다) 비밀번호로 여는 중이면 끝까지 연다.
+    window.addEventListener('garmin-weight:locked', () => {
+      summarySeen = false;
+      if (state.notes !== null || (opening && !opening.typed)) clearOnLock();
     });
     // 차트는 Chart.js가 늦게 오면 나중에 생긴다. 요약을 다시 그릴 때마다 표시도 다시 얹는다.
     window.addEventListener('garmin-weight:summary-ready', (event) => {
@@ -1262,6 +1310,13 @@
       setTimeout(redrawChart, 0);
     });
     document.getElementById('chartLib')?.addEventListener('load', () => setTimeout(redrawChart, 0));
+    // Chart.js를 다시 받아 살아난 경우까지, 차트가 새로 생길 때마다 온다.
+    window.addEventListener('garmin-weight:chart-ready', () => {
+      registerMarkers();
+      setTimeout(redrawChart, 0);
+    });
+    // 이 파일이 요약보다 늦게 왔으면 앞의 summary-ready를 놓쳤다. app.js가 가진 요약을 다시 받는다.
+    window.dispatchEvent(new CustomEvent('garmin-weight:summary-request'));
     const openSaved = () => {
       const key = savedKey();
       if (!key) return;
