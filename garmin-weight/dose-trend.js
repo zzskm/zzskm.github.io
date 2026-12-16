@@ -157,9 +157,15 @@
   }
 
   // ---------- 글자 ----------
+  // 부호를 뺀 크기를 십진수 기준으로 반올림한다. 0.475는 2진수로 조금 작아서 그냥 toFixed하면 0.47이 된다.
+  function magnitude(value, digits) {
+    const scale = 10 ** digits;
+    return (Math.round(Number((Math.abs(value) * scale).toPrecision(12))) / scale).toFixed(digits);
+  }
+
   // 반올림해 0이면 부호를 붙이지 않는다.
   function signed(value, digits) {
-    const text = Math.abs(value).toFixed(digits);
+    const text = magnitude(value, digits);
     if (Number(text) === 0) return text;
     return `${value < 0 ? '−' : '+'}${text}`;
   }
@@ -177,7 +183,7 @@
     if (changeKg === null) return { now, total: `${last.kg.toFixed(1)} kg`, change: '', aria: `${spoken} ${lastKg}입니다.` };
     // 화면 낭독기가 빼기 기호를 건너뛰기도 해서 늘고 준 것은 말로 쓴다.
     const result = changeKg === 0 ? '으로 변화가 없습니다.'
-      : `으로 ${Math.abs(changeKg).toFixed(1)} kg(${Math.abs(changePct).toFixed(1)}%) ${changeKg < 0 ? '줄었습니다' : '늘었습니다'}.`;
+      : `으로 ${magnitude(changeKg, 1)} kg(${magnitude(changePct, 1)}%) ${changeKg < 0 ? '줄었습니다' : '늘었습니다'}.`;
     return {
       now,
       total: `${first.kg.toFixed(1)} → ${last.kg.toFixed(1)} kg`,
