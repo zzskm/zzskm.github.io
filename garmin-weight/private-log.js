@@ -41,26 +41,8 @@
     return payload;
   }
 
-  // 제목이나 참고에서 용량(예: 2.5mg, 5 mg)을 꺼낸다. 없으면 null.
-  // 설정 줄(단계:, 펜:)은 투약 내용이 아니다. 한 메모에 투약과 설정이 같이 있어도 된다(예: "2.5mg/20클릭/왼").
-  const SETTING_LINE = /^\s*(단계|펜)\s*[:：]/;
-  function doseText(note) {
-    const lines = `${note?.title || ''}\n${note?.content || ''}`.split(/\r?\n/);
-    return lines.filter((line) => !SETTING_LINE.test(line)).join('\n');
-  }
-
-  function doseOf(note) {
-    const match = doseText(note).match(/(\d+(?:[.,]\d+)?)\s*mg\b/i);
-    return match ? Number(match[1].replace(',', '.')) : null;
-  }
-
-  // 메모에 적은 클릭 수(예: "20클릭"). 계산한 값과 다르면 화면이 알린다.
-  function noteClicksOf(note) {
-    const match = doseText(note).match(/(\d+)\s*클릭/);
-    return match ? Number(match[1]) : null;
-  }
-
-  const fmtDose = (mg) => `${Number(mg.toFixed(2))}mg`;
+  // 메모에서 용량과 클릭 수를 읽는 방법은 개인 대시보드와 같이 쓰도록 dose-trend.js에 있다.
+  const { doseText, doseOf, noteClicksOf, fmtDose, doseNotes } = window.GWDoseTrend;
 
   // 날짜를 YYYY-MM-DD 그대로 보여 주면 요일을 알 수 없다. 투약은 요일이 중요하다.
   function fmtNoteDate(iso) {
@@ -395,15 +377,21 @@
     return analyzeInbody(mergeInbody(fromNotes, file?.records || []), summary, { baseline: file?.baseline || null });
   }
 
+  // 같은 날 투약 메모가 여럿이면 id가 가장 큰 것만 남긴다(구간을 나눌 때만 쓴다). doses는 날짜, id 순이다.
+  const onePerDay = (doses) => doses.filter((dose, i) => dose.date !== doses[i + 1]?.date);
+
   // 화면에 보일 분석 전체. summary는 공개 요약(series.daily, series.ewma)이다.
+  // 오늘과 마지막 요약 날짜 중 늦은 쪽(asOf)보다 뒤에 적은 투약은 아직 맞지 않은 것이라 뺀다. 용량별 추세(dose-trend.js)와 같은 기준이다.
   // today(YYYY-MM-DD, KST)는 다음 투약일과 펜 사용일을 세는 기준이다. 주지 않으면 실제 오늘이다.
   // inbodyFile은 옮겨 둔 인바디 기록(parseInbodyFile의 결과)이다. 없으면 메모의 인바디 기록만 쓴다.
   function analyze(summary, notes, today = todayKst(), inbodyFile = null) {
     const daily = summary?.series?.daily || [];
     const ewma = summary?.series?.ewma || [];
-    const { settings, doses, inbody: rawInbody } = splitNotes(notes || []);
-    const inbody = analyzeInbody(mergeInbody(rawInbody, inbodyFile?.records || []), summary, { baseline: inbodyFile?.baseline || null });
     const lastDaily = daily.length ? daily[daily.length - 1].date : null;
+    const asOf = lastDaily && lastDaily > today ? lastDaily : today;
+    const { settings, inbody: rawInbody } = splitNotes(notes || []);
+    const doses = doseNotes(notes || [], asOf);
+    const inbody = analyzeInbody(mergeInbody(rawInbody, inbodyFile?.records || []), summary, { baseline: inbodyFile?.baseline || null });
     if (!lastDaily) return { settings, doses, inbody, empty: true };
     const endDay = dayOf(lastDaily);
     const losses = weeklyLosses(ewma, endDay, RULES.plateauWeeks);
@@ -413,9 +401,11 @@
     const plateau = measuredEnough && known ? losses.every((v) => v < RULES.plateauPct) : null; // null = 판단할 수 없음
     const tooFast = losses[0] !== null && losses[0] > RULES.fastPct;
     const calmEnough = known && losses.every((v) => v <= RULES.fastPct);
-    const periods = dosePeriods(doses, ewma, endDay);
+    const periods = dosePeriods(onePerDay(doses), ewma, endDay);
     const current = periods[periods.length - 1] || null;
     const weeksOnDose = current ? (endDay - dayOf(current.startDate)) / 7 : null;
+    // 화면에 쓰는 "N주째". 용량별 추세와 같은 셈이고 판정에는 쓰지 않는다.
+    const weekNumber = current ? Math.floor((dayOf(asOf) - dayOf(current.startDate)) / 7) + 1 : null;
     const pen = penFor(settings);
     const checks = [
       { key: 'plateau', ok: plateau === true, label: `정체 ${RULES.plateauWeeks}주 (주간 감량 ${RULES.plateauPct}% 미만)` },
@@ -431,7 +421,7 @@
     }
     const todayDay = dayOf(today);
     return {
-      settings, doses, periods, current, weeksOnDose, losses, weighIns, measuredEnough, plateau, tooFast, checks, consider,
+      settings, doses, periods, current, weeksOnDose, weekNumber, losses, weighIns, measuredEnough, plateau, tooFast, checks, consider,
       next, pen, currentClicks: current ? clicksFor(current.mg, pen) : null,
       nextDose: nextDoseOf(doses, todayDay),
       penUsage: penUsage(doses, pen, todayDay),
@@ -448,79 +438,115 @@
   if (typeof document === 'undefined') return;
 
   // inbody: 옮겨 둔 인바디 기록(parseInbodyFile의 결과). 없거나 풀 수 없으면 null이다.
-  const state = { notes: null, summary: null, inbody: null };
+  // trend: 용량별 추세(GWDoseTrend.build의 결과). 메모와 요약이 둘 다 있을 때만 있다.
+  const state = { notes: null, summary: null, inbody: null, trend: null };
   let inbodyTicket = 0;
   const $ = (id) => document.getElementById(id);
 
-  // 차트에 메모 날마다 세로 점선과 용량 표시를 그린다. 일별·예측 모드(선형 시간축)에서만 표시해 주간 추이 차트의 간결함을 지킨다.
+  // 일별·예측 차트에만 표시를 얹는다. 주간은 간결하게 두고, 용량별은 app.js가 스스로 그린다.
+  const isDailyChart = (chart) => chart.canvas?.id === CHART_ID && chart.canvas.dataset.chartMode === 'daily'
+    && chart.scales?.x?.type === 'linear';
+
+  // 보이는 범위로 자른 용량 구간. 현재 구간은 오늘(asOf)에서 끝나므로 예측 구간에는 띠가 없다.
+  function visibleDoseBands(chart) {
+    const { chartArea: area, scales: { x } } = chart;
+    const { before, periods } = state.trend;
+    const bands = [];
+    for (const period of before ? [before, ...periods] : periods) {
+      const from = x.getPixelForValue(dayOf(period.fromDate));
+      const to = x.getPixelForValue(dayOf(period.toDate));
+      if (!Number.isFinite(from) || !Number.isFinite(to) || to < area.left || from > area.right) continue;
+      const left = Math.max(from, area.left);
+      const w = Math.min(to, area.right) - left;
+      // 오늘 바꾼 용량은 폭이 0이지만 이름은 쓴다.
+      if (w <= 0 && !period.current) continue;
+      bands.push({ x: left, w, text: period.before ? '' : period.dose, current: period.current, shade: period.shade });
+    }
+    return bands;
+  }
+
+  function drawDoseLabels(chart, rootStyle) {
+    const { ctx, chartArea: area } = chart;
+    const bands = visibleDoseBands(chart);
+    if (!bands.length) return;
+    const family = window.Chart?.defaults?.font?.family || 'sans-serif';
+    const fontOf = (current) => `${current ? 700 : 600} 11px ${family}`;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const widthOf = (text, current) => {
+      ctx.font = fontOf(current);
+      return ctx.measureText(text).width;
+    };
+    for (const { index, x } of window.GWDoseTrend.bandLabels(bands, widthOf, area.right)) {
+      const { text, current } = bands[index];
+      if (!text) continue;
+      ctx.font = fontOf(current);
+      ctx.fillStyle = rootStyle.getPropertyValue(current ? '--text-primary' : '--text-secondary').trim() || '#6B7280';
+      ctx.fillText(text, x, area.top + 2);
+    }
+    ctx.restore();
+  }
+
+  function drawInbodyLines(chart, rootStyle) {
+    const { ctx, chartArea: area, scales: { x } } = chart;
+    const inbody = mergeInbody(splitNotes(state.notes).inbody, state.inbody?.records || []);
+    if (!inbody.length) return;
+    const compColor = rootStyle.getPropertyValue('--primary').trim() || '#6D28D9';
+    ctx.save();
+    ctx.strokeStyle = compColor;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 3]);
+    ctx.font = '700 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    for (const rec of inbody) {
+      const px = x.getPixelForValue(dayOf(rec.date));
+      if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
+      ctx.beginPath();
+      ctx.moveTo(px, area.top);
+      ctx.lineTo(px, area.bottom);
+      ctx.stroke();
+      const label = '인바디';
+      const textW = ctx.measureText(label).width;
+      const padX = 5;
+      const boxW = textW + padX * 2;
+      const boxH = 16;
+      const bx = Math.min(Math.max(px - boxW / 2, area.left + 1), area.right - boxW - 1);
+      const by = area.bottom - boxH - 2;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeStyle = compColor;
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, boxW, boxH);
+      ctx.fillStyle = compColor;
+      ctx.fillText(label, bx + boxW / 2, by + boxH - 3);
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.25;
+    }
+    ctx.restore();
+  }
+
+  // 일별 차트의 표시: 데이터 뒤에 용량 구간 띠(회색과 흰색 번갈아), 앞에 구간별 용량 글자와 인바디 세로선.
   const markerPlugin = {
     id: 'gwPrivateMarkers',
-    afterDatasetsDraw(chart) {
-      if (!state.notes?.length || chart.canvas?.id !== CHART_ID) return;
-      if (chart.canvas?.dataset?.chartMode === 'weekly' || chart.scales?.x?.type !== 'linear') return;
-      const x = chart.scales.x;
-      const { dayNumber } = window.GWAppHelpers || {};
-      if (!x || !dayNumber) return;
+    beforeDatasetsDraw(chart) {
+      if (!state.trend || !isDailyChart(chart)) return;
       const { ctx, chartArea: area } = chart;
-      const rootStyle = getComputedStyle(document.documentElement);
-      const color = rootStyle.getPropertyValue('--text-secondary').trim() || '#6B7280';
       ctx.save();
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.65;
-      ctx.lineWidth = 1;
-      ctx.setLineDash([2, 3]);
-      ctx.font = '600 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      const { doses, inbody: noteInbody } = splitNotes(state.notes);
-      const inbody = mergeInbody(noteInbody, state.inbody?.records || []);
-      for (const { note } of doses) {
-        const px = x.getPixelForValue(dayNumber(note.date));
-        if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
-        ctx.beginPath();
-        ctx.moveTo(px, area.top);
-        ctx.lineTo(px, area.bottom);
-        ctx.stroke();
-        const mg = doseOf(note);
-        ctx.fillText(mg === null ? '●' : fmtDose(mg), px, area.top + 2);
-      }
-      if (inbody.length) {
-        const compColor = rootStyle.getPropertyValue('--primary').trim() || '#6D28D9';
-        ctx.strokeStyle = compColor;
-        ctx.globalAlpha = 0.85;
-        ctx.lineWidth = 1.25;
-        ctx.setLineDash([4, 3]);
-        ctx.font = '700 10px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        for (const rec of inbody) {
-          const px = x.getPixelForValue(dayNumber(rec.date));
-          if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
-          ctx.beginPath();
-          ctx.moveTo(px, area.top);
-          ctx.lineTo(px, area.bottom);
-          ctx.stroke();
-          const label = '인바디';
-          const textW = ctx.measureText(label).width;
-          const padX = 5;
-          const boxW = textW + padX * 2;
-          const boxH = 16;
-          const bx = Math.min(Math.max(px - boxW / 2, area.left + 1), area.right - boxW - 1);
-          const by = area.bottom - boxH - 2;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(bx, by, boxW, boxH);
-          ctx.strokeStyle = compColor;
-          ctx.setLineDash([]);
-          ctx.lineWidth = 1;
-          ctx.strokeRect(bx, by, boxW, boxH);
-          ctx.fillStyle = compColor;
-          ctx.fillText(label, bx + boxW / 2, by + boxH - 3);
-          ctx.setLineDash([4, 3]);
-          ctx.lineWidth = 1.25;
-        }
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface-subtle').trim() || '#F3F4F6';
+      for (const band of visibleDoseBands(chart)) {
+        if (band.shade && band.w > 0) ctx.fillRect(band.x, area.top, band.w, area.bottom - area.top);
       }
       ctx.restore();
+    },
+    afterDatasetsDraw(chart) {
+      if (!state.notes?.length || !isDailyChart(chart)) return;
+      const rootStyle = getComputedStyle(document.documentElement);
+      if (state.trend) drawDoseLabels(chart, rootStyle);
+      drawInbodyLines(chart, rootStyle);
     },
   };
 
@@ -532,6 +558,18 @@
       registered = true;
     }
     window.Chart.getChart?.(CHART_ID)?.update('none');
+  }
+
+  // 용량별 추세를 app.js에 알린다(dose-ready). reason을 주지 않으면 지금 메모와 요약으로 계산한다.
+  // 둘 중 하나가 아직 없으면 보내지 않는다. 뒤에 온 쪽이 다시 부른다.
+  function sendDose(reason = null) {
+    let trend = null;
+    if (!reason) {
+      if (!state.notes || !state.summary) return;
+      trend = window.GWDoseTrend.build({ notes: state.notes, daily: state.summary.series?.daily || [], today: todayKst() });
+    }
+    state.trend = trend;
+    window.dispatchEvent(new CustomEvent('garmin-weight:dose-ready', { detail: { trend, reason: reason || (trend ? 'ready' : 'none') } }));
   }
 
   function savedKey() {
@@ -745,10 +783,11 @@
     return wrap;
   }
 
+  const whenText = (daysLeft) => (daysLeft > 1 ? `${daysLeft}일 뒤` : daysLeft === 1 ? '내일' : daysLeft === 0 ? '오늘' : `${-daysLeft}일 지남`);
+
   function nextDoseText(next) {
     if (!next) return null;
-    const when = next.daysLeft > 0 ? `${next.daysLeft}일 뒤` : next.daysLeft === 0 ? '오늘' : `${-next.daysLeft}일 지남`;
-    return { text: `다음 투약 ${fmtShortDay(next.date)} · ${when}`, warn: next.daysLeft < 0 };
+    return { text: `다음 투약 ${fmtShortDay(next.date)} · ${whenText(next.daysLeft)}`, warn: next.daysLeft < 0 };
   }
 
   function penText(usage) {
@@ -772,7 +811,58 @@
     return { text, warn: false };
   }
 
-  // L1/L2 경계 투약 요약 카드. 잠금이 풀린 동안에만 보인다.
+  // "3월 16일(토)". 투약 상태 카드는 문장처럼 읽히도록 이 모양을 쓴다.
+  function fmtKoreanDay(iso, withWeekday = true) {
+    const [, m, d] = iso.split('-').map(Number);
+    return `${m}월 ${d}일${withWeekday ? fmtNoteDate(iso).slice(11) : ''}`;
+  }
+
+  // 투약 상태 카드에 쓰는 클릭 수. 자세한 계산(펜 총량, 실제 mg)은 비공개 기록에 있다.
+  function shortClicks(result) {
+    if (!result) return '';
+    return result.overPen ? ' · 지금 펜으로는 맞출 수 없음' : ` · ${result.clicks}클릭`;
+  }
+
+  function nextDoseRow(a) {
+    const lastDose = a.doses[a.doses.length - 1];
+    // 펜 설정이 없으면 마지막 투약 메모에 적은 클릭 수를 쓴다.
+    const clicks = a.currentClicks ? shortClicks(a.currentClicks) : lastDose.clicks ? ` · ${lastDose.clicks}클릭` : '';
+    return {
+      term: '다음 투약',
+      strong: `${fmtKoreanDay(a.nextDose.date)} · ${whenText(a.nextDose.daysLeft)}`,
+      small: `${fmtDose(a.current.mg)}${clicks}`,
+      tone: a.nextDose.daysLeft < 0 ? 'is-warn' : '',
+    };
+  }
+
+  function stepUpRow(a) {
+    const term = '증량 조건';
+    if (a.consider) {
+      let small = '설정 메모에 단계표가 없어 다음 용량을 표시하지 않습니다.';
+      if (a.next?.atTop) small = '현재 용량이 단계표의 마지막 칸입니다.';
+      else if (a.next) small = `단계표의 다음 용량 ${fmtDose(a.next.mg)}${shortClicks(a.next.pen)}`;
+      return { term, strong: '증량을 고려할 때입니다', small, tone: 'is-consider' };
+    }
+    const unmet = a.checks.filter((check) => !check.ok).map((check) => {
+      if (check.key === 'plateau') return `정체 ${RULES.plateauWeeks}주`;
+      // "N주째"와 헷갈리지 않게 4주가 채워지는 날짜를 붙인다.
+      if (check.key === 'weeks') return `${check.label}(${fmtKoreanDay(dayIso(dayOf(a.current.startDate) + RULES.minWeeksOnDose * 7), false)}부터)`;
+      return check.label;
+    });
+    return { term, strong: `${a.checks.length}개 중 ${a.checks.length - unmet.length}개 충족`, small: `남은 조건: ${unmet.join(', ')}`, tone: '' };
+  }
+
+  function penRow(usage) {
+    if (!usage) return null;
+    const term = '펜';
+    const until = fmtKoreanDay(usage.discardDate);
+    if (usage.pastInUse) {
+      return { term, strong: '사용 기한 지남', small: `기한 ${until} · ${usage.dosesLeft}회분(${usage.remainingClicks}클릭) 남음`, tone: 'is-warn' };
+    }
+    return { term, strong: `${usage.dosesLeft}회분 남음`, small: `${until}까지 사용 · ${usage.remainingClicks}클릭 남음`, tone: '' };
+  }
+
+  // 투약 상태 카드. 잠금이 풀린 동안에만 보인다.
   function renderBrief() {
     const box = $('privateBrief');
     if (!box) return;
@@ -780,28 +870,8 @@
     const a = state.notes && state.summary ? analyze(state.summary, state.notes) : null;
     box.hidden = !a || a.empty || !a.current;
     if (box.hidden) return;
-    const main = node('div', 'private-brief-main');
-    const top = node('div', 'private-brief-top');
-    let head = `현재 ${fmtDose(a.current.mg)} · ${a.weeksOnDose.toFixed(1)}주째`;
-    const next = nextDoseText(a.nextDose);
-    if (next) head += ` · ${next.text}`;
-    top.append(node('span', 'status-badge status-badge--primary', '투약 요약'), node('p', 'private-brief-head', head));
-    main.append(top);
-    if (a.consider) {
-      let text = '증량을 고려할 때입니다';
-      if (a.next && !a.next.atTop) {
-        text += ` · 단계표의 다음 용량 ${fmtDose(a.next.mg)}`;
-        const clicks = clickText(a.next.pen, a.pen);
-        if (clicks) text += ` · ${clicks}`;
-      }
-      main.append(node('p', 'private-brief-consider', text));
-    } else {
-      const unmet = a.checks.filter((check) => !check.ok).map((check) => check.label);
-      main.append(node('p', 'private-brief-line', `증량 조건 ${a.checks.length - unmet.length}/${a.checks.length} · 남은 조건: ${unmet.join(', ')}`));
-    }
-    const pen = penText(a.penUsage);
-    if (pen) main.append(node('p', pen.warn ? 'private-brief-line is-warn' : 'private-brief-line', pen.text));
-    const more = node('button', 'pill-btn private-brief-more', '비공개 기록 보기');
+    const head = node('div', 'card-head');
+    const more = node('button', 'pill-btn private-brief-more', '기록 · 증량 점검');
     more.type = 'button';
     more.addEventListener('click', () => {
       const panel = $('privateLog');
@@ -809,7 +879,17 @@
       panel.open = true;
       panel.scrollIntoView({ block: 'start' });
     });
-    box.append(main, more);
+    head.append(node('h2', 'card-title', '투약 상태'), more);
+    const list = node('dl', 'dose-status');
+    for (const row of [nextDoseRow(a), stepUpRow(a), penRow(a.penUsage)]) {
+      if (!row) continue;
+      const line = node('div');
+      const value = node('dd', row.tone);
+      value.append(node('strong', '', row.strong), node('small', '', row.small));
+      line.append(node('dt', '', row.term), value);
+      list.append(line);
+    }
+    box.append(head, list);
   }
 
   // 용량 분석. 공개 요약의 체중 추세와 푼 메모로 이 브라우저 안에서만 계산한다.
@@ -827,7 +907,7 @@
       return;
     }
     const head = node('p', 'private-log-now');
-    head.textContent = `현재 ${fmtDose(a.current.mg)} · ${a.weeksOnDose.toFixed(1)}주째`;
+    head.textContent = `현재 ${fmtDose(a.current.mg)} · ${a.weekNumber}주째`;
     const clicks = clickText(a.currentClicks, a.pen);
     if (clicks) head.textContent += ` · ${clicks}`;
     box.append(head);
@@ -868,9 +948,10 @@
       box.append(card);
     }
 
+    // 구간의 기간과 체중 변화는 체중 추이의 용량별 목록에 있다.
     const table = node('table', 'private-log-periods');
     const header = node('tr');
-    for (const title of ['용량', '시작', '기간', '증량 폭', '주간 변화', '메모']) header.append(node('th', '', title));
+    for (const title of ['용량', '시작', '증량 폭', '메모']) header.append(node('th', '', title));
     table.append(header);
     for (const period of [...a.periods].reverse()) {
       const row = node('tr');
@@ -878,9 +959,7 @@
       row.append(
         node('td', '', fmtDose(period.mg)),
         node('td', '', fmtNoteDate(period.startDate)),
-        node('td', '', `${(period.days / 7).toFixed(1)}주`),
-        node('td', '', period.stepPct === null ? '–' : `+${period.stepPct.toFixed(0)}%`),
-        node('td', '', period.weeklyLossPct === null ? '–' : pct(period.weeklyLossPct)),
+        node('td', '', period.stepPct === null ? '–' : `${period.stepPct < 0 ? '−' : '+'}${Math.abs(period.stepPct).toFixed(0)}%`),
         node('td', 'private-log-memo', memo),
       );
       table.append(row);
@@ -952,18 +1031,24 @@
     const code = error && error.code;
     const msg = code === 'stale' ? window.Vault.message(error)
       : code === 'expired' ? '만료되었습니다. 코드를 다시 넣어 주세요.' : '';
-    window.Vault.mountEntry(gate, { message: msg, onUnlocked: () => openViaVault() });
+    window.Vault.mountEntry(gate, { message: msg, onUnlocked: () => { if (state.notes === null) openViaVault(); } });
   }
 
   function applyNotes(notes, viaVault) {
-    state.notes = notes.filter((n) => n && typeof n.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(n.date));
+    const valid = notes.filter((n) => n && isIsoDate(n.date));
+    const unchanged = state.notes !== null && JSON.stringify(valid) === JSON.stringify(state.notes);
     unlockedViaVault = viaVault;
-    setMessage(`${state.notes.length}건`);
+    setMessage(`${valid.length}건`);
+    // 다시 받은 메모가 같으면 화면을 건드리지 않는다.
+    if (unchanged) return;
+    state.notes = valid;
     renderList();
     renderAnalysis();
     showUnlocked(true);
+    sendDose();
     redrawChart();
-    if (vaultMode && window.Vault) loadInbodyFile();
+    // 메모만 다시 받은 때는 이미 연 인바디 기록을 그대로 쓴다(바뀌지 않는 파일이다).
+    if (vaultMode && window.Vault && !state.inbody) loadInbodyFile();
   }
 
   // 옮겨 둔 인바디 기록을 받아 메모 기록에 합친다. 파일이 없거나 풀 수 없으면 메모 기록만 보여 준다.
@@ -986,115 +1071,142 @@
     redrawChart();
   }
 
-  async function openViaVault({ quiet = false } = {}) {
-    if (!window.Vault) return false;
-    if (!quiet) setMessage('여는 중…');
+  // 메모를 여는 일은 한 번에 하나만 한다. 여는 중에 또 부르면 하던 일을 같이 기다리고,
+  // 비밀번호를 새로 넣으면 새 일이 앞의 일을 대신한다. 받는 사이에 잠그면 결과를 버린다.
+  let openTicket = 0;
+  let opening = null;
+  let openedAt = 0;
+  const isCurrent = (job) => job.ticket === openTicket;
+
+  function startOpening(quiet, work) {
+    const job = { ticket: ++openTicket, quiet, promise: null };
+    opening = job;
+    openedAt = Date.now();
+    job.promise = work(job).finally(() => {
+      if (opening === job) opening = null;
+    });
+    return job.promise;
+  }
+
+  function cancelOpening() {
+    openTicket += 1;
+    opening = null;
+  }
+
+  // 열지 못했다. 이미 연 메모가 있으면(다시 받던 중이면) 그대로 둔다.
+  function openFailed(job, message) {
+    if (!isCurrent(job)) return false;
+    if (message !== undefined && !job.quiet) setMessage(message, 'error');
+    if (state.notes === null) sendDose('failed');
+    return false;
+  }
+
+  async function fetchNotes() {
     let response;
     try {
       response = await fetch(`${DATA_URL}?ts=${Date.now()}`, { cache: 'no-store' });
     } catch {
-      if (!quiet) setMessage('기록을 받지 못했습니다. 연결을 확인해 주세요.', 'error');
-      return false;
+      return { problem: '기록을 받지 못했습니다. 연결을 확인해 주세요.' };
     }
-    if (response.status === 404) {
-      if (!quiet) setMessage('아직 저장된 기록이 없습니다.', 'error');
-      return false;
-    }
-    if (!response.ok) {
-      if (!quiet) setMessage(`기록을 받지 못했습니다 (${response.status}).`, 'error');
-      return false;
-    }
-    let raw;
+    if (response.status === 404) return { problem: '아직 저장된 기록이 없습니다.' };
+    if (!response.ok) return { problem: `기록을 받지 못했습니다 (${response.status}).` };
     try {
-      raw = await response.json();
+      return { raw: await response.json() };
     } catch {
-      if (!quiet) setMessage('기록을 열 수 없습니다.', 'error');
-      return false;
-    }
-    if (!isVaultEnvelope(raw)) return false;
-    vaultMode = true;
-    // v2(vault)에서는 localStorage·sessionStorage에 비밀번호 평문을 남기지 않는다.
-    storeKey('', false);
-    try {
-      const payload = await window.Vault.decryptEnvelope(raw, DATA_SITE_NAME);
-      if (!payload || !Array.isArray(payload.notes)) throw new Error('format');
-      applyNotes(payload.notes, true);
-      return true;
-    } catch (error) {
-      if (error && error.name === 'VaultError' && ['locked', 'stale', 'expired'].includes(error.code)) {
-        setMessage('');
-        showVaultGate(error);
-        return false;
-      }
-      if (!quiet) setMessage('기록을 열 수 없습니다.', 'error');
-      return false;
+      return { problem: '기록을 열 수 없습니다.' };
     }
   }
 
-  async function unlock(passphrase, remember, { quiet = false } = {}) {
-    setMessage('여는 중…');
-    let response;
-    try {
-      response = await fetch(`${DATA_URL}?ts=${Date.now()}`, { cache: 'no-store' });
-    } catch {
-      setMessage('기록을 받지 못했습니다. 연결을 확인해 주세요.', 'error');
-      return false;
+  function openViaVault({ quiet = false } = {}) {
+    if (!window.Vault) return Promise.resolve(false);
+    if (!quiet) setMessage('여는 중…');
+    if (opening) {
+      if (!quiet) opening.quiet = false;
+      return opening.promise;
     }
-    if (response.status === 404) {
-      setMessage('아직 저장된 기록이 없습니다.', 'error');
-      return false;
-    }
-    if (!response.ok) {
-      setMessage(`기록을 받지 못했습니다 (${response.status}).`, 'error');
-      return false;
-    }
-    let raw;
-    try {
-      raw = await response.json();
-    } catch {
-      setMessage('기록을 열 수 없습니다.', 'error');
-      return false;
-    }
-    if (isVaultEnvelope(raw) && window.Vault) {
+    return startOpening(quiet, async (job) => {
+      const { raw, problem } = await fetchNotes();
+      if (!isCurrent(job)) return false;
+      if (problem) return openFailed(job, problem);
+      if (!isVaultEnvelope(raw)) return openFailed(job);
       vaultMode = true;
+      // v2(vault)에서는 localStorage·sessionStorage에 비밀번호 평문을 남기지 않는다.
       storeKey('', false);
+      let payload;
       try {
-        await window.Vault.unlockWithCode(passphrase, { remember });
-        const payload = await window.Vault.decryptEnvelope(raw, DATA_SITE_NAME);
+        payload = await window.Vault.decryptEnvelope(raw, DATA_SITE_NAME);
         if (!payload || !Array.isArray(payload.notes)) throw new Error('format');
-        $('privateLogInput').value = '';
-        applyNotes(payload.notes, true);
-        return true;
       } catch (error) {
-        if (!quiet || (error && error.code !== 'code')) {
-          setMessage(window.Vault.message(error), 'error');
-        } else {
+        const needsCode = error && error.name === 'VaultError' && ['locked', 'stale', 'expired'].includes(error.code);
+        if (!needsCode) return openFailed(job, '기록을 열 수 없습니다.');
+        // 푸는 중에 열쇠가 바뀐 것이 드러나면 Vault가 먼저 잠금을 알려 이 일은 이미 버려졌다. 그래도 이유는 보여 준다.
+        if (state.notes === null && (!opening || opening === job)) {
           setMessage('');
+          showVaultGate(error);
         }
-        showVaultGate(error);
-        return false;
+        return openFailed(job);
       }
-    }
-    try {
-      const payload = await decryptEnvelope(raw, passphrase);
-      storeKey(passphrase, remember);
-      applyNotes(payload.notes, false);
+      if (!isCurrent(job)) return false;
+      applyNotes(payload.notes, true);
       return true;
-    } catch (error) {
-      if (!quiet || error.message !== 'key') {
-        setMessage(error.message === 'key' ? '비밀번호가 맞지 않습니다.' : '기록을 열 수 없습니다.', 'error');
-      } else {
-        setMessage('');
+    });
+  }
+
+  function unlock(passphrase, remember, { quiet = false } = {}) {
+    setMessage('여는 중…');
+    return startOpening(false, async (job) => {
+      const { raw, problem } = await fetchNotes();
+      if (!isCurrent(job)) return false;
+      if (problem) return openFailed(job, problem);
+      const viaVault = Boolean(isVaultEnvelope(raw) && window.Vault);
+      let payload;
+      try {
+        if (viaVault) {
+          vaultMode = true;
+          storeKey('', false);
+          await window.Vault.unlockWithCode(passphrase, { remember });
+          payload = await window.Vault.decryptEnvelope(raw, DATA_SITE_NAME);
+          if (!payload || !Array.isArray(payload.notes)) throw new Error('format');
+        } else {
+          payload = await decryptEnvelope(raw, passphrase);
+        }
+      } catch (error) {
+        if (!isCurrent(job)) return false;
+        const wrongKey = viaVault ? error?.code === 'code' : error.message === 'key';
+        if (quiet && wrongKey) setMessage('');
+        else if (viaVault) setMessage(window.Vault.message(error), 'error');
+        else setMessage(wrongKey ? '비밀번호가 맞지 않습니다.' : '기록을 열 수 없습니다.', 'error');
+        if (viaVault) showVaultGate(error);
+        else if (wrongKey) storeKey('', false);
+        return openFailed(job);
       }
-      if (error.message === 'key') storeKey('', false);
-      return false;
-    }
+      if (!isCurrent(job)) return false;
+      if (viaVault) $('privateLogInput').value = '';
+      else storeKey(passphrase, remember);
+      applyNotes(payload.notes, viaVault);
+      return true;
+    });
+  }
+
+  // 요약을 새로 받으면 메모도 다시 받는다(vault로 연 경우만). 처음 열 때 두 번 받지 않도록, 연 뒤의 첫 요약과
+  // 방금 받은 메모가 있는 동안의 뒤따르는 요약(저장본 다음에 오는 새 요약)은 넘긴다. 사용자가 누른 새로고침은 넘기지 않는다.
+  const REFETCH_AFTER_MS = 60 * 1000;
+  let summarySeen = false;
+  function refetchNotes() {
+    const first = !summarySeen;
+    summarySeen = true;
+    if (first || opening || !window.Vault?.isUnlocked('me')) return;
+    if (state.notes !== null && !unlockedViaVault) return;
+    const asked = document.querySelector('.app')?.dataset.busy === 'true';
+    if (asked || Date.now() - openedAt >= REFETCH_AFTER_MS) openViaVault({ quiet: true });
   }
 
   function clearView() {
     state.notes = null;
     state.inbody = null;
     inbodyTicket += 1;
+    cancelOpening();
+    summarySeen = false;
     unlockedViaVault = false;
     storeKey('', false);
     $('privateLogList')?.replaceChildren();
@@ -1105,6 +1217,7 @@
     setMessage('');
     showUnlocked(false);
     if (vaultMode) showVaultGate({ code: 'locked' });
+    sendDose('locked');
     redrawChart();
   }
 
@@ -1134,7 +1247,8 @@
     window.addEventListener('vault:change', (event) => {
       const type = event.detail && event.detail.type;
       if (type === 'lock') {
-        if (unlockedViaVault || vaultMode) clearView();
+        // 비밀번호로 연 옛 형식의 기록은 공용 잠금과 상관없다.
+        if (unlockedViaVault || vaultMode || state.notes === null) clearView();
       } else if (window.Vault?.isUnlocked('me') && state.notes === null) {
         openViaVault({ quiet: true });
       }
@@ -1143,24 +1257,32 @@
     window.addEventListener('garmin-weight:summary-ready', (event) => {
       state.summary = event.detail?.summary || null;
       renderAnalysis();
+      sendDose();
+      refetchNotes();
       setTimeout(redrawChart, 0);
     });
     document.getElementById('chartLib')?.addEventListener('load', () => setTimeout(redrawChart, 0));
-    if (window.Vault) {
-      window.Vault.ready().then(() => {
-        if (window.Vault.isUnlocked('me')) {
-          storeKey('', false);
-          openViaVault({ quiet: true });
-        }
-      });
-    }
-    const key = savedKey();
-    if (key) {
+    const openSaved = () => {
+      const key = savedKey();
+      if (!key) return;
       $('privateLogRemember').checked = (() => {
         try { return Boolean(localStorage.getItem(STORE_KEY)); } catch { return false; }
       })();
       unlock(key, $('privateLogRemember').checked, { quiet: true });
+    };
+    if (!window.Vault) {
+      openSaved();
+      return;
     }
+    // 공용 잠금이 풀려 있으면 그것으로 열고, 아니면 이 브라우저에 남은 비밀번호를 써 본다. 둘 다 하면 메모를 두 번 받는다.
+    window.Vault.ready().catch(() => {}).then(() => {
+      if (window.Vault.isUnlocked('me')) {
+        storeKey('', false);
+        openViaVault({ quiet: true });
+      } else {
+        openSaved();
+      }
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
