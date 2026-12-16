@@ -715,6 +715,49 @@ test('build가 만든 구간을 그대로 글자로 바꾼다', () => {
   fields(textOf(trend.periods[3]), { name: '5mg', span: '4주 · 89.0 → 88.4 kg', change: '−0.6 kg', perWeek: '주당 −0.20' }, '현재 5mg');
 });
 
+// ---------- 끝자리 반올림 ----------
+
+// 기대값은 정수로만 계산한다. 분자 ÷ 분모를 반올림하고(절반은 올림) 소수점을 글자로 넣는다.
+function decimal(top, bottom, digits) {
+  const n = Math.floor((top * 2 + bottom) / (bottom * 2));
+  const text = String(n).padStart(digits + 1, '0');
+  return `${text.slice(0, -digits)}.${text.slice(-digits)}`;
+}
+
+test('주당 변화의 끝자리: 4주에 0.1~5.0 kg, 감소와 증가', () => {
+  // 손으로 계산한 값: 0.3 ÷ 4 = 0.075, 1.9 ÷ 4 = 0.475
+  assert.equal(decimal(30, 4, 2), '0.08');
+  assert.equal(decimal(190, 4, 2), '0.48');
+  for (let tenths = 1; tenths <= 50; tenths += 1) {
+    // tenths ÷ 10 ÷ 4주를 0.01 kg 단위로 쓰면 tenths × 10 ÷ 4다.
+    const want = decimal(tenths * 10, 4, 2);
+    for (const [sign, end] of [['−', 900 - tenths], ['+', 900 + tenths]]) {
+      const trend = build(shots([0, 2.5], [28, 5]), daily([0, 90], [28, end / 10]), 28);
+      assert.equal(textOf(trend.periods[0]).perWeek, `주당 ${sign}${want}`, `${sign}${tenths / 10} kg`);
+    }
+  }
+});
+
+test('주당 변화의 끝자리: 0.005는 올리고 그보다 작으면 부호 없는 0이다', () => {
+  for (const [perWeekKg, want] of [[-0.075, '주당 −0.08'], [0.075, '주당 +0.08'], [-0.475, '주당 −0.48'], [-0.4749, '주당 −0.47'],
+    [-1.005, '주당 −1.01'], [-0.005, '주당 −0.01'], [-0.0049, '주당 0.00'], [0.0049, '주당 0.00']]) {
+    assert.equal(textOf({ ...PERIOD, perWeekKg }).perWeek, want, String(perWeekKg));
+  }
+});
+
+test('변화율의 끝자리: 화면의 글자와 요약 문장이 같다', () => {
+  // 0.7 ÷ 40 = 1.75%. 첫 체중 40 kg에서 0.1~20.0 kg이 바뀌는 경우를 모두 본다.
+  for (let tenths = 1; tenths <= 200; tenths += 1) {
+    const kg = decimal(tenths, 1, 1);
+    const pct = decimal(tenths * 1000, 400, 1);
+    for (const [sign, end, word] of [['−', 400 - tenths, '줄었습니다'], ['+', 400 + tenths, '늘었습니다']]) {
+      const text = headlineOf(build(shots([0, 5]), daily([0, 40], [14, end / 10]), 14));
+      assert.equal(text.change, `${sign}${kg} kg (${sign}${pct}%)`);
+      assert.ok(text.aria.endsWith(`으로 ${kg} kg(${pct}%) ${word}.`), text.aria);
+    }
+  }
+});
+
 // ---------- 세로축 ----------
 
 function scale(minKg, maxKg, height, want) {
