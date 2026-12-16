@@ -275,6 +275,16 @@
     $('weight-status').classList.toggle('is-caution', late);
     renderPrediction(); renderChart();
   }
+  // ===== 용량별 보기 시작 =====
+  // 'dose'면 용량별 보기, 'range'면 30·60일 보기. 보기를 바꾸는 일은 showWeightView만 한다.
+  let weightView = 'range';
+  // 보기를 바꾸고 요소의 숨김과 버튼의 aria-pressed를 맞춘다. byUser면 그 뒤로 저절로 바꾸지 않는다.
+  function showWeightView(view, {byUser = false} = {}) { weightView = view; }
+  // 요약을 그린 뒤 부른다. sealed는 이번 요약이 잠긴 형식이었는지다. 메모를 받아 풀고 용량별 보기를 준비한다.
+  async function loadDose(sealed) {}
+  // 잠갔을 때 부른다. 용량과 거기서 나온 글자를 DOM과 변수에서 모두 지운다.
+  function clearDose() {}
+  // ===== 용량별 보기 끝 =====
   async function get(url, asText = false) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
@@ -287,6 +297,7 @@
   const isVaultEnvelope = (v) => Boolean(v && typeof v === 'object' && v.v === 2 && v.alg === 'A256GCM');
   function showWeightLocked(error) {
     summary = null; config = null;
+    clearDose();
     $('weight-panel').dataset.locked = 'true';
     const gate = $('weight-vault-gate');
     gate.hidden = false;
@@ -340,7 +351,7 @@
       hideWeightLocked();
       config = nextConfig;
       if (nextSummary && typeof nextSummary.current === 'object') {
-        summary = nextSummary; renderWeight();
+        summary = nextSummary; renderWeight(); loadDose(isVaultEnvelope(s.value));
       } else {
         set('weight-status', summary ? '새로고침 실패 · 마지막으로 받은 자료를 표시합니다.' : '체중 자료를 불러오지 못했습니다. 다시 시도해 주세요.');
         if (!summary) { $('weight-chart').textContent = '자료 연결을 기다리고 있습니다.'; set('weight-measured', '자료 조회 실패'); set('weight-prediction-note','추세·예측 자료를 불러오지 못했습니다. 새로고침해 주세요.'); }
@@ -360,7 +371,7 @@
   });
   $('weight-refresh').addEventListener('click', loadWeight);
   $('weight-prediction-toggle').addEventListener('click', () => { showPrediction = !showPrediction; renderChart(); });
-  document.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { range = Number(b.dataset.days); renderChart(); }));
+  document.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { range = Number(b.dataset.days); showWeightView('range', {byUser:true}); renderChart(); }));
 
   let busLoading = false;
   async function loadBus() {

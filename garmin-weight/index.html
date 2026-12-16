@@ -6,19 +6,19 @@
   <title>체중 대시보드</title>
   <!-- 공개 저장소·Pages라 누구나 볼 수 있다. 검색 노출만 막는다(2026-11-25 사용자 결정). -->
   <meta name="robots" content="noindex" />
-  <link rel="icon" href="./icons/icon.svg?v=20261214a" type="image/svg+xml" />
-  <link rel="icon" href="./icons/icon-192.png?v=20261214a" type="image/png" sizes="192x192" />
+  <link rel="icon" href="./icons/icon.svg?v=20261216a" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png?v=20261216a" type="image/png" sizes="192x192" />
   <!-- iOS 홈 화면 아이콘은 PNG만 쓴다. -->
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261214a" sizes="180x180" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261214a" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261216a" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261216a" />
   <meta name="theme-color" content="#F7F8FA" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="체중" />
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet" media="print" onload="this.media='all'" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
   <link rel="stylesheet" href="../vault/vault.css?v=2" />
-  <link rel="stylesheet" href="./tokens.css?v=20261214a" />
-  <link rel="stylesheet" href="./style.css?v=20261214a" />
+  <link rel="stylesheet" href="./tokens.css?v=20261216a" />
+  <link rel="stylesheet" href="./style.css?v=20261216a" />
 </head>
 <body>
   <div class="app" data-state="loading">
@@ -135,22 +135,32 @@
       <!-- L2: 핵심 시각화 2컬럼 그리드 -->
       <div class="l2-grid">
         <div class="l2-col-left">
-          <!-- L2 좌 1: 체중 추이 (주간 평균 기본 / 일별·예측 토글) -->
-          <section class="card weight-trend-card">
+          <!-- 용량별 보기 시작 -->
+          <!-- L2 좌 1: 체중 추이 (용량별 / 주간 / 일별·예측). 용량별 탭은 비공개 기록을 연 뒤에만 보인다. -->
+          <section class="card weight-trend-card" id="weightTrendCard" data-dose="off">
             <div class="card-head">
               <h2 class="card-title">체중 추이</h2>
               <div class="seg" role="group" aria-label="체중 차트 보기">
+                <button class="seg-btn" id="doseTab" data-chart-mode="dose" type="button" aria-pressed="false" hidden>용량별</button>
                 <button class="seg-btn is-active" data-chart-mode="weekly" type="button" aria-pressed="true">주간 추이</button>
                 <button class="seg-btn" data-chart-mode="daily" type="button" aria-pressed="false">일별 · 예측</button>
               </div>
             </div>
 
+            <div class="dose-summary" id="doseSummary" hidden>
+              <p class="dose-now" id="doseNow"></p>
+              <p class="dose-total"><span id="doseTotal"></span> <span class="dose-delta" id="doseChange" hidden></span></p>
+              <p class="dose-legend" id="doseLegend"><span class="dose-key" aria-hidden="true"></span>투약한 날 측정<span class="dose-key is-other" aria-hidden="true"></span>다른 날 측정</p>
+            </div>
+
             <div class="card-toolbar">
-              <div class="pill-group" role="group" aria-label="조회 기간">
+              <div class="range-slot" id="weightRangeSlot">
+              <div class="pill-group" id="rangeGroup" role="group" aria-label="조회 기간">
                 <button class="pill-btn" data-range="30" type="button" aria-pressed="false">1개월</button>
                 <button class="pill-btn is-active" data-range="90" type="button" aria-pressed="true">3개월</button>
                 <button class="pill-btn" data-range="180" type="button" aria-pressed="false">6개월</button>
                 <button class="pill-btn" data-range="all" type="button" aria-pressed="false">전체</button>
+              </div>
               </div>
               <div class="inline-legend" id="weightDailyLegend" hidden>
                 <span class="legend-item"><span class="legend-swatch legend-swatch--actual"></span>실측</span>
@@ -166,7 +176,9 @@
               <canvas id="weightChart" aria-label="체중 추이 차트" role="img"></canvas>
               <p class="chart-notice" id="chartNotice" role="status" hidden></p>
             </div>
+            <ul class="dose-list" id="doseList" aria-label="용량 구간별 체중 변화" hidden></ul>
           </section>
+          <!-- 용량별 보기 끝 -->
 
           <!-- L2 좌 2: 예상 체중 (헤더 시나리오 토글 통합) -->
           <section class="card forecast-card">
@@ -240,6 +252,9 @@
                 <span class="legend-item"><span class="legend-swatch legend-swatch--fat"></span>체지방</span>
               </div>
             </div>
+
+            <!-- 용량별 탭에서는 app.js가 기간 버튼(#rangeGroup)을 이 자리로 옮긴다. -->
+            <div class="range-slot" id="bodyRangeSlot" hidden></div>
 
             <div class="bodycomp-metrics">
               <div class="bodycomp-metric">
@@ -464,10 +479,11 @@
   <script async id="chartLib" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js" integrity="sha384-tgbB5AKnszdcfwcZtTfuhR3Ko1XZdlDfsLtkxiiAZiVkkXCkFmp+FQFh+V/UTo54" crossorigin="anonymous" onerror="this.dataset.failed='true'"></script>
   <script defer src="../vault/vault-core.js?v=2"></script>
   <script defer src="../vault/vault.js?v=2"></script>
-  <script defer src="./app.helpers.js?v=20261214a"></script>
-  <script defer src="./app.js?v=20261214a"></script>
-  <script defer src="./enhancements.js?v=20261214a"></script>
-  <script defer src="./private-log.js?v=20261214a"></script>
+  <script defer src="./app.helpers.js?v=20261216a"></script>
+  <script defer src="./dose-trend.js?v=20261216a"></script>
+  <script defer src="./app.js?v=20261216a"></script>
+  <script defer src="./enhancements.js?v=20261216a"></script>
+  <script defer src="./private-log.js?v=20261216a"></script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));}</script>
 </body>
 </html>
