@@ -244,7 +244,20 @@ body {
     display: none;
   }
 
+  /* "동기화" 앞말은 화면에서만 숨기고 낭독기에는 남긴다. */
+  .sync-prefix {
+    position: absolute;
+    display: inline;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
   .topbar {
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
 
@@ -258,11 +271,7 @@ body {
 
   .sync-text {
     flex-wrap: nowrap;
-    word-break: keep-all;
-  }
-
-  .topbar[data-sync="long"] {
-    flex-wrap: wrap;
+    white-space: nowrap;
   }
 
   .topbar[data-sync="long"] .sync-pill {
@@ -274,6 +283,13 @@ body {
 
   .topbar[data-sync="long"] .sync-text {
     display: block;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .topbar[data-sync="long"] .sync-cov {
+    color: inherit;
   }
 
   .topbar[data-sync="long"] .sync-dot {
@@ -289,6 +305,15 @@ body {
 
   .vault-lock-btn {
     padding: 0 10px;
+  }
+}
+
+/* 제목과 버튼 옆에 시각이 한 줄로 들어가지 않는 폭에서는 늘 아래 줄에 쓴다. */
+@media (max-width: 359px) {
+  .sync-pill {
+    order: 1;
+    flex-basis: 100%;
+    text-align: left;
   }
 }
 
@@ -383,13 +408,14 @@ body {
   color: #FFFFFF;
 }
 
-/* Segmented control (주간 추이 / 일별·예측, 낙관·기준·보수) */
+/* Segmented control (용량별 / 주간 / 일별 · 예측, 낙관 / 기준 / 보수) */
 .seg {
   display: inline-flex;
   align-items: center;
   padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--surface-subtle);
+  flex-wrap: wrap;
   gap: 2px;
 }
 
@@ -481,6 +507,7 @@ body {
 
 .hero-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
@@ -513,7 +540,7 @@ body {
   font-weight: 500;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  word-break: keep-all;
 }
 
 .hero-last strong {
@@ -560,9 +587,10 @@ body {
   margin-left: 4px;
 }
 
+/* 네 칸을 같은 폭으로 한 줄에 둔다. 글자를 키워 들어가지 않으면 다음 줄로 넘긴다. */
 .hero-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(min-content, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3) var(--space-2);
 }
 
@@ -626,6 +654,8 @@ body {
 }
 
 .hero-metric {
+  flex: 1 1 0;
+  min-width: min-content;
   gap: 0;
   word-break: keep-all;
 }
@@ -638,8 +668,8 @@ body {
 
 /* 네 칸이 한 줄에 들어가지 않는 폭에서는 2×2로 둔다. */
 @media (max-width: 359px) {
-  .hero-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .hero-metric {
+    flex-basis: 40%;
   }
 }
 
@@ -662,7 +692,7 @@ body {
 }
 
 .hero-progress-end {
-  white-space: nowrap;
+  word-break: keep-all;
 }
 
 .hero-progress-meta strong {
@@ -723,8 +753,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 달성한 눈금은 같은 색 막대 위에 놓인다. 카드 바탕색 테두리로 떼어 보이게 한다. */
 .progress-pin[data-reached="true"] .progress-pin-tick {
   background: var(--primary);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 
 .progress-pin[data-reached="true"] .progress-pin-label {
@@ -734,13 +766,14 @@ body {
 /* ====================== INSIGHT & DOSE STATUS ====================== */
 .insight-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
 }
 
 .insight-body {
-  min-width: 0;
+  min-width: min-content;
   flex: 1;
 }
 
@@ -813,11 +846,6 @@ body {
   margin-bottom: var(--space-3);
 }
 
-.private-brief-more {
-  min-height: 36px;
-  padding: 0 var(--space-3);
-}
-
 .dose-status {
   margin: 0;
 }
@@ -851,6 +879,8 @@ body {
   font-weight: 600;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .dose-status dd strong,
@@ -1113,7 +1143,7 @@ body {
 .dose-legend,
 .weight-trend-card[data-view="dose"] .chart-readout {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 0;
@@ -1129,6 +1159,15 @@ body {
   white-space: pre;
 }
 
+.dose-legend {
+  gap: 0 14px;
+}
+
+.dose-legend-item {
+  display: inline-flex;
+  align-items: center;
+}
+
 .dose-key {
   flex: none;
   width: 8px;
@@ -1141,7 +1180,6 @@ body {
 .dose-key.is-other {
   width: 5px;
   height: 5px;
-  margin-left: 14px;
   background: var(--text-secondary);
   opacity: 0.55;
 }
@@ -1161,7 +1199,15 @@ body {
   height: 250px;
 }
 
+/* 행마다 열 폭이 달라지지 않게 열은 목록이 정하고 행은 이어받는다(subgrid). */
+.weight-trend-card {
+  container-type: inline-size;
+}
+
 .dose-list {
+  display: grid;
+  grid-template-columns: 12px minmax(52px, auto) minmax(0, 1fr) auto;
+  gap: 0 10px;
   list-style: none;
   margin: var(--space-3) 0 0;
   padding: 0;
@@ -1170,7 +1216,9 @@ body {
 
 .dose-row {
   display: grid;
+  grid-column: 1 / -1;
   grid-template-columns: 12px minmax(52px, auto) minmax(0, 1fr) auto;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 0 10px;
   min-height: 48px;
@@ -1216,7 +1264,7 @@ body {
   color: var(--text-secondary);
 }
 
-.dose-span > span {
+.dose-sep {
   white-space: pre;
 }
 
@@ -1245,14 +1293,20 @@ body {
   color: var(--text-secondary);
 }
 
-/* 좁은 폭에서는 시작 → 끝 체중을 용량 아래 줄로 내린다. */
 @media (max-width: 379px) {
   .weight-trend-card .seg-btn {
     padding-inline: 8px;
   }
+}
+
+/* 좁은 폭(휴대폰 380px 미만)에서는 시작 → 끝 체중을 용량 아래 줄로 내린다.
+   기준이 em이라 글자를 키운 화면에서도 같은 배치로 바뀐다. */
+@container (max-width: 21.8em) {
+  .dose-list {
+    grid-template-columns: 12px auto minmax(0, 1fr) auto;
+  }
 
   .dose-row {
-    grid-template-columns: 12px auto minmax(0, 1fr) auto;
     padding: 8px 0;
   }
 
@@ -1289,6 +1343,14 @@ body {
 
   .dose-change {
     grid-area: 1 / 4 / span 2 / auto;
+  }
+}
+
+/* 글자를 크게 키워 한 줄에 다 들어가지 않으면 변화량도 아래 줄로 내린다. */
+@container (max-width: 15em) {
+  .dose-change {
+    grid-area: 3 / 2 / auto / span 3;
+    align-items: flex-start;
   }
 }
 
@@ -1339,10 +1401,15 @@ body {
 }
 
 .forecast-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
+}
+
+/* 세 칸을 같은 폭으로 둔다. 글자를 키우면 다음 줄로 넘긴다. */
+.forecast-metric {
+  flex: 1 1 5em;
 }
 
 .scenario-compare {
