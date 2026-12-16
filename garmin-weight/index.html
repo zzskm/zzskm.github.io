@@ -126,7 +126,7 @@
             <div class="dose-summary" id="doseSummary" hidden>
               <p class="dose-now" id="doseNow"></p>
               <p class="dose-total"><span id="doseTotal"></span> <span class="dose-delta" id="doseChange" hidden></span></p>
-              <p class="dose-legend" id="doseLegend"><span class="dose-key" aria-hidden="true"></span>투약한 날 측정<span class="dose-key is-other" aria-hidden="true"></span>다른 날 측정</p>
+              <p class="dose-legend" id="doseLegend"><span class="dose-legend-item"><span class="dose-key" aria-hidden="true"></span>투약한 날 측정</span> <span class="dose-legend-item"><span class="dose-key is-other" aria-hidden="true"></span>다른 날 측정</span></p>
             </div>
 
             <div class="card-toolbar">
@@ -152,7 +152,7 @@
               <canvas id="weightChart" aria-label="체중 추이 차트" role="img"></canvas>
               <p class="chart-notice" id="chartNotice" role="status" hidden></p>
             </div>
-            <ul class="dose-list" id="doseList" aria-label="용량 구간별 체중 변화" hidden></ul>
+            <ul class="dose-list" id="doseList" role="list" aria-label="용량 구간별 체중 변화" hidden></ul>
           </section>
           <!-- 용량별 보기 끝 -->
         </div>
@@ -291,7 +291,7 @@
             </div>
 
             <p class="card-subtext" id="scenarioAssumption">현재 페이스 유지</p>
-            <p class="card-subtext forecast-eta" id="etaSubRow" hidden>목표 도달 예상 · <span id="etaSub"></span></p>
+            <p class="card-subtext forecast-eta" id="etaSubRow" hidden>목표 도달 예상(기준) · <span id="etaSub"></span></p>
 
             <div id="predictionGuard" class="prediction-guard" hidden>
               <div class="prediction-guard-head">
