@@ -370,3 +370,248 @@ test('analyze도 옮겨 둔 인바디 기록을 합친다', () => {
   assert.equal(a.inbody.count, 2);
   assert.equal(a.inbody.earlier.length, 2);
 });
+
+// ---------- 화면 쪽: 이벤트, 잠금, 다시 받기 ----------
+// 이 파일이 쓰는 만큼만 흉내 낸 DOM과 Vault로 init()부터 돌린다. 메모·요약은 지어낸 것이다.
+class FakeNode {
+  constructor(tag = 'div') {
+    Object.assign(this, { tag, children: [], dataset: {}, listeners: {}, hidden: false, className: '', value: '', own: '', checked: false });
+  }
+
+  get textContent() { return this.own + this.children.map((c) => c.textContent).join(' '); }
+
+  set textContent(text) { this.children = []; this.own = String(text); }
+
+  append(...nodes) { this.children.push(...nodes); }
+
+  replaceChildren(...nodes) { this.own = ''; this.children = nodes; }
+
+  contains(node) { return this === node || this.children.some((c) => c.contains(node)); }
+
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+
+  fire(type, event = {}) { for (const fn of this.listeners[type] || []) fn({ preventDefault() {}, ...event }); }
+}
+
+const PAGE_IDS = ['privateLog', 'privateLogVaultGate', 'privateLogForm', 'privateLogInput', 'privateLogRemember', 'privateLogView', 'privateLogAnalysis',
+  'privateLogList', 'privateLogEmpty', 'privateLogLock', 'privateLogMessage', 'privateBrief', 'inbodyPanel', 'inbodyBody', 'inbodyEyebrow', 'inbodyVerdict', 'chartLib'];
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((done) => setImmediate(done)); };
+const DOSED = [...weekly(2.5, 14, 28), { id: 80, date: iso(20), title: '인바디', content: '체중 84.0kg / 골격근 30.2kg / 체지방률 35.9%' }];
+const sealed = (notes) => ({ v: 2, alg: 'A256GCM', payload: { v: 1, notes } });
+
+// answer(url)은 응답(값 또는 Promise)이나 null(끝나지 않는 요청)이다. 요약 요청에 답하는 app.js의 몫은 summary로 흉내 낸다.
+function openPage({ today = iso(34), unlocked = true, answer, summary = null, saved = {} } = {}) {
+  const nodes = Object.fromEntries(PAGE_IDS.map((id) => [id, new FakeNode()]));
+  const app = new FakeNode();
+  const win = new EventTarget();
+  const sent = [];
+  for (const type of ['summary-request', 'dose-ready']) win.addEventListener(`garmin-weight:${type}`, (e) => sent.push(e.detail?.reason || type));
+  if (summary) {
+    win.addEventListener('garmin-weight:summary-request', () => win.dispatchEvent(new CustomEvent('garmin-weight:summary-ready', { detail: { summary } })));
+  }
+  const requests = [];
+  const timers = [];
+  const page = { nodes, app, win, sent, requests, timers, mounts: 0, unlocked, lockError: 'locked' };
+  const fetch = (url, { signal } = {}) => {
+    const request = { url: url.split('?')[0], signal };
+    requests.push(request);
+    const body = answer(request.url, requests);
+    const response = (value) => (value === undefined ? { ok: false, status: 404 } : { ok: true, status: 200, json: async () => value });
+    return new Promise((resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      if (body !== null) Promise.resolve(body).then((value) => resolve(response(value)));
+    });
+  };
+  const store = (items) => ({ getItem: (k) => items[k] ?? null, setItem: (k, v) => { items[k] = v; }, removeItem: (k) => { delete items[k]; } });
+  const FixedDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [`${today}T12:00:00+09:00`])); }
+  };
+  win.Vault = {
+    ready: async () => {},
+    isUnlocked: () => page.unlocked,
+    message: (error) => `안내:${error.code}`,
+    lock: () => { page.unlocked = false; win.dispatchEvent(new CustomEvent('vault:change', { detail: { type: 'lock', local: true } })); },
+    decryptEnvelope: async (raw) => {
+      if (!page.unlocked) throw Object.assign(new Error('vault'), { name: 'VaultError', code: page.lockError });
+      return raw.payload;
+    },
+    mountEntry: (container, { message }) => {
+      page.mounts += 1;
+      const form = new FakeNode('form');
+      form.textContent = message;
+      container.replaceChildren(form);
+      return { form, setMessage: (text) => { form.textContent = text; } };
+    },
+  };
+  const sandbox = vm.createContext({
+    window: win, crypto: webcrypto, atob, TextEncoder, TextDecoder, Uint8Array, Date: FixedDate, CustomEvent, AbortController, fetch,
+    localStorage: store(saved), sessionStorage: store({}), setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].fn = null; },
+    document: { readyState: 'interactive', documentElement: {}, getElementById: (id) => nodes[id] || null, querySelector: () => app, createElement: (tag) => new FakeNode(tag) },
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+  });
+  for (const file of ['app.helpers.js', 'dose-trend.js', 'private-log.js']) {
+    vm.runInContext(readFileSync(new URL(`../garmin-weight/${file}`, import.meta.url), 'utf8'), sandbox);
+  }
+  page.emit = (type, detail) => win.dispatchEvent(new CustomEvent(type, { detail }));
+  page.run = (ms) => { for (const timer of timers) if (timer.ms === ms && timer.fn) { const { fn } = timer; timer.fn = null; fn(); } };
+  page.notes = () => requests.filter((r) => r.url.includes('private.enc.json')).length;
+  page.left = () => ['privateBrief', 'privateLogAnalysis', 'privateLogList', 'inbodyEyebrow', 'inbodyBody', 'inbodyVerdict'].filter((id) => nodes[id].textContent !== '');
+  return page;
+}
+const summary35 = summaryOf(35, plateauTrend);
+const serve = (notes) => (url) => (url.includes('private') ? sealed(notes) : undefined);
+
+test('요약보다 늦게 와도 요약을 되받아 그리고, 메모는 한 번만 받는다', async () => {
+  const page = openPage({ answer: serve(DOSED), summary: summary35 });
+  await settle();
+  assert.equal(page.sent.filter((s) => s === 'summary-request').length, 1);
+  assert.equal(page.sent.at(-1), 'ready');
+  assert.equal(page.nodes.privateBrief.hidden, false);
+  assert.equal(page.notes(), 1);
+  // 저장본 다음에 새 요약이 와도 방금 받은 메모를 다시 받지 않는다.
+  page.emit('garmin-weight:summary-ready', { summary: summary35 });
+  await settle();
+  assert.equal(page.notes(), 1);
+});
+
+test('만료로 잠기면 vault:change가 없어도 지우고, 코드를 다시 넣으면 열린다', async () => {
+  const page = openPage({ answer: serve(DOSED), summary: summary35 });
+  await settle();
+  assert.deepEqual(page.left(), ['privateBrief', 'privateLogAnalysis', 'privateLogList', 'inbodyEyebrow', 'inbodyBody', 'inbodyVerdict']);
+  page.unlocked = false;
+  page.emit('garmin-weight:locked');
+  assert.deepEqual(page.left(), []);
+  assert.equal(page.sent.at(-1), 'locked');
+  assert.equal(page.mounts, 1);
+  page.unlocked = true;
+  page.emit('vault:change', { type: 'change', local: true });
+  await settle();
+  assert.equal(page.notes(), 2);
+  assert.equal(page.nodes.privateBrief.hidden, false);
+  assert.equal(page.nodes.privateLogVaultGate.hidden, true);
+  assert.match(page.nodes.inbodyEyebrow.textContent, /1회 측정/);
+});
+
+test('직접 잠그면 두 이벤트가 모두 와도 코드 입력 칸은 한 번만 만든다', async () => {
+  const page = openPage({ answer: serve(DOSED), summary: summary35 });
+  await settle();
+  // app.js는 vault:change를 듣고 garmin-weight:locked를 보낸다.
+  page.win.addEventListener('vault:change', () => page.emit('garmin-weight:locked'));
+  page.nodes.privateLogLock.fire('click');
+  assert.deepEqual(page.left(), []);
+  assert.equal(page.mounts, 1);
+});
+
+test('메모를 열다가 열쇠가 바뀐 것이 드러나면 뒤따르는 잠금이 안내를 지우지 않는다', async () => {
+  const page = openPage({
+    summary: summary35,
+    answer: () => {  // 메모를 받는 사이에 열쇠가 바뀐다.
+      page.unlocked = false;
+      page.lockError = 'stale';
+      return sealed(DOSED);
+    },
+  });
+  await settle();
+  assert.equal(page.nodes.privateLogVaultGate.textContent, '안내:stale');
+  page.emit('garmin-weight:locked');
+  page.emit('vault:change', { type: 'lock' });
+  assert.equal(page.nodes.privateLogVaultGate.textContent, '안내:stale');
+  assert.equal(page.mounts, 1);
+});
+
+test('옛 비밀번호 형식의 기록은 화면이 잠겨도 그대로 열려 있고, 여는 중이어도 끝까지 연다', async () => {
+  const saved = { 'gw-private-log-key': FIXTURE.passphrase };
+  const page = openPage({ unlocked: false, answer: (url) => (url.includes('private') ? FIXTURE.envelope : undefined), saved });
+  await new Promise((done) => setImmediate(done));
+  page.emit('garmin-weight:locked');  // 잠긴 채 열린 화면이 보낸다
+  for (let i = 0; i < 500 && !page.nodes.privateLogList.children.length; i += 1) await new Promise((done) => setTimeout(done, 10));
+  assert.equal(page.nodes.privateLogList.children.length, FIXTURE.payload.notes.length);
+  page.emit('garmin-weight:locked');
+  assert.equal(page.nodes.privateLogList.children.length, FIXTURE.payload.notes.length);
+  assert.equal(saved['gw-private-log-key'], FIXTURE.passphrase);
+});
+
+test('Chart.js가 뒤늦게 살아나면 chart-ready에서 표시를 한 번만 등록하고 다시 그린다', async () => {
+  const page = openPage({ answer: serve(DOSED), summary: summary35 });
+  await settle();
+  const calls = { register: 0, update: 0 };
+  page.win.Chart = { register: () => { calls.register += 1; }, getChart: () => ({ update: () => { calls.update += 1; } }) };
+  page.emit('garmin-weight:chart-ready');
+  page.run(0);
+  assert.equal(calls.register, 1);
+  assert.ok(calls.update >= 1);
+  page.emit('garmin-weight:chart-ready');
+  page.run(0);
+  assert.equal(calls.register, 1);
+});
+
+test('메모 요청이 멈추면 10초에 그만두고, 새로고침은 앞 요청을 버리고 새로 받는다', async () => {
+  let stuck = true;
+  const page = openPage({ answer: (url) => (url.includes('private') ? (stuck ? null : sealed(DOSED)) : undefined), summary: summary35 });
+  await settle();
+  assert.equal(page.notes(), 1);
+  // 저장본 다음의 요약처럼 사용자가 누르지 않은 것은 앞 요청을 기다린다.
+  page.emit('garmin-weight:summary-ready', { summary: summary35 });
+  assert.equal(page.notes(), 1);
+  stuck = false;
+  page.app.dataset.busy = 'true';
+  page.emit('garmin-weight:summary-ready', { summary: summary35 });
+  await settle();
+  assert.equal(page.requests[0].signal.aborted, true);
+  assert.equal(page.notes(), 2);
+  assert.equal(page.sent.at(-1), 'ready');
+
+  const slow = openPage({ answer: () => null, summary: summary35 });
+  await settle();
+  slow.run(10000);
+  await settle();
+  assert.equal(slow.requests[0].signal.aborted, true);
+  assert.equal(slow.sent.at(-1), 'failed');
+});
+
+test('비밀번호로 여는 중에는 새로고침이 앞 요청을 버리지 않는다', async () => {
+  const page = openPage({ unlocked: false, answer: () => null, summary: summary35, saved: { 'gw-private-log-key': 'x' } });
+  await settle();
+  assert.equal(page.notes(), 1);
+  page.unlocked = true;
+  page.app.dataset.busy = 'true';
+  page.emit('garmin-weight:summary-ready', { summary: summary35 });
+  page.emit('garmin-weight:summary-ready', { summary: summary35 });
+  assert.equal(page.notes(), 1);
+  assert.equal(page.requests[0].signal.aborted, false);
+});
+
+test('요약과 메모가 함께 실패한 뒤의 새로고침은 첫 요약이어도 메모를 다시 받는다', async () => {
+  let online = false;
+  const page = openPage({ answer: (url) => (url.includes('private') && online ? sealed(DOSED) : undefined) });
+  await settle();
+  assert.equal(page.sent.at(-1), 'failed');
+  online = true;
+  page.app.dataset.busy = 'true';
+  page.emit('garmin-weight:summary-ready', { summary: summary35 });
+  await settle();
+  assert.equal(page.notes(), 2);
+  assert.equal(page.sent.at(-1), 'ready');
+});
+
+test('4주가 차는 날: 요약이 그날까지 오지 않았으면 날짜 대신 다음 동기화 때 반영이라고 쓴다', async () => {
+  const brief = async (days, today) => {
+    const page = openPage({ answer: serve(weekly(2.5, 14, 35)), summary: summaryOf(days, plateauTrend), today });
+    await settle();
+    return page.nodes.privateBrief.textContent;
+  };
+  // 투약 시작은 14일째, 4주가 차는 날은 42일째(2월 12일)다.
+  assert.equal(iso(42), '2030-02-12');
+  assert.match(await brief(41, iso(41)), /현재 용량 4주 이상\(2월 12일부터\)/);
+  const onTheDay = await brief(42, iso(42));  // 요약은 41일째까지
+  assert.match(onTheDay, /4개 중 2개 충족/);
+  assert.match(onTheDay, /현재 용량 4주 이상\(다음 동기화 때 반영\)/);
+  assert.match(await brief(42, iso(44)), /현재 용량 4주 이상\(다음 동기화 때 반영\)/);
+  // 요약이 그날까지 오면 판정이 충족으로 바뀌고 문구가 사라진다.
+  const synced = await brief(43, iso(42));
+  assert.match(synced, /4개 중 3개 충족/);
+  assert.doesNotMatch(synced, /4주 이상/);
+  const a = plain(analyze(summaryOf(42, plateauTrend), weekly(2.5, 14, 35), iso(42)));
+  assert.equal(a.asOf, iso(42));
+  assert.equal(a.checks.find((c) => c.key === 'weeks').ok, false);
+});
