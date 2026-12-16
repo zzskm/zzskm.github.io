@@ -158,7 +158,8 @@
 
     const lastVal = last ? last.valueKg : null;
     const progressKg = Number.isFinite(trendKg) ? trendKg : lastVal;
-    setText('currentWeight', fmtKgBare(current.weightKg));
+    // 용량별 보기의 '지금 체중'과 어긋나지 않게 0.1 kg로 먼저 반올림한다(84.35.toFixed(1)은 84.3이다).
+    setText('currentWeight', fmtKgBare(Number.isFinite(current.weightKg) ? Math.round(current.weightKg * 10) / 10 : null));
     setText('trendWeight', Number.isFinite(trendKg) ? `${trendKg.toFixed(1)} kg` : '–');
 
     // BMI: 백엔드 current.bmi 우선, 없으면 config.heightCm으로 계산
@@ -167,26 +168,28 @@
     setText('bmiValue', Number.isFinite(bmiVal) ? bmiVal.toFixed(1) : '–');
     setText('bmiLabel', bmiLabel(bmiVal));
 
-    setText('heroWeeklyChange', Number.isFinite(weeklyChange) ? `${fmtWeekly(weeklyChange)} kg/주` : '–');
+    setText('heroWeeklyChange', Number.isFinite(weeklyChange) ? `${fmtWeekly(weeklyChange)} kg` : '–');
     {
       const remaining = s.goal?.remainingKg;
       setText('toTarget', !Number.isFinite(remaining) ? '–' : remaining <= 0 ? '도달' : `${remaining.toFixed(1)} kg`);
       let subText = '';
       if (checkpointKg !== null && Number.isFinite(progressKg) && target !== null && checkpointKg > target) {
         if (progressKg > checkpointKg) {
-          subText = `1차(${fmtKgBare(checkpointKg)}kg)까지 ${(progressKg - checkpointKg).toFixed(1)} kg`;
+          subText = `1차까지 ${(progressKg - checkpointKg).toFixed(1)}`;
         } else if (Number.isFinite(remaining) && remaining > 0) {
-          subText = `1차 ${fmtKgBare(checkpointKg)} kg 달성`;
+          subText = '1차 달성';
         } else if (extendedTargetKg !== null) {
-          subText = `2차 확장 ${fmtKgBare(extendedTargetKg)} kg 검토`;
+          subText = `2차 ${fmtKgBare(extendedTargetKg)} 검토`;
         }
       } else if (Number.isFinite(remaining) && remaining <= 0 && extendedTargetKg !== null) {
-        subText = `2차 확장 ${fmtKgBare(extendedTargetKg)} kg 검토`;
+        subText = `2차 ${fmtKgBare(extendedTargetKg)} 검토`;
       }
       setText('toTargetSub', subText);
     }
 
     setText('etaValue', fmtEta(s.goal));
+    const etaAfter = el('etaAfter');
+    if (etaAfter) etaAfter.hidden = !(s.goal?.etaStatus === 'date' && s.goal.etaDays > 0);
     {
       const etaDate = s.goal?.etaDate ? fmtDateShort(s.goal.etaDate, referenceDate()) : null;
       const parts = [etaDate, etaDate ? fmtEtaRange(s.goal) : null];
@@ -205,7 +208,10 @@
       ) {
         parts.push(`1차 ${fmtEta({ etaStatus: 'date', etaDays: s.goal.checkpointEtaDays })}`);
       }
-      setText('etaSub', parts.filter(Boolean).join(' · '));
+      const etaText = parts.filter(Boolean).join(' · ');
+      setText('etaSub', etaText);
+      const etaRow = el('etaSubRow');
+      if (etaRow) etaRow.hidden = !etaText;
     }
 
     // 마지막 측정 경과일 & stale Guardrail 처리
@@ -256,9 +262,9 @@
       const totalKg = startVal - target;
       const done = startVal - progressKg;
       const pctGoal = progressKg <= target ? 100 : (totalKg > 0 ? Math.max(0, Math.min(100, (done / totalKg) * 100)) : 0);
-      setText('heroProgressStart', `시작 ${fmtKgBare(startVal)} kg`);
+      setText('heroProgressStart', `시작 ${fmtKgBare(startVal)}`);
       setText('heroProgressTarget', `목표 ${fmtKgBare(target)} kg`);
-      setText('heroProgressDelta', `누적 ${done >= 0 ? '−' : '+'}${Math.abs(done).toFixed(1)} kg`);
+      setText('heroProgressDelta', `${done >= 0 ? '−' : '+'}${Math.abs(done).toFixed(1)} kg`);
       setText('goalProgressBig', `${pctGoal.toFixed(0)}% 달성`);
       if (fillNode) fillNode.style.transform = `scaleX(${(pctGoal / 100).toFixed(4)})`;
       if (barNode) barNode.setAttribute('aria-valuenow', String(Math.round(pctGoal)));
@@ -275,9 +281,9 @@
         }
       }
     } else {
-      setText('heroProgressStart', Number.isFinite(startVal) ? `시작 ${fmtKgBare(startVal)} kg` : '시작 –');
+      setText('heroProgressStart', Number.isFinite(startVal) ? `시작 ${fmtKgBare(startVal)}` : '시작 –');
       setText('heroProgressTarget', Number.isFinite(target) ? `목표 ${fmtKgBare(target)} kg` : '목표 –');
-      setText('heroProgressDelta', '누적 –');
+      setText('heroProgressDelta', '–');
       setText('goalProgressBig', '–');
       if (fillNode) fillNode.style.transform = 'scaleX(0)';
       if (barNode) barNode.setAttribute('aria-valuenow', '0');
@@ -1531,17 +1537,24 @@
   }
 
   // ====================== SYNC PILL & CHART CDN LOADER ======================
-  function renderSyncPill({ text, cov = '', extra = '', warn = false, title = '' }) {
+  // .sync-extra로 감싼 글자는 휴대폰에서 숨긴다(style.css).
+  function renderSyncPill({ prefix = '', text, cov = '', extra = '', warn = false, title = '' }) {
     const pill = el('lastSync');
     const host = pill?.querySelector('.sync-text');
     if (!pill || !host) return;
     pill.dataset.tone = warn ? 'warn' : '';
     const dot = makeEl('span', 'sync-dot');
     dot.dataset.tone = warn ? 'warn' : '';
-    const nodes = [dot, document.createTextNode(text)];
-    if (cov) nodes.push(makeEl('span', 'sync-cov', cov));
+    const main = makeEl('span', 'sync-main');
+    if (prefix) main.append(makeEl('span', 'sync-extra', prefix));
+    main.append(text);
+    const nodes = [dot, main];
+    if (cov) nodes.push(makeEl('span', 'sync-cov sync-extra', cov));
     if (extra) nodes.push(document.createTextNode(extra));
     host.replaceChildren(...nodes);
+    // 경고 문구가 붙어 길어지면 휴대폰에서는 제목과 버튼 아래 줄로 내린다.
+    const topbar = pill.closest('.topbar');
+    if (topbar) topbar.dataset.sync = extra || text.length > 20 ? 'long' : '';
     if (title) pill.title = title;
     else pill.removeAttribute('title');
   }
@@ -1559,7 +1572,7 @@
     const stale = Number.isFinite(daysSince) && daysSince >= STALE_MEASUREMENT_DAYS;
     const lowCoverage = cov && cov.last30Pct < 70;
     const syncText = syncAgeHours != null
-      ? `동기화 ${syncAt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+      ? syncAt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
       : '데이터 로드됨';
     const notes = [];
     if (offlineCopy) notes.push('새 요약을 받지 못해 이 기기에 저장된 마지막 요약을 보여 줍니다.');
@@ -1569,6 +1582,7 @@
 
     const isWarn = Boolean(syncLate || stale || offlineCopy || lowCoverage || failedItems.length);
     renderSyncPill({
+      prefix: syncAgeHours != null ? '동기화 ' : '',
       text: syncText,
       cov: cov ? ` · 측정 ${cov.last30Measured}/${cov.last30Total}일` : '',
       extra: (offlineCopy ? ' · 오프라인 사본' : '')
