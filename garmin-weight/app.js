@@ -51,6 +51,7 @@
     fmtWeekly,
     endpointLabels,
     modelLabel,
+    todayKst,
     measurementAgeDays,
     fmtDate,
     fmtDateShort,
@@ -72,6 +73,9 @@
     milestoneInsight,
     bodyCompositionBreakdown,
   } = window.GWAppHelpers;
+
+  // 측정값과 주간 평균은 0.1 kg로 먼저 반올림해 쓴다. 84.35.toFixed(1)은 84.3이라 요약·용량별 보기의 84.4와 어긋난다.
+  const fmtMeasured = (kg) => fmtKgBare(Number.isFinite(kg) ? Math.round(kg * 10) / 10 : null);
 
   const prefersReducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
@@ -160,8 +164,7 @@
 
     const lastVal = last ? last.valueKg : null;
     const progressKg = Number.isFinite(trendKg) ? trendKg : lastVal;
-    // 용량별 보기의 '지금 체중'과 어긋나지 않게 0.1 kg로 먼저 반올림한다(84.35.toFixed(1)은 84.3이다).
-    setText('currentWeight', fmtKgBare(Number.isFinite(current.weightKg) ? Math.round(current.weightKg * 10) / 10 : null));
+    setText('currentWeight', fmtMeasured(current.weightKg));
     setText('trendWeight', Number.isFinite(trendKg) ? `${trendKg.toFixed(1)} kg` : '–');
 
     // BMI: 백엔드 current.bmi 우선, 없으면 config.heightCm으로 계산
@@ -213,7 +216,7 @@
       const etaText = parts.filter(Boolean).join(' · ');
       setText('etaSub', etaText);
       const etaRow = el('etaSubRow');
-      if (etaRow) etaRow.hidden = !etaText;
+      if (etaRow) etaRow.hidden = !etaText || etaStatus === 'reached';
     }
 
     // 마지막 측정 경과일 & stale Guardrail 처리
@@ -505,7 +508,7 @@
       const has = Number.isFinite(p.valueKg);
       const dot = document.createElement('span');
       dot.className = has ? (p.date === latestIso ? 'dot-cell has-today' : 'dot-cell has') : 'dot-cell';
-      const label = `${p.date}${has ? ` · ${p.valueKg.toFixed(1)} kg` : ' · 기록 없음'}`;
+      const label = `${p.date}${has ? ` · ${fmtMeasured(p.valueKg)} kg` : ' · 기록 없음'}`;
       dot.setAttribute('role', 'img');
       dot.setAttribute('aria-label', label);
       dot.title = label;
@@ -787,7 +790,7 @@
       const lastVal = typeof lastRaw === 'object' ? lastRaw?.y : lastRaw;
       let pillLeft = Infinity;
       if (lastPt && Number.isFinite(lastVal)) {
-        const text = lastVal.toFixed(1);
+        const text = fmtMeasured(lastVal);
         ctx.font = `700 12px ${THEME.font}`;
         const textW = ctx.measureText(text).width;
         const padX = 9;
@@ -827,7 +830,7 @@
         const raw = dataset.data[i];
         const val = typeof raw === 'object' ? raw?.y : raw;
         if (!pt || !Number.isFinite(val)) continue;
-        const text = val.toFixed(1);
+        const text = fmtMeasured(val);
         const w = ctx.measureText(text).width;
         const leftEdge = pt.x - w / 2;
         const rightEdge = pt.x + w / 2;
@@ -918,7 +921,7 @@
       const idx = Number.isInteger(indexOrPoint) ? Math.max(0, Math.min(weeks.length - 1, indexOrPoint)) : weeks.length - 1;
       const w = weeks[idx];
       const rangeStr = `${fmtDateShort(w.weekStart, referenceDate())}~${fmtDateShort(w.weekEnd, referenceDate())}`;
-      const items = [{ label: w.isCurrent ? '이번 주 평균' : '주간 평균', value: `${w.avgKg.toFixed(1)} kg`, tone: 'primary' }];
+      const items = [{ label: w.isCurrent ? '이번 주 평균' : '주간 평균', value: `${fmtMeasured(w.avgKg)} kg`, tone: 'primary' }];
       if (Number.isFinite(w.deltaPrevKg)) items.push({ label: '전주 대비', value: fmtSignedKg(w.deltaPrevKg) });
       items.push({ label: '측정', value: `${w.count}회` });
       renderReadoutBar('weightChartReadout', rangeStr, items);
@@ -939,7 +942,7 @@
     const dateLabel = fmtDate(dayIso(chosen), referenceDate());
     const items = [];
     if (Number.isFinite(rec.actual)) {
-      items.push({ label: rec.limited ? '실측(일부 반영)' : '실측', value: `${rec.actual.toFixed(1)} kg`, tone: rec.limited ? 'guard' : '' });
+      items.push({ label: rec.limited ? '실측(일부 반영)' : '실측', value: `${fmtMeasured(rec.actual)} kg`, tone: rec.limited ? 'guard' : '' });
     }
     if (Number.isFinite(rec.ewma)) items.push({ label: '추세', value: `${rec.ewma.toFixed(1)} kg`, tone: 'primary' });
     if (Number.isFinite(rec.pred)) {
@@ -960,6 +963,13 @@
   }
 
   function renderWeightChart(updateMode) {
+    const before = state.charts.weight;
+    drawWeightChart(updateMode);
+    // 차트를 새로 만들었으면 알린다. Chart.js가 늦게 왔어도 private-log.js가 이때 일별 차트의 표시를 얹는다.
+    if (state.charts.weight && state.charts.weight !== before) window.dispatchEvent(new CustomEvent('garmin-weight:chart-ready'));
+  }
+
+  function drawWeightChart(updateMode) {
     const canvas = el('weightChart');
     if (!canvas || !window.Chart || !state.summary) return;
     const s = state.summary;
@@ -1058,7 +1068,7 @@
         pointBorderColor: THEME.primary,
         pointBorderWidth: 2,
       }];
-      chart.canvas.setAttribute('aria-label', `주간 평균 체중 추이, ${fmtRangeLabel(state.range)}, 최근 주 평균 ${weeks[lastIdx].avgKg.toFixed(1)} kg`);
+      chart.canvas.setAttribute('aria-label', `주간 평균 체중 추이, ${fmtRangeLabel(state.range)}, 최근 주 평균 ${fmtMeasured(weeks[lastIdx].avgKg)} kg`);
       state.readoutData.weight = { mode: 'weekly', weeks };
       renderWeightReadoutAt(lastIdx);
       chart.update(updateMode);
@@ -1269,14 +1279,15 @@
     const bodySlot = el('bodyRangeSlot');
     if (!group || !weightSlot || !bodySlot) return;
     const slot = isDose ? bodySlot : weightSlot;
-    if (group.parentNode !== slot) {
-      const focused = group.contains(document.activeElement) ? document.activeElement : null;
-      slot.append(group);
-      focused?.focus({ preventScroll: true });
-    }
+    const focused = group.contains(document.activeElement) ? document.activeElement : null;
+    // 숨은 자리에서는 포커스를 받지 못하므로 자리를 먼저 보인 뒤 옮긴다.
     bodySlot.hidden = !isDose;
     const toolbar = weightSlot.closest('.card-toolbar');
     if (toolbar) toolbar.hidden = isDose;
+    if (group.parentNode !== slot) {
+      slot.append(group);
+      focused?.focus({ preventScroll: true });
+    }
   }
 
   function renderDoseSummary(trend, visible) {
@@ -1419,9 +1430,15 @@
       const right = isLast ? px + 5 : px + width / 2;
       const left = Math.min(Math.max(right - width, area.left + 2), chart.width - width);
       const gap = isLast ? 17 : 14;
-      ctx.fillText(text, left, y.getPixelForValue(point.y) + (side === 'above' ? -gap : gap));
+      const top = y.getPixelForValue(point.y) + (side === 'above' ? -gap : gap);
+      ctx.strokeText(text, left, top);
+      ctx.fillText(text, left, top);
     };
     ctx.save();
+    // 다른 날 점이나 가리킨 세로선과 겹쳐도 읽히게 바탕색 테두리를 두른다.
+    ctx.strokeStyle = view.colors.surface;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
     ctx.fillStyle = THEME.textPrimary;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -1446,8 +1463,8 @@
       const start = px - width / 2 < area.left ? Math.max(px, area.left) : px - width / 2;
       return { text, width, left: Math.min(start, chart.width - width) };
     };
-    const a = label(`${fmtDate(first.fromDate)} 첫 투약`, x.getPixelForValue(view.firstDoseX));
-    const b = label(last.isNow ? '지금' : fmtDate(last.date), x.getPixelForValue(dayNumber(last.date)));
+    const a = label(`${fmtDate(first.fromDate, view.trend.asOf)} 첫 투약`, x.getPixelForValue(view.firstDoseX));
+    const b = label(last.isNow ? '지금' : fmtDate(last.date, view.trend.asOf), x.getPixelForValue(dayNumber(last.date)));
     let overlap = a.left + a.width + 10 - b.left;
     if (overlap > 0) {
       const moved = Math.min(overlap, Math.max(0, a.left));
@@ -1938,6 +1955,8 @@
     // 기간 필터 필(1개월=30, 3개월=90, 6개월=180, 전체=all) -> 체중·체성분·감량 구성 동기화
     document.querySelectorAll('.pill-btn[data-range]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        // 주간·일별을 보며 기간을 고르면 그 탭을 고른 것이다. 늦게 온 메모가 화면을 바꾸지 않는다.
+        if (state.summary && state.chartMode !== 'dose' && !doseWait?.active) state.pickedMode = state.chartMode;
         state.range = btn.dataset.range === 'all' ? 'all' : parseInt(btn.dataset.range, 10);
         document.querySelectorAll('.pill-btn[data-range]').forEach((b) => {
           b.classList.toggle('is-active', b === btn);
@@ -1981,8 +2000,9 @@
   }
 
   // ====================== SYNC PILL & CHART CDN LOADER ======================
-  // .sync-extra로 감싼 글자는 휴대폰에서 숨긴다(style.css).
-  function renderSyncPill({ prefix = '', text, cov = '', extra = '', warn = false, title = '' }) {
+  // .sync-extra로 감싼 글자는 휴대폰에서 숨긴다(style.css). 앞말(.sync-prefix)은 화면에서만 숨긴다.
+  // covWarn: 측정률이 낮아서만 노란색이다. 까닭이 보이도록 휴대폰에서도 측정률을 쓴다.
+  function renderSyncPill({ prefix = '', text, cov = '', covWarn = false, extra = '', warn = false, title = '' }) {
     const pill = el('lastSync');
     const host = pill?.querySelector('.sync-text');
     if (!pill || !host) return;
@@ -1990,15 +2010,15 @@
     const dot = makeEl('span', 'sync-dot');
     dot.dataset.tone = warn ? 'warn' : '';
     const main = makeEl('span', 'sync-main');
-    if (prefix) main.append(makeEl('span', 'sync-extra', prefix));
+    if (prefix) main.append(makeEl('span', 'sync-extra sync-prefix', prefix));
     main.append(text);
     const nodes = [dot, main];
-    if (cov) nodes.push(makeEl('span', 'sync-cov sync-extra', cov));
+    if (cov) nodes.push(makeEl('span', covWarn ? 'sync-cov' : 'sync-cov sync-extra', cov));
     if (extra) nodes.push(document.createTextNode(extra));
     host.replaceChildren(...nodes);
     // 경고 문구가 붙어 길어지면 휴대폰에서는 제목과 버튼 아래 줄로 내린다.
     const topbar = pill.closest('.topbar');
-    if (topbar) topbar.dataset.sync = extra || text.length > 20 ? 'long' : '';
+    if (topbar) topbar.dataset.sync = extra || covWarn || text.length > 20 ? 'long' : '';
     if (title) pill.title = title;
     else pill.removeAttribute('title');
   }
@@ -2024,16 +2044,17 @@
     if (failedItems.length) notes.push(`일부 항목 수집 실패: ${failedItems.join(', ')} (${failedEndpoints.join(', ')})`);
     if (stale) notes.push(`마지막 체중 측정 후 ${Math.round(daysSince)}일째 새 측정이 없습니다.`);
 
-    const isWarn = Boolean(syncLate || stale || offlineCopy || lowCoverage || failedItems.length);
+    const otherWarn = Boolean(syncLate || stale || offlineCopy || failedItems.length);
     renderSyncPill({
       prefix: syncAgeHours != null ? '동기화 ' : '',
       text: syncText,
       cov: cov ? ` · 측정 ${cov.last30Measured}/${cov.last30Total}일` : '',
+      covWarn: Boolean(lowCoverage && !otherWarn),
       extra: (offlineCopy ? ' · 오프라인 사본' : '')
         + (syncLate ? ` · ${Math.floor(syncAgeHours)}시간째 수집 없음` : '')
         + (failedItems.length ? ` · 일부 실패(${failedItems.join(', ')})` : '')
         + (stale ? ` · 마지막 측정 ${Math.round(daysSince)}일 전` : ''),
-      warn: isWarn,
+      warn: Boolean(otherWarn || lowCoverage),
       title: notes.join(' '),
     });
   }
@@ -2114,7 +2135,9 @@
     });
   }
 
+  let lockTicket = 0; // 잠글 때마다 오른다. 받는 사이에 잠갔으면 그 결과를 버린다.
   function showLockedGate(error) {
+    lockTicket += 1;
     chartRequest += 1; // 기다리던 그리기를 버린다.
     destroyAllCharts();
     clearDose();
@@ -2142,6 +2165,8 @@
         window.Vault.mountEntry(gateEntry, { message: msg, onUnlocked: () => { gateMounted = false; load(); } });
       }
     }
+    // 만료와 키 교체는 vault:change 없이 올 수 있다. private-log.js가 비공개 기록을 지우게 알린다.
+    window.dispatchEvent(new CustomEvent('garmin-weight:locked'));
   }
 
   function hideLockedGate() {
@@ -2190,6 +2215,18 @@
     }
   }
 
+  // 요약을 다른 스크립트에 알린다. 투약 주차와 다음 투약일은 오늘 날짜로 계산하므로 알린 날짜(KST)를 적어 둔다.
+  let announcedDay = null;
+  function announceSummary() {
+    announcedDay = todayKst();
+    window.dispatchEvent(new CustomEvent('garmin-weight:summary-ready', { detail: { summary: state.summary, config: state.config } }));
+  }
+
+  // private-log.js가 요약보다 늦게 오면 이 이벤트로 다시 달라고 한다.
+  window.addEventListener('garmin-weight:summary-request', () => {
+    if (state.summary && appRoot.dataset.state !== 'locked') announceSummary();
+  });
+
   function applyLoadedData(summaryObj, configObj, { offlineCopy = false, fingerprint = null } = {}) {
     state.summary = summaryObj;
     state.config = configObj;
@@ -2201,7 +2238,7 @@
       'statusLine',
       `${configObj?.displayName || '체중 트래커'} · 목표 ${fmtKg(finiteNumber(configObj?.targetWeightKg) ?? finiteNumber(summaryObj.goal?.targetWeightKg))} · ${(summaryObj.series?.daily || []).length}일 기록`,
     );
-    window.dispatchEvent(new CustomEvent('garmin-weight:summary-ready', { detail: { summary: summaryObj, config: configObj } }));
+    announceSummary();
     appRoot.dataset.state = 'ready';
     appRoot.dataset.loadedOnce = 'true';
     lastLoadOk = true;
@@ -2219,10 +2256,13 @@
   const REFRESH_AFTER_MS = 10 * 60 * 1000;
   let lastLoadAt = 0;
   let lastLoadOk = false;
+  let busyTicket = 0; // 마지막으로 시작한 새로고침. 앞의 것이 늦게 끝나도 버튼을 먼저 풀지 않는다.
 
   async function load({ background = false, prevFingerprint = null } = {}) {
     const reload = el('reloadBtn');
     const firstLoad = !appRoot.dataset.loadedOnce;
+    const ticket = lockTicket;
+    const busy = background ? 0 : ++busyTicket;
     if (!background) {
       if (reload) { reload.classList.add('is-spinning'); reload.disabled = true; }
       if (firstLoad) appRoot.dataset.state = 'loading';
@@ -2244,6 +2284,7 @@
         nextSummary = await unwrapIfEncrypted(summaryRaw, SUMMARY_SITE_NAME);
         nextConfig = await unwrapIfEncrypted(configRaw, CONFIG_SITE_NAME);
       } catch (err) {
+        if (ticket !== lockTicket) return;
         if (err && err.name === 'VaultError' && ['locked', 'stale', 'expired'].includes(err.code)) {
           lastLoadOk = false;
           showLockedGate(err);
@@ -2252,8 +2293,11 @@
         throw err;
       }
 
+      if (ticket !== lockTicket) return;
+
       const nextFp = payloadFingerprint(nextSummary, nextConfig);
-      if (background && prevFingerprint && nextFp === prevFingerprint && appRoot.dataset.loadedOnce === 'true') {
+      // 요약이 그대로여도 날짜가 바뀌었으면 다시 그린다.
+      if (background && prevFingerprint && nextFp === prevFingerprint && appRoot.dataset.loadedOnce === 'true' && announcedDay === todayKst()) {
         state.summary = nextSummary;
         state.config = nextConfig;
         updateSyncStatus(nextSummary, { offlineCopy });
@@ -2263,6 +2307,7 @@
 
       applyLoadedData(nextSummary, nextConfig, { offlineCopy, fingerprint: nextFp });
     } catch (err) {
+      if (ticket !== lockTicket) return;
       if (background && appRoot.dataset.loadedOnce === 'true') {
         // 백그라운드 SWR 갱신 실패 시 이미 렌더된 캐시 화면을 유지한다.
         return;
@@ -2282,7 +2327,7 @@
       console.error('[garmin-weight load]', err);
     } finally {
       lastLoadAt = Date.now();
-      if (!background) {
+      if (!background && busy === busyTicket) {
         if (reload) { reload.classList.remove('is-spinning'); reload.disabled = false; }
         delete appRoot.dataset.busy;
       }
@@ -2297,7 +2342,9 @@
         // Vault 초기화 오류는 load()의 복호화 단계에서 처리한다.
       }
     }
+    const ticket = lockTicket;
     const cached = await readCachedEncryptedPair();
+    if (ticket !== lockTicket) return; // 푸는 사이에 잠갔다. 다시 열면 그때 새로 받는다.
     if (cached) {
       applyLoadedData(cached.summary, cached.config, { offlineCopy: false, fingerprint: cached.fingerprint });
       load({ background: true, prevFingerprint: cached.fingerprint });
