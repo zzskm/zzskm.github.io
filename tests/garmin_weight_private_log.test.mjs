@@ -15,6 +15,8 @@ const context = vm.createContext({
 context.globalThis = context;
 // 주간 감량률의 계산과 기준은 app.helpers.js에 있다. 화면에서도 그 파일이 먼저 실행된다.
 vm.runInContext(readFileSync(new URL('../garmin-weight/app.helpers.js', import.meta.url), 'utf8'), context);
+// 메모에서 용량을 읽는 일과 용량별 추세는 dose-trend.js에 있다.
+vm.runInContext(readFileSync(new URL('../garmin-weight/dose-trend.js', import.meta.url), 'utf8'), context);
 vm.runInContext(SOURCE, context);
 const { decryptEnvelope, doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, parseInbody, splitNotes, clicksFor, penFor, analyzeInbody, analyze, RULES,
   penUsage, nextDoseOf, sinceStart, parseInbodyFile, mergeInbody, inbodyOf } = context.window.GWPrivateLog;
