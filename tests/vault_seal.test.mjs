@@ -588,6 +588,11 @@ test('data: JSON 파일 하나를 사이트 경로에 묶어 봉인한다', asyn
   const list = path.join(box.dir, 'list.json');
   fs.writeFileSync(list, '[1, 2]');
   fails(box.run(['data', '--scope', 'family', '--out', 'data/x.enc.json', list]), /맨 위는 객체여야 합니다/);
+  // 범위 키 파일 자체나 키 파일 모양의 복사본은 데이터로 봉인할 수 없다.
+  fails(box.run(['data', '--scope', 'me', '--out', 'data/config.json', box.keys]), /범위 키 파일 자체는/);
+  const copiedKeys = path.join(box.dir, 'copied-keys.json');
+  fs.copyFileSync(box.keys, copiedKeys);
+  fails(box.run(['data', '--scope', 'me', '--out', 'data/config.json', copiedKeys]), /범위 키 파일 형식의 JSON은/);
   assert.deepEqual(files(box.repo), ['data/sample.enc.json', 'vault/keys.json']);
 });
 

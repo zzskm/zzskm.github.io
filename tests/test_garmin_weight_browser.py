@@ -2510,6 +2510,36 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertIn("늘고 있어", page2.text_content("#insightHeadline") + " " + page2.text_content("#insightLines"))
         self.assertFalse(page2.locator("#milestoneSteps").is_hidden())
 
+    def test_hero_falls_back_to_config_goal_before_summary_resync(self) -> None:
+        """요약에 목표·BMI가 아직 비어 있어도 config.json에 값이 있으면 hero의 목표까지·BMI·진행률을 계산해 표시한다."""
+        start = date(2030, 1, 1)
+        rows = [_row(start + timedelta(days=i), round(85.0 - 0.1 * i, 2)) for i in range(40)]
+        stale_summary = sync_garmin.build_summary(rows, {})
+        self.assertIsNone(stale_summary["goal"]["remainingKg"])
+        self.assertIsNone(stale_summary["current"]["bmi"])
+        cfg = {
+            "heightCm": 171,
+            "startWeightKg": 85.0,
+            "checkpointWeightKg": 78.0,
+            "targetWeightKg": 72.0,
+            "extendedTargetWeightKg": 68.0,
+        }
+        page = self.open_page(
+            "steady",
+            intercept=[
+                ("**/garmin-weight/data/summary.json*", lambda r: r.fulfill(json=stale_summary)),
+                ("**/garmin-weight/config.json*", lambda r: r.fulfill(json=cfg)),
+            ],
+        )
+        expected_rem = stale_summary["current"]["weightEwmaKg"] - 72.0
+        self.assertEqual(f"{expected_rem:.1f} kg", page.text_content("#toTarget").strip())
+        self.assertIn("1차까지", page.text_content("#toTargetSub"))
+        self.assertNotEqual("–", page.text_content("#bmiValue").strip())
+        self.assertNotEqual("", page.text_content("#bmiLabel").strip())
+        self.assertEqual("목표 72.0 kg", page.text_content("#heroProgressTarget").strip())
+        self.assertNotEqual("–", page.text_content("#goalProgressBig").strip())
+        self.assertFalse(page.locator("#heroCheckpointPin").is_hidden())
+
 
 if __name__ == "__main__":
     unittest.main()

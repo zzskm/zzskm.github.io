@@ -175,6 +175,41 @@ def load_json(path: Path) -> dict[str, Any]:
         return json.load(handle)
 
 
+KNOWN_CONFIG_KEYS = frozenset({
+    "displayName",
+    "startWeightKg",
+    "checkpointWeightKg",
+    "targetWeightKg",
+    "extendedTargetWeightKg",
+    "heightCm",
+    "dampingGamma",
+    "doseChangeDate",
+    "exerciseTrendWindow",
+    "kcalToKgFactor",
+    "excludedBodyComposition",
+    "scenarioExercisePctDelta",
+    "etaToleranceKg",
+    "features",
+})
+
+
+def validate_config(config: Any) -> dict[str, Any]:
+    """설정 JSON의 기본 형태를 확인한다. 잘못 봉인된 키 파일이나 전혀 다른 JSON을 빈 설정으로 넘기지 않는다."""
+    if not isinstance(config, dict):
+        raise ValueError("config root must be an object")
+    if _vault.is_v2_envelope(config):
+        raise ValueError("config payload is still an envelope")
+    scopes = config.get("scopes")
+    if isinstance(scopes, dict) and (
+        "_note" in config
+        or any(isinstance(entry, dict) and "kid" in entry and "key" in entry for entry in scopes.values())
+    ):
+        raise ValueError("config payload looks like a vault key file")
+    if config and not (KNOWN_CONFIG_KEYS & config.keys()):
+        raise ValueError("config has no recognized garmin-weight keys")
+    return config
+
+
 def load_maybe_encrypted_json(path: Path, vault_key: tuple[bytes, int] | None, *, name: str) -> dict[str, Any]:
     raw = load_json(path)
     if _vault.is_v2_envelope(raw):
@@ -2396,7 +2431,7 @@ def main(argv: list[str] | None = None) -> int:
             annotate("notice", "garmin config sealed; dry-run uses default settings")
             config = {}
         else:
-            config = load_maybe_encrypted_json(paths.config, vault_key, name="garmin-weight/config.json")
+            config = validate_config(load_maybe_encrypted_json(paths.config, vault_key, name="garmin-weight/config.json"))
     except (_vault.VaultEnvelopeError, OSError, ValueError) as exc:
         annotate("error", f"garmin config unreadable ({type(exc).__name__}); nothing written")
         return 1

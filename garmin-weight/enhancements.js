@@ -360,4 +360,5 @@
     renderWeeklyRate(summary);
     renderDetails(summary);
   });
+  window.dispatchEvent(new CustomEvent('garmin-weight:summary-request'));
 })();

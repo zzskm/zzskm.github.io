@@ -175,7 +175,11 @@
 
     setText('heroWeeklyChange', Number.isFinite(weeklyChange) ? `${fmtWeekly(weeklyChange)} kg` : '–');
     {
-      const remaining = s.goal?.remainingKg;
+      const summaryRemaining = finiteNumber(s.goal?.remainingKg);
+      const summaryTarget = finiteNumber(s.goal?.targetWeightKg);
+      const remaining = summaryRemaining !== null && (target === null || summaryTarget === target)
+        ? summaryRemaining
+        : (Number.isFinite(progressKg) && target !== null ? Math.round((progressKg - target) * 100) / 100 : summaryRemaining);
       setText('toTarget', !Number.isFinite(remaining) ? '–' : remaining <= 0 ? '도달' : `${remaining.toFixed(1)} kg`);
       let subText = '';
       if (checkpointKg !== null && Number.isFinite(progressKg) && target !== null && checkpointKg > target) {

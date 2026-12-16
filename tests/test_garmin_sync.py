@@ -839,6 +839,24 @@ class MainTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("garmin config unreadable (VaultEnvelopeError)", out)
 
+    def test_refuses_keyfile_or_unrecognized_config_payload(self) -> None:
+        """잘못 봉인된 범위 키 파일이나 관련 없는 JSON을 설정으로 읽으면 요약을 덮어쓰지 않고 실패한다."""
+        summary_before = self.summary.read_text(encoding="utf-8")
+        keyfile_payload = {
+            "_note": "scope keys",
+            "v": 1,
+            "scopes": {"me": {"kid": 1, "key": SECRET}, "family": {"kid": 1, "key": "other"}},
+        }
+        for bad in (keyfile_payload, {"unrelated": True}):
+            with self.subTest(keys=sorted(bad)):
+                self.config.write_text(json.dumps(bad), encoding="utf-8")
+                code, out = self.run_main(None, "--skip-garmin")
+                self.assertEqual(1, code)
+                self.assertIn("garmin config unreadable (ValueError)", out)
+                self.assertNotIn(SECRET, out)
+                self.assertEqual(summary_before, self.summary.read_text(encoding="utf-8"))
+        self.assertEqual({}, sync_garmin.validate_config({}))
+
     def test_dry_run_writes_nothing_and_reports_counts_and_shapes(self) -> None:
         csv_before = self.csv.read_text(encoding="utf-8")
         summary_before = self.summary.read_text(encoding="utf-8")

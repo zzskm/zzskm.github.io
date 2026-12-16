@@ -105,6 +105,16 @@ function realish(target) {
   return path.join(current, ...tail);
 }
 
+function samePath(a, b) {
+  let x = realish(a);
+  let y = realish(b);
+  if (process.platform === 'win32') {
+    x = x.toLowerCase();
+    y = y.toLowerCase();
+  }
+  return x === y;
+}
+
 function isInside(dir, target) {
   let a = realish(dir);
   let b = realish(target);
@@ -937,8 +947,20 @@ async function cmdSeal(ctx) {
   say('커밋은 vault/만: git add vault && git commit -m "vault: update"');
 }
 
+function looksLikeKeyFile(payload) {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  if (payload._note === KEYFILE_NOTE) return true;
+  if (payload.scopes === null || typeof payload.scopes !== 'object' || Array.isArray(payload.scopes)) return false;
+  return Object.values(payload.scopes).some((entry) => entry !== null
+    && typeof entry === 'object'
+    && !Array.isArray(entry)
+    && Number.isSafeInteger(entry.kid)
+    && typeof entry.key === 'string');
+}
+
 async function cmdData(ctx) {
-  const scopes = loadKeyFile(keyFilePath(ctx));
+  const keyFile = keyFilePath(ctx);
+  const scopes = loadKeyFile(keyFile);
   const scope = scopeFlag(ctx, scopes);
   const out = (ctx.flags.out || '').replace(/^\/+/, '');
   try {
@@ -948,8 +970,10 @@ async function cmdData(ctx) {
   }
   if (out.startsWith('vault/')) throw new Fail('vault/ 아래는 묶음과 목록의 자리입니다. 다른 경로를 쓰세요.');
   const { file } = sourceFile(ctx, '봉인할 JSON');
+  if (samePath(file, keyFile)) throw new Fail('범위 키 파일 자체는 데이터로 봉인할 수 없습니다. 입력 파일 경로를 확인해 주세요.');
   const payload = readJson(file, 'JSON');
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw new Fail('JSON의 맨 위는 객체여야 합니다.');
+  if (looksLikeKeyFile(payload)) throw new Fail('범위 키 파일 형식의 JSON은 데이터로 봉인할 수 없습니다. 입력 파일을 확인해 주세요.');
   const { kid, key } = await scopeKeys(scopes)(scope);
   const target = path.join(ctx.repo, ...out.split('/'));
   if (fs.existsSync(target)) {
