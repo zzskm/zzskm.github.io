@@ -243,6 +243,15 @@ def losing_summary(weekly_pct: float = 0.5) -> dict:
     return sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG})
 
 
+def year_end_summary(every: int = 1) -> dict:
+    """60일(2030-10-30 ~ 12-28)을 every일마다 잰다. 동기화 시각은 글자가 가장 긴 "12. 28. 오후 12:20"이다."""
+    start = date(2030, 10, 30)
+    rows = [_row(start + timedelta(days=i), round(84.0 + 0.25 * sin(i * 1.3), 2) if (59 - i) % every == 0 else None) for i in range(60)]
+    stamp = "2030-12-28T03:20:00Z"
+    return {**sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG}), "generatedAt": stamp,
+            "sync": {"status": "ok", "lastAttemptAt": stamp, "lastSuccessAt": stamp, "failedEndpoints": []}}
+
+
 WEEK_STATES = {"fast": "빠름", "ok": "적정", "flat": "정체 수준", "gain": "증가", "unknown": "측정 부족"}
 
 
@@ -343,14 +352,21 @@ def patched(summary: dict, *, scenario_values: float | None = None, long_range: 
 # 용량 구간 8개: (용량 mg, 주 수, 주당 감량 kg). 감량(10 → 7.5)과 되돌아온 용량(7.5, 10)이 들어 있다. 지어낸 값이다.
 LATE_PLAN = ((2.5, 4, 0.95), (3.5, 4, 0.8), (5.0, 8, 0.75), (6.0, 4, 0.45), (7.5, 9, 0.6), (10.0, 6, 0.5), (7.5, 4, 0.2), (10.0, 9, 0.35))
 EARLY_PLAN = ((2.5, 3, 0.6),)
+INBODY_FILE = {"v": 1, "records": [
+    {"date": "2030-01-10", "weightKg": 86.0, "skeletalMuscleKg": 31.0, "bodyFatKg": 30.5, "bodyFatPct": 35.5},
+    {"date": "2030-02-10", "weightKg": 85.0, "skeletalMuscleKg": 31.1, "bodyFatKg": 29.3, "bodyFatPct": 34.5}]}
 DOSE_CONFIG = {"heightCm": HEIGHT_CM, "startWeightKg": 97.0, "checkpointWeightKg": 80.0, "targetWeightKg": 66.0, "displayName": "시험"}
 
 
-def dose_case(plan: tuple, *, start: date, lead_days: int, cut_days: int, steps: str, pen: str, clicks: int | None = None) -> dict:
-    """투약 전 lead_days일과 plan대로의 투약을 합성한다. 마지막 cut_days일은 아직 오지 않은 날로 보고 뺀다. 측정이 빠진 날도 섞는다."""
+def dose_case(plan: tuple, *, start: date, lead_days: int, cut_days: int, steps: str, pen: str, clicks: int | None = None,
+              start_kg: float = 96.4, last_kg: float | None = None) -> dict:
+    """투약 전 lead_days일과 plan대로의 투약을 합성한다. 마지막 cut_days일은 아직 오지 않은 날로 보고 뺀다. 측정이 빠진 날도 섞는다.
+
+    last_kg를 주면 마지막 날은 그 값이고 그 앞 6일은 재지 않은 것으로 한다(마지막 주의 평균이 그 값이 된다).
+    """
     weights: list[float | None] = []
     notes: list[dict] = []
-    value = 96.4
+    value = start_kg
 
     def measure(i: int) -> None:
         weights.append(None if i % 9 == 5 else round(value + 0.28 * sin(i * 1.7) + 0.16 * sin(i * 0.61 + 1.2), 2))
@@ -367,6 +383,8 @@ def dose_case(plan: tuple, *, start: date, lead_days: int, cut_days: int, steps:
                 measure(len(weights))
                 value -= weekly / 7
     weights = weights[:len(weights) - cut_days]
+    if last_kg is not None:
+        weights[-7:] = [None] * 6 + [last_kg]
     today = start + timedelta(days=len(weights) - 1)
     rows = [_row(start + timedelta(days=i), w, muscle_mass_kg=round(35.2 - 0.004 * i, 2) if w is not None and i % 3 == 0 else None)
             for i, w in enumerate(weights)]
@@ -458,17 +476,38 @@ CANVAS_TEXT_JS = """() => {
            outside: boxes.filter((b) => b.left < -1 || b.right > chart.width + 1 || b.top < -1 || b.bottom > chart.height + 1).map((b) => b.text) };
 }"""
 
+# 휴대폰에서 실제로 보이는 동기화 문구와 시각의 줄 수. 낭독기용으로 1px로 잘라 둔 앞말은 보이는 글자가 아니다.
+SYNC_SEEN_JS = """() => {
+  const host = document.querySelector('#lastSync .sync-text');
+  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+  let text = '';
+  const lines = new Set();
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const box = node.parentElement.getBoundingClientRect();
+    if (!node.data.trim() || box.width <= 1 || box.height <= 1) continue;
+    text += node.data;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if (node.parentElement.closest('.sync-main')) for (const r of range.getClientRects()) lines.add(Math.round(r.top));
+  }
+  const prefix = host.querySelector('.sync-prefix');
+  return { text, lines: lines.size, overflow: document.documentElement.scrollWidth - window.innerWidth,
+           prefixRead: Boolean(prefix && prefix.textContent.includes('동기화') && prefix.checkVisibility({ visibilityProperty: true })) };
+}"""
+
 # 보이는 글자끼리 겹치거나 카드 밖으로 나간 곳을 찾는다. 줄 상자는 위아래로 조금 겹치는 것이 정상이라 높이의 35%까지는 봐준다.
-TEXT_LAYOUT_JS = """() => {
+TEXT_LAYOUT_JS = """(selectors) => {
   const overlaps = [], outside = [];
-  for (const selector of ['.topbar', '.hero', '#weightTrendCard', '#privateBrief']) {
+  for (const selector of selectors || ['.topbar', '.hero', '#weightTrendCard', '#privateBrief']) {
     const root = document.querySelector(selector);
     const frame = root.getBoundingClientRect();
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const boxes = [];
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!node.data.trim() || node.parentElement.closest('.sr-only, .visually-hidden')) continue;
+      const holder = node.parentElement.getBoundingClientRect();
+      if (!node.data.trim() || holder.width <= 1 || holder.height <= 1 || node.parentElement.closest('.sr-only, .visually-hidden')) continue;
       if (!node.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
@@ -509,6 +548,29 @@ CHART_SETTLED_JS = """() => {
   const inner = wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   return Math.abs(chart.width - inner) < 2 && Math.abs(chart.canvas.getBoundingClientRect().width - inner) < 2;
 }"""
+
+# 모든 글자를 2배로 키운다. 먼저 다 읽고 나서 바꿔야 물려받은 크기가 두 번 커지지 않는다.
+DOUBLE_TEXT_JS = """() => {
+  const sizes = [...document.querySelectorAll('body, body *')].map((el) => [el, parseFloat(getComputedStyle(el).fontSize)]);
+  for (const [el, size] of sizes) el.style.setProperty('font-size', `${size * 2}px`, 'important');
+}"""
+
+# config.json을 푸는 마지막 순간을 붙잡는다. 열쇠는 이미 받은 뒤다. 다 풀리면 __gate.done이 참이 된다.
+HOLD_DECRYPT_JS = """() => {
+  const original = SubtleCrypto.prototype.decrypt;
+  const gate = { held: 0, done: false };
+  gate.opened = new Promise((resolve) => { gate.open = resolve; });
+  window.__gate = gate;
+  SubtleCrypto.prototype.decrypt = async function (algorithm, ...rest) {
+    const name = algorithm.additionalData ? new TextDecoder().decode(algorithm.additionalData) : '';
+    if (!name.includes('garmin-weight/config.json')) return original.call(this, algorithm, ...rest);
+    gate.held += 1;
+    await gate.opened;
+    try { return await original.call(this, algorithm, ...rest); } finally { gate.done = true; }
+  };
+}"""
+
+TWO_FRAMES_JS = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
 
 ACTIVE_TABS_JS = """() => [...document.querySelectorAll('.seg-btn[data-chart-mode]')]
   .filter((b) => b.classList.contains('is-active') || b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.chartMode)"""
@@ -559,6 +621,8 @@ class GarminWeightBrowserTests(unittest.TestCase):
             "muscle": with_sync(steady_summary(muscle=True), 2),
             "losing": with_sync(losing_summary(), 2),
             "fast": with_sync(losing_summary(1.3), 2),
+            "yearend": year_end_summary(),
+            "sparse": year_end_summary(every=2),
         }
         long = cls.summaries["long"]
         cls.summaries.update({
@@ -634,8 +698,12 @@ class GarminWeightBrowserTests(unittest.TestCase):
         me = self.vault_fixture()["scopes"]["me"]
         return encrypt_vault_fixture(vault_env._unb64(me["key"], 32), scope="me", kid=me["kid"], name=name, payload=payload)
 
-    def open_vault_page(self, case: dict, width: int = 390, height: int = 844, hold: bool = False):
-        """잠긴 요약·설정·메모로 열고 코드를 넣는다. page.private로 메모 응답을 바꾸고 요청 수를 센다."""
+    def open_vault_page(self, case: dict, width: int = 390, height: int = 844, hold: bool = False, at: str = "12:00",
+                        inbody: dict | None = None, hold_script: bool = False):
+        """잠긴 요약·설정·메모로 열고 코드를 넣는다. page.private로 메모 응답을 바꾸고 요청 수를 센다.
+
+        hold는 메모의 응답을, hold_script는 private-log.js의 응답을 release_* 를 부를 때까지 늦춘다. at은 여는 시각(KST)이다.
+        """
         context = self.browser.new_context(viewport={"width": width, "height": height}, service_workers="block", timezone_id="Asia/Seoul",
                                            color_scheme="light", reduced_motion="reduce")
         self.addCleanup(context.close)
@@ -669,14 +737,20 @@ class GarminWeightBrowserTests(unittest.TestCase):
 
         page.release_private = release
         page.add_init_script(CHART_HISTORY_JS)
-        page.clock.set_fixed_time(f"{case['today']}T12:00:00+09:00")
+        page.clock.set_fixed_time(f"{case['today']}T{at}:00+09:00")
         page.route("**/vault/keys.json", lambda r: r.fulfill(status=200, content_type="application/json", body=keys_json))
         page.route("**/garmin-weight/data/summary.json*", lambda r: r.fulfill(json=sealed_summary))
         page.route("**/garmin-weight/config.json*", lambda r: r.fulfill(json=sealed_config))
         page.route("**/garmin-weight/data/private.enc.json*", serve_private)
-        page.route("**/garmin-weight/inbody.enc.json*", lambda r: r.fulfill(status=404, body="none"))
-        page.goto(f"http://127.0.0.1:{self.server.server_port}{PAGE}")
-        page.wait_for_function("document.querySelector('.app').dataset.state === 'locked'", timeout=20000)
+        sealed_inbody = self.seal("garmin-weight/inbody.enc.json", inbody) if inbody else None
+        page.route("**/garmin-weight/inbody.enc.json*",
+                   lambda r: r.fulfill(json=sealed_inbody) if sealed_inbody else r.fulfill(status=404, body="none"))
+        if hold_script:
+            scripts: list = []
+            page.route("**/garmin-weight/private-log.js*", lambda r: scripts.append(r))
+            page.release_script = lambda: scripts.pop().continue_()
+        page.goto(f"http://127.0.0.1:{self.server.server_port}{PAGE}", wait_until="commit" if hold_script else "load")
+        page.wait_for_function("document.querySelector('.app')?.dataset.state === 'locked'", timeout=20000)
         page.locked_traces = page.evaluate(PRIVATE_TRACES_JS)
         self.unlock(page)
         self.addCleanup(lambda: self.assertEqual([], errors, "page errors"))
@@ -738,6 +812,15 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 at = card.index(part, at) + len(part)
             for note in notes:
                 self.assertIn(note, card[at:], f"{label}: {card}")
+
+    def status_tones(self, page) -> dict:
+        """투약 상태 카드에서 줄마다 굵은 글자와 작은 글자가 경고색인지."""
+        return page.evaluate(f"""() => {{
+          const norm = {NORMALIZE_COLOR_JS};
+          const warn = norm(getComputedStyle(document.documentElement).getPropertyValue('--guardrail-text').trim());
+          return Object.fromEntries([...document.querySelectorAll('#privateBrief dt')].map((dt) => [dt.textContent,
+            [...dt.nextElementSibling.children].map((el) => norm(getComputedStyle(el).color) === warn)]));
+        }}""")
 
     # --- L1 / L2 / L3 Clean Light IA & 3 Charts -------------------------------------------
 
@@ -1200,6 +1283,8 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page = self.open_page("reached")
         self.assertEqual(("도달", "100% 달성", "도달"),
                          (page.text_content("#toTarget"), page.text_content("#goalProgressBig"), page.text_content("#etaValue")))
+        self.assertIsNotNone(summary["goal"]["etaDate"], "the summary still carries a date")
+        self.assertTrue(page.locator("#etaSubRow").is_hidden(), "no expected date once the goal is reached")
 
     def test_first_load_failure_names_the_cause(self) -> None:
         page = self.open_page("steady", summary_status=503, expect_state="error")
@@ -1975,7 +2060,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 with page.expect_response("**/garmin-weight/data/private.enc.json*"):
                     page.click("#reloadBtn")
                 page.wait_for_function("!document.querySelector('.app').dataset.busy", timeout=10000)
-                page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+                page.evaluate(TWO_FRAMES_JS)
                 self.assertEqual(before + 1, page.private["requests"])
                 self.assertEqual("daily", page.get_attribute("#weightChart", "data-chart-mode"))
                 self.assertEqual(["daily"], page.evaluate(ACTIVE_TABS_JS))
@@ -2028,6 +2113,117 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.wait_for_chart(page, "dose")
         self.assertEqual({"dose"}, set(page.evaluate("window.__chartModes")))
 
+    def test_late_notes_keep_the_focus_and_respect_a_pressed_range(self) -> None:
+        page = self.open_vault_page(self.late_case(), hold=True)
+        focused = "document.activeElement?.dataset.range"
+
+        # 기간 버튼에 초점만 있었으면 용량별로 바뀌고, 초점은 자리를 옮긴 그 버튼에 남는다.
+        self.wait_for_chart(page, "weekly")
+        page.focus(".pill-btn[data-range='180']")
+        page.release_private()
+        self.wait_for_chart(page, "dose")
+        self.assertEqual(["bodyRangeSlot", False], page.evaluate(RANGE_HOME_JS))
+        self.assertEqual("180", page.evaluate(focused), "the focus follows the moved button")
+
+        # 기간 버튼을 눌렀으면 주간을 보고 있는 것이다. 늦게 온 메모는 탭만 더한다.
+        page.private["hold"] = True
+        page.reload()
+        self.wait_for_chart(page, "weekly")
+        page.click(".pill-btn[data-range='30']")
+        page.release_private()
+        page.wait_for_selector("#doseTab:not([hidden])", timeout=10000)
+        page.evaluate(TWO_FRAMES_JS)
+        self.assertEqual({"weekly"}, set(page.evaluate("window.__chartModes")))
+        self.assertEqual(["weekly"], page.evaluate(ACTIVE_TABS_JS))
+        self.assertEqual(["weightRangeSlot", True], page.evaluate(RANGE_HOME_JS))
+        self.assertEqual("30", page.evaluate(focused))
+
+    def test_reload_asks_for_the_notes_again_when_the_first_request_hangs(self) -> None:
+        page = self.open_vault_page(self.late_case(), hold=True)
+        self.assertEqual(1, page.private["requests"])
+        with page.expect_request("**/garmin-weight/data/private.enc.json*", timeout=10000):
+            page.click("#reloadBtn")
+        # 앞의 요청은 끝까지 답하지 않는다. 새 요청의 답만으로 열린다.
+        page.private["held"] = page.private["held"][-1:]
+        page.release_private()
+        page.wait_for_selector("#doseTab:not([hidden])", timeout=10000)
+        self.assertEqual(2, page.private["requests"])
+
+    def test_late_private_log_script_still_opens_the_dose_view(self) -> None:
+        page = self.open_vault_page(self.late_case(), hold_script=True)
+        self.assertEqual(0, page.private["requests"])
+        page.release_script()
+        page.wait_for_selector("#doseTab:not([hidden])", timeout=10000)
+        self.wait_for_chart(page, "dose")
+        self.assert_dose_texts(page, dose_expectation(self.late_case()))
+        self.assertTrue(page.locator("#privateBrief").is_visible())
+        page.wait_for_load_state("networkidle")
+        self.assertEqual(1, page.private["requests"], "the notes are fetched once")
+
+    def test_expired_unlock_leaves_no_dose_text(self) -> None:
+        page = self.open_vault_page(self.late_case(), inbody=INBODY_FILE)
+        self.wait_for_chart(page, "dose")
+        page.wait_for_selector("#inbodyPanel:not([hidden])", timeout=10000)
+        nodes = ["privateBrief", "privateLogAnalysis", "privateLogList", "inbodyEyebrow"]
+        for node in nodes:
+            self.assertRegex(page.text_content(f"#{node}"), r"\d")
+        tomorrow = date.fromisoformat(self.late_case()["today"]) + timedelta(days=1)
+        page.clock.set_fixed_time(f"{tomorrow.isoformat()}T01:30:00+09:00")
+        page.click("#reloadBtn")
+        page.wait_for_function("document.querySelector('.app').dataset.state === 'locked'", timeout=20000)
+        self.assertIn("만료", page.text_content("#vaultGate"))
+        self.assertEqual([""] * len(nodes), [page.text_content(f"#{node}").strip() for node in nodes])
+        self.assertEqual(page.locked_traces, page.evaluate(PRIVATE_TRACES_JS))
+        self.assertTrue(page.evaluate("document.getElementById('inbodyPanel').hidden && document.getElementById('doseTab').hidden"))
+
+    def test_background_refresh_follows_the_korean_date(self) -> None:
+        # 요약은 그대로이고 한국 날짜만 바뀐다(UTC로는 같은 날이다). 다음 날은 10주째가 시작되는 투약일이다.
+        case = self.late_case()
+        page = self.open_vault_page(case, at="23:00")
+        self.wait_for_chart(page, "dose")
+        self.assertEqual("10mg 9주째 · 투약 48주째", page.text_content("#doseNow").strip())
+        self.assertIn("내일", page.text_content("#privateBrief"))
+        tomorrow = date.fromisoformat(case["today"]) + timedelta(days=1)
+        page.clock.set_fixed_time(f"{tomorrow.isoformat()}T01:00:00+09:00")
+        with page.expect_response("**/garmin-weight/data/summary.json*"):
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_function("document.getElementById('doseNow').textContent.includes('10주째')", timeout=5000)
+        self.assertEqual("10mg 10주째 · 투약 49주째", page.text_content("#doseNow").strip())
+        self.assertIn("오늘", page.text_content("#privateBrief"))
+        self.assertNotIn("내일", page.text_content("#privateBrief"))
+        self.assertIn("10mg · 10주째", page.text_content("#privateLogAnalysis .private-log-now"))
+
+    def test_last_weight_reads_the_same_everywhere(self) -> None:
+        # 84.35.toFixed(1)은 84.3이다. 화면마다 반올림이 다르면 여기서 어긋난다.
+        case = dose_case(EARLY_PLAN, start=date(2030, 1, 1), lead_days=53, cut_days=4, steps="2.5, 3.5, 5", pen="20mg", start_kg=85.8, last_kg=84.35)
+        self.assertEqual(84.35, case["summary"]["current"]["weightKg"])
+        page = self.open_vault_page(case)
+        self.wait_for_chart(page, "dose")
+        self.assertEqual("84.4", page.text_content("#currentWeight").strip())
+        self.assertTrue(page.text_content("#doseTotal").strip().endswith("→ 84.4 kg"))
+        for mode, label in (("daily", "실측"), ("weekly", "이번 주 평균")):
+            with self.subTest(mode=mode):
+                page.click(f".seg-btn[data-chart-mode='{mode}']")
+                self.wait_for_chart(page, mode)
+                self.assertRegex(page.text_content("#weightChartReadout"), rf"{label}\s*84\.4 kg")
+                if mode == "weekly":
+                    self.assertIn("84.4", page.evaluate(CANVAS_TEXT_JS)["texts"])
+                    self.assertIn("84.4 kg", page.get_attribute("#weightChart", "aria-label"))
+
+    def test_locking_while_decrypting_stays_locked(self) -> None:
+        page = self.open_vault_page(self.late_case())
+        self.wait_for_chart(page, "dose")
+        page.evaluate(HOLD_DECRYPT_JS)
+        page.click("#reloadBtn")
+        page.wait_for_function("window.__gate.held > 0", timeout=10000)
+        self.lock(page)
+        page.evaluate("window.__gate.open()")
+        page.wait_for_function("window.__gate.done", timeout=10000)
+        page.evaluate(TWO_FRAMES_JS)
+        self.assertEqual("locked", page.evaluate("document.querySelector('.app').dataset.state"))
+        self.assertEqual([True, False, False], [page.locator(node).is_visible() for node in ("#vaultGate", ".topbar", ".dashboard-shell")])
+        self.assertEqual(page.locked_traces, page.evaluate(PRIVATE_TRACES_JS))
+
     def test_early_dose_case_shows_status_rows_and_fits_the_first_screen(self) -> None:
         case = dose_case(EARLY_PLAN, start=date(2030, 1, 1), lead_days=53, cut_days=4, steps="2.5, 3.5, 5", pen="1회분 = 7.5mg = 60클릭", clicks=20)
         self.assertEqual("2030-03-11", case["today"])
@@ -2047,14 +2243,28 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 self.assert_chart_in_first_screen(page)
                 canvas = page.evaluate(CANVAS_TEXT_JS)
                 self.assertEqual(([], []), (canvas["overlaps"], canvas["outside"]))
+        self.assertEqual({"다음 투약": [False, False], "증량 조건": [False, False], "펜": [False, False]}, self.status_tones(page))
+
+        # 투약일과 펜 기한이 지나면 그 두 줄만 경고색이다.
+        self.lock(page)
+        page.clock.set_fixed_time("2030-04-01T12:00:00+09:00")
+        self.unlock(page)
+        page.wait_for_selector("#privateBrief:not([hidden])", timeout=10000)
+        self.assert_status_card(page, [
+            ("다음 투약", "3월 16일(토) · 16일 지남", ["2.5mg · 20클릭"]),
+            ("증량 조건", "4개 중", []),
+            ("펜", "사용 기한 지남", ["기한 3월 25일(월) · 9회분(180클릭) 남음"]),
+        ])
+        self.assertEqual({"다음 투약": [True, True], "증량 조건": [False, False], "펜": [True, True]}, self.status_tones(page))
 
     def test_eight_dose_periods_fit_every_width(self) -> None:
         expected = dose_expectation(self.late_case())
-        page = self.open_vault_page(self.late_case())
+        page = self.open_vault_page(self.late_case(), inbody=INBODY_FILE)
         self.wait_for_chart(page, "dose")
         page.wait_for_selector("#privateBrief:not([hidden])", timeout=10000)
+        page.wait_for_selector("#inbodyPanel:not([hidden])", timeout=10000)
         order = ["#weightTrendCard", "#privateBrief", "#insightCard", ".bodycomp-card", ".loss-breakdown-card", ".forecast-card", ".activity-card",
-                 "#modelDiagnosticsPanel", "#detailsPanel", "#privateLog"]
+                 "#inbodyPanel", "#modelDiagnosticsPanel", "#detailsPanel", "#privateLog"]
         for width, height in ((390, 844), (320, 700), (768, 1024), (1024, 768), (1280, 900), (1440, 900)):
             with self.subTest(width=width):
                 page.set_viewport_size({"width": width, "height": height})
@@ -2077,25 +2287,55 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 else:
                     left, right = boxes[0][0], boxes[1][0]
                     self.assertGreater(right, left)
-                    self.assertEqual([left, right, right, right, right, left, right], [box[0] for box in boxes[:7]])
+                    self.assertEqual([left, right, right, right, right, left, right, right], [box[0] for box in boxes[:8]])
                 if (width, height) in ((390, 844), (1280, 900)):
                     self.assert_chart_in_first_screen(page)
         # 도달 예상의 세부는 예상 체중 카드에 있다.
         self.assertTrue(page.evaluate("!!document.getElementById('etaSub').closest('.forecast-card')"))
 
+    def test_double_size_text_fits_a_phone(self) -> None:
+        page = self.open_vault_page(self.late_case())
+        self.wait_for_chart(page, "dose")
+        page.wait_for_selector("#privateBrief:not([hidden])", timeout=10000)
+        page.evaluate(DOUBLE_TEXT_JS)
+        layout = page.evaluate(TEXT_LAYOUT_JS, ["#doseList"])
+        self.assertEqual([], layout["overlaps"])
+        self.assertEqual([], layout["outside"])
+        self.assertLessEqual(layout["overflow"], 0)
+
     def test_phone_sync_line_hides_only_the_extras(self) -> None:
         page = self.open_page("late", width=390)
-        shown = "document.querySelector('#lastSync .sync-text').innerText"
-        phone = page.evaluate(shown)
-        self.assertNotIn("동기화", phone)
-        self.assertNotRegex(phone, r"측정 \d+/\d+일")
-        self.assertIn("30시간째 수집 없음", phone)
-        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - window.innerWidth"), 0)
+        phone = page.evaluate(SYNC_SEEN_JS)
+        self.assertNotIn("동기화", phone["text"])
+        self.assertNotRegex(phone["text"], r"측정 \d+/\d+일")
+        self.assertIn("30시간째 수집 없음", phone["text"])
+        self.assertLessEqual(phone["overflow"], 0)
         page.set_viewport_size({"width": 1280, "height": 900})
-        desktop = page.evaluate(shown)
+        desktop = page.evaluate("document.querySelector('#lastSync .sync-text').innerText")
         self.assertIn("동기화", desktop)
         self.assertRegex(desktop, r"측정 \d+/\d+일")
         self.assertIn("30시간째 수집 없음", desktop)
+
+    def test_phone_sync_line_keeps_the_time_on_one_line_and_names_low_coverage(self) -> None:
+        for fixture, low in (("yearend", None), ("sparse", "측정 15/30일")):
+            coverage = self.summaries[fixture]["coverage"]
+            self.assertEqual(low is not None, coverage["last30Pct"] < 70)
+            page = self.open_page(fixture, width=320, fixed_time="2030-12-28T12:40:00+09:00")
+            # 잠긴 자료로 열었을 때처럼 잠금 버튼이 자리를 차지하게 한다.
+            page.evaluate("document.getElementById('vaultLockBtn').hidden = false")
+            for width in (320, 390):
+                with self.subTest(fixture=fixture, width=width):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    seen = page.evaluate(SYNC_SEEN_JS)
+                    self.assertIn("12:20", seen["text"])
+                    self.assertEqual(1, seen["lines"], "the sync time stays on one line")
+                    self.assertLessEqual(seen["overflow"], 0)
+                    if low:
+                        self.assertIn(low, seen["text"], "the only reason for the warning is named")
+                    else:
+                        self.assertNotIn("측정", seen["text"])
+                    self.assertNotIn("동기화", seen["text"])
+                    self.assertTrue(seen["prefixRead"], "a screen reader still hears what the time is")
 
     def test_inbody_checkpoint_panel_and_chart_markers(self) -> None:
         notes = [
