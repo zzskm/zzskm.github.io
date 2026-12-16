@@ -178,7 +178,7 @@ body {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-width: 0;
+  flex: none;
 }
 
 .brand-text {
@@ -236,6 +236,85 @@ body {
 
 .sync-cov {
   color: var(--text-secondary);
+}
+
+/* 휴대폰에서는 시각만 남긴다. 지연·실패·오프라인 문구는 숨기지 않고, 길면 아래 줄에 쓴다. */
+@media (max-width: 639px) {
+  .sync-extra {
+    display: none;
+  }
+
+  /* "동기화" 앞말은 화면에서만 숨기고 낭독기에는 남긴다. */
+  .sync-prefix {
+    position: absolute;
+    display: inline;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .topbar-meta {
+    display: contents;
+  }
+
+  .brandmark {
+    margin-right: auto;
+  }
+
+  .sync-text {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .topbar[data-sync="long"] .sync-pill {
+    order: 1;
+    flex-basis: 100%;
+    border-radius: var(--radius-sm);
+    text-align: left;
+  }
+
+  .topbar[data-sync="long"] .sync-text {
+    display: block;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  .topbar[data-sync="long"] .sync-cov {
+    color: inherit;
+  }
+
+  .topbar[data-sync="long"] .sync-dot {
+    margin-right: var(--space-1);
+    vertical-align: middle;
+  }
+}
+
+@media (max-width: 379px) {
+  .brand-text {
+    font-size: 16px;
+  }
+
+  .vault-lock-btn {
+    padding: 0 10px;
+  }
+}
+
+/* 제목과 버튼 옆에 시각이 한 줄로 들어가지 않는 폭에서는 늘 아래 줄에 쓴다. */
+@media (max-width: 359px) {
+  .sync-pill {
+    order: 1;
+    flex-basis: 100%;
+    text-align: left;
+  }
 }
 
 /* ====================== INTERACTIVE CONTROLS ====================== */
@@ -329,13 +408,14 @@ body {
   color: #FFFFFF;
 }
 
-/* Segmented control (주간 추이 / 일별·예측, 낙관·기준·보수) */
+/* Segmented control (용량별 / 주간 / 일별 · 예측, 낙관 / 기준 / 보수) */
 .seg {
   display: inline-flex;
   align-items: center;
   padding: 4px;
   border-radius: var(--radius-pill);
   background: var(--surface-subtle);
+  flex-wrap: wrap;
   gap: 2px;
 }
 
@@ -413,26 +493,46 @@ body {
   gap: var(--space-4);
 }
 
+/* 요약 세 줄: 현재 체중 / 지표 네 칸 / 목표 진행 */
+.hero {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+
+.hero-head,
+.hero-progress {
+  min-width: 0;
+}
+
 .hero-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
+  gap: var(--space-3);
 }
 
-.hero-status-group {
+.hero-side {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
 }
 
+/* 있을 때만 첫 줄 아래에 선다. 긴 문구가 PC의 첫 열을 넓히지 않게 폭을 0에서 시작한다. */
 .hero-status-reason {
+  width: 0;
+  min-width: 100%;
+  margin: var(--space-2) 0 0;
   font-size: 13px;
+  line-height: 1.45;
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.hero-status-reason:empty {
+  display: none;
 }
 
 .hero-last {
@@ -440,7 +540,7 @@ body {
   font-weight: 500;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  word-break: keep-all;
 }
 
 .hero-last strong {
@@ -464,12 +564,6 @@ body {
   color: var(--text-secondary);
 }
 
-.hero-main {
-  display: grid;
-  gap: var(--space-4);
-  margin-bottom: var(--space-5);
-}
-
 .hero-weight {
   margin: 0;
   display: flex;
@@ -478,7 +572,7 @@ body {
 }
 
 .hero-weight-num {
-  font-size: clamp(36px, 8vw, 42px);
+  font-size: 36px;
   line-height: 1.05;
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -493,12 +587,11 @@ body {
   margin-left: 4px;
 }
 
+/* 네 칸을 같은 폭으로 한 줄에 둔다. 글자를 키워 들어가지 않으면 다음 줄로 넘긴다. */
 .hero-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3) var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-2);
 }
 
 .hero-metric,
@@ -510,10 +603,6 @@ body {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-
-.hero-metric--eta {
-  grid-column: 1 / -1;
 }
 
 .metric-label {
@@ -564,44 +653,51 @@ body {
   display: none;
 }
 
+.hero-metric {
+  flex: 1 1 0;
+  min-width: min-content;
+  gap: 0;
+  word-break: keep-all;
+}
+
+.hero-metric .metric-value {
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+/* 네 칸이 한 줄에 들어가지 않는 폭에서는 2×2로 둔다. */
+@media (max-width: 359px) {
+  .hero-metric {
+    flex-basis: 40%;
+  }
+}
+
 /* 목표 진행률 바 (transform: scaleX만 사용, width/left 애니메이션 금지) */
 .hero-progress {
   display: grid;
   gap: var(--space-2);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
 }
 
 .hero-progress-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  font-size: 13px;
+  gap: 2px var(--space-2);
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
-.progress-end {
-  color: var(--text-secondary);
-  font-weight: 500;
+.hero-progress-end {
+  word-break: keep-all;
 }
 
-.progress-mid {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.progress-mid strong {
+.hero-progress-meta strong {
   color: var(--primary);
   font-weight: 700;
-}
-
-.progress-sep {
-  color: var(--text-secondary);
 }
 
 .progress-track-wrap {
@@ -609,7 +705,7 @@ body {
 }
 
 .progress-track-wrap[data-has-pin="true"] {
-  padding-bottom: 22px;
+  padding-bottom: 20px;
 }
 
 .progress-track {
@@ -657,24 +753,27 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 달성한 눈금은 같은 색 막대 위에 놓인다. 카드 바탕색 테두리로 떼어 보이게 한다. */
 .progress-pin[data-reached="true"] .progress-pin-tick {
   background: var(--primary);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 
 .progress-pin[data-reached="true"] .progress-pin-label {
   color: var(--primary);
 }
 
-/* ====================== L1 INSIGHT & PRIVATE BRIEF ====================== */
+/* ====================== INSIGHT & DOSE STATUS ====================== */
 .insight-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
 }
 
 .insight-body {
-  min-width: 0;
+  min-width: min-content;
   flex: 1;
 }
 
@@ -742,54 +841,68 @@ body {
   color: var(--text-primary);
 }
 
-.private-brief {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+/* 투약 상태 카드. 내용은 private-log.js가 만든다. */
+.private-brief .card-head {
+  margin-bottom: var(--space-3);
 }
 
-.private-brief-main {
+.dose-status {
+  margin: 0;
+}
+
+.dose-status > div {
   display: grid;
-  gap: 4px;
-  min-width: 0;
-  flex: 1 1 240px;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
 }
 
-.private-brief-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+.dose-status > div:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
-.private-brief-head {
+.dose-status > div:last-child {
+  padding-bottom: 0;
+}
+
+.dose-status dt {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.dose-status dd {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
-.private-brief-line {
-  margin: 0;
-  font-size: 13px;
+.dose-status dd strong,
+.dose-status dd b {
+  font-weight: inherit;
+}
+
+.dose-status dd small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
   font-weight: 500;
   color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
-.private-brief-line.is-warn {
+.dose-status dd.is-warn,
+.dose-status dd.is-warn small {
   color: var(--guardrail-text);
-  font-weight: 600;
 }
 
-.private-brief-consider {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+.dose-status dd.is-consider {
   color: var(--primary);
 }
 
@@ -801,27 +914,31 @@ body {
   align-items: start;
 }
 
-.l2-col-left,
-.l2-col-right {
+.l2-col-trend,
+.l2-col-right,
+.l2-col-forecast {
   display: grid;
   gap: var(--space-4);
   align-content: start;
   min-width: 0;
 }
 
-/* 모바일(<1024px)에서는 디자인 계약 블루프린트 순서대로 1컬럼 배치 */
+/* 1024px 미만에서는 세 칸을 풀어 한 줄로 세운다. */
 @media (max-width: 1023px) {
-  .l2-col-left,
-  .l2-col-right {
+  .l2-col-trend,
+  .l2-col-right,
+  .l2-col-forecast {
     display: contents;
   }
 
   .weight-trend-card { order: 1; }
-  .bodycomp-card { order: 2; }
-  .loss-breakdown-card { order: 3; }
-  .forecast-card { order: 4; }
-  .activity-card { order: 5; }
-  .inbody-card { order: 6; }
+  .private-brief { order: 2; }
+  .insight-card { order: 3; }
+  .bodycomp-card { order: 4; }
+  .loss-breakdown-card { order: 5; }
+  .forecast-card { order: 6; }
+  .activity-card { order: 7; }
+  .inbody-card { order: 8; }
 }
 
 /* ====================== CHARTS & FIXED TOP READOUT ====================== */
@@ -976,7 +1093,281 @@ body {
   border-radius: var(--radius-sm);
 }
 
+/* ====================== 용량별 보기 시작 ====================== */
+/* 용량 결과를 기다리는 동안에는 탭과 기간 버튼의 자리만 지킨다. 주간이 보였다가 바뀌지 않게 한다. */
+.app[data-state="loading"] .weight-trend-card .seg,
+.weight-trend-card[data-dose="wait"] .seg,
+.weight-trend-card[data-dose="wait"] .card-toolbar,
+.weight-trend-card[data-dose="wait"] .chart-readout {
+  visibility: hidden;
+}
+
+.bodycomp-card .range-slot {
+  margin-bottom: var(--space-4);
+}
+
+.dose-now {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dose-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) 10px;
+  margin: 0 0 6px;
+  font-size: clamp(20px, 5.5vw, 24px);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dose-delta {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* 범례와 읽기 줄은 같은 자리를 번갈아 쓴다. 높이와 아래 여백이 같아야 차트가 움직이지 않는다. */
+.dose-legend,
+.weight-trend-card[data-view="dose"] .chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  min-height: 24px;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: pre;
+}
+
+.dose-legend {
+  gap: 0 14px;
+}
+
+.dose-legend-item {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dose-key {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+}
+
+.dose-key.is-other {
+  width: 5px;
+  height: 5px;
+  background: var(--text-secondary);
+  opacity: 0.55;
+}
+
+.readout-dose,
+.readout-kg {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.readout-kg {
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.weight-trend-card[data-view="dose"] .chart-wrap {
+  height: 250px;
+}
+
+/* 행마다 열 폭이 달라지지 않게 열은 목록이 정하고 행은 이어받는다(subgrid). */
+.weight-trend-card {
+  container-type: inline-size;
+}
+
+.dose-list {
+  display: grid;
+  grid-template-columns: 12px minmax(52px, auto) minmax(0, 1fr) auto;
+  gap: 0 10px;
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.dose-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 12px minmax(52px, auto) minmax(0, 1fr) auto;
+  grid-template-columns: subgrid;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 48px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.dose-row:last-child {
+  min-height: 42px;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.dose-swatch {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--other-bar);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.dose-swatch.is-shade {
+  background: var(--border);
+}
+
+.dose-swatch.is-current {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.dose-mg {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dose-span {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.dose-sep {
+  white-space: pre;
+}
+
+.dose-change {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.dose-change strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dose-change small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.dose-row.is-before .dose-mg,
+.dose-row.is-before .dose-change strong {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 379px) {
+  .weight-trend-card .seg-btn {
+    padding-inline: 8px;
+  }
+}
+
+/* 좁은 폭(휴대폰 380px 미만)에서는 시작 → 끝 체중을 용량 아래 줄로 내린다.
+   기준이 em이라 글자를 키운 화면에서도 같은 배치로 바뀐다. */
+@container (max-width: 21.8em) {
+  .dose-list {
+    grid-template-columns: 12px auto minmax(0, 1fr) auto;
+  }
+
+  .dose-row {
+    padding: 8px 0;
+  }
+
+  .dose-span {
+    display: contents;
+  }
+
+  .dose-mg {
+    grid-area: 1 / 2;
+  }
+
+  .dose-weeks {
+    grid-area: 1 / 3;
+  }
+
+  .dose-sep {
+    display: none;
+  }
+
+  .dose-range {
+    grid-area: 2 / 2 / auto / span 2;
+  }
+
+  .dose-weeks,
+  .dose-range {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .dose-swatch {
+    grid-area: 1 / 1;
+  }
+
+  .dose-change {
+    grid-area: 1 / 4 / span 2 / auto;
+  }
+}
+
+/* 글자를 크게 키워 한 줄에 다 들어가지 않으면 변화량도 아래 줄로 내린다. */
+@container (max-width: 15em) {
+  .dose-change {
+    grid-area: 3 / 2 / auto / span 3;
+    align-items: flex-start;
+  }
+}
+
+@media (min-width: 768px) {
+  .weight-trend-card[data-view="dose"] .chart-wrap {
+    height: 300px;
+  }
+}
+/* ====================== 용량별 보기 끝 ====================== */
+
 /* ====================== FORECAST & GUARDRAIL ====================== */
+/* 목표 도달 예상의 날짜·범위. 바로 위 시나리오 설명과 한 묶음으로 보이게 붙인다. */
+.forecast-eta {
+  margin-top: calc(-1 * var(--space-2));
+  font-variant-numeric: tabular-nums;
+}
+
 .prediction-guard {
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-4);
@@ -1010,10 +1401,15 @@ body {
 }
 
 .forecast-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   margin-bottom: var(--space-3);
+}
+
+/* 세 칸을 같은 폭으로 둔다. 글자를 키우면 다음 줄로 넘긴다. */
+.forecast-metric {
+  flex: 1 1 5em;
 }
 
 .scenario-compare {
@@ -2037,12 +2433,8 @@ kbd {
     padding: var(--space-6);
   }
 
-  .hero-metrics {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .hero-metric--eta {
-    grid-column: auto;
+  .hero {
+    padding: var(--space-4) var(--space-6);
   }
 
   .bodycomp-metrics,
@@ -2074,27 +2466,42 @@ kbd {
     gap: var(--space-5);
   }
 
-  .hero-main {
-    grid-template-columns: auto minmax(0, 1fr);
+  .hero {
+    grid-template-columns: auto minmax(0, 1.1fr) minmax(0, 1fr);
     align-items: center;
-    gap: var(--space-7);
+    gap: var(--space-6);
   }
 
-  .hero-metrics {
-    padding-top: 0;
-    padding-left: var(--space-6);
-    border-top: 0;
-    border-left: 1px solid var(--border);
+  .hero-side {
+    align-items: flex-start;
   }
 
   .l2-grid {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    /* 오른쪽 열이 길 때 남는 높이는 둘째 줄이 받는다. 체중 추이와 예상 체중 사이가 벌어지지 않는다. */
+    grid-template-rows: auto 1fr;
     gap: var(--space-5);
   }
 
-  .l2-col-left,
   .l2-col-right {
+    grid-column: 2;
+    grid-row: 1 / span 2;
     gap: var(--space-5);
+  }
+
+  .l2-col-forecast {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+@media (min-width: 1200px) {
+  .hero {
+    gap: var(--space-7);
+  }
+
+  .hero-metric .metric-value {
+    font-size: 18px;
   }
 }
 

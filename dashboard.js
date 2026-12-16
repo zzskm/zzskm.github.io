@@ -12,7 +12,7 @@
     try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
   }
   let state = M.normalize(read('wht.state.v2'));
-  let summary = null, config = null, range = 30, showPrediction = true, weightLoading = null, lastWeightAttempt = 0;
+  let summary = null, config = null, range = 30, showPrediction = true, weightLoading = null, weightTicket = 0, lastWeightAttempt = 0;
   let weightEncrypted = false, weightGateMounted = false;
   let previousWork = null;
   // Dashboard and embedded bus widget use the same light-only color scheme.
@@ -144,14 +144,24 @@
   const DISABLED_REASONS = {insufficient_data:'예측에 필요한 자료가 부족합니다.'};
   const disabledReason = code => (typeof code === 'string' && code && !/^[a-z0-9_]+$/.test(code)) ? code : (DISABLED_REASONS[code] || '예측에 필요한 자료가 부족합니다.');
   const SYNC_LATE_HOURS = 24; // 체중 페이지와 같은 기준이다
+  // 30·60일 보기의 제목. 고른 기간의 첫 측정과 마지막 측정을 비교한다.
+  function renderRangeSummary() {
+    const p = M.points(summary, range);
+    set('weight-change', p.length > 1 ? `${signed(p.at(-1).valueKg - p[0].valueKg)} kg` : '—');
+    set('weight-period', p.length > 1 ? `${p[0].date.slice(5).replace('-','.')} → ${p.at(-1).date.slice(5).replace('-','.')}` : `최근 ${range}일 변화`);
+  }
   function renderChart() {
+    renderRangeSummary();
     const {actual:points,trend,prediction,band} = M.weightChart(summary, range, showPrediction), host = $('weight-chart');
-    document.querySelectorAll('[data-days]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === range)));
+    document.querySelectorAll('[data-days]').forEach(b => b.setAttribute('aria-pressed', String(weightView === 'range' && Number(b.dataset.days) === range)));
     $('weight-prediction-toggle').setAttribute('aria-pressed', String(showPrediction));
     set('weight-prediction-toggle', `예측 ${showPrediction ? '켜짐' : '꺼짐'}`);
     document.querySelector('.legend-trend').hidden = !trend.length;
     document.querySelector('.legend-prediction').hidden = !prediction.length;
     document.querySelector('.legend-band').hidden = !band.length;
+    // 글자가 찌그러지지 않게 실제 크기로 그린다. 숨어 있으면 폭이 0이라 그리지 않고, 다시 보일 때 ResizeObserver가 그린다.
+    const width = host.clientWidth, height = host.clientHeight;
+    if (!width || !height) return;
     if (!points.length) {
       host.textContent = '이 기간에 측정 기록이 없습니다.';
       host.setAttribute('aria-label', '선택 기간에 체중 측정 기록 없음');
@@ -162,8 +172,8 @@
     const low = Math.min(...values) - .3, high = Math.max(...values) + .3;
     const dates = all.map(p => p.date).sort();
     const first = Date.parse(dates[0]), last = Date.parse(dates.at(-1));
-    const x = p => 8 + (Date.parse(p.date) - first) / (last - first || 1) * 432;
-    const y = value => 170 - (value - low) / (high - low) * 150;
+    const x = p => 8 + (Date.parse(p.date) - first) / (last - first || 1) * (width - 54);
+    const y = value => height - 20 - (value - low) / (high - low) * (height - 40);
     const xy = list => list.map(p => `${x(p).toFixed(2)},${y(p.valueKg).toFixed(2)}`).join(' ');
     const chartDate = value => value.slice(5).replace('-', '.');
     const label = `${points[0].date}부터 ${points.at(-1).date}까지 실측 ${points.length}건.${trend.length ? ' 추세선 포함.' : ''}${prediction.length ? ` ${prediction.at(-1).date} 예측 ${fmt(prediction.at(-1).valueKg)}kg.${band.length ? ' 80% 신뢰띠 포함.' : ''}` : ''}`;
@@ -171,13 +181,13 @@
     const bandPoints = [...band.map(p => `${x(p)},${y(p.upper)}`),...band.slice().reverse().map(p => `${x(p)},${y(p.lower)}`)].join(' ');
     const ticks = [high,(high + low) / 2,low];
     // Every interpolated value is a finite number or an ISO date from validated points.
-    host.innerHTML = `<svg viewBox="0 0 500 190" preserveAspectRatio="none" aria-hidden="true">
-      ${ticks.map(v => `<path class="chart-grid" d="M0 ${y(v)}H448"/><text class="chart-axis" x="458" y="${y(v)+4}">${v.toFixed(1)}</text>`).join('')}
+    host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-hidden="true">
+      ${ticks.map(v => `<path class="chart-grid" d="M0 ${y(v)}H${width - 38}"/><text class="chart-axis" x="${width}" y="${y(v)+4}" text-anchor="end">${v.toFixed(1)}</text>`).join('')}
       ${band.length > 1 ? `<polygon class="chart-band" points="${bandPoints}"/>` : ''}
-      <polygon class="chart-area" points="${x(points[0])},178 ${xy(points)} ${x(points.at(-1))},178"/>
+      <polygon class="chart-area" points="${x(points[0])},${height - 12} ${xy(points)} ${x(points.at(-1))},${height - 12}"/>
       ${line(points,'chart-line')}${line(trend,'chart-trend')}${line(prediction,'chart-prediction')}
       ${points.map(p => `<circle class="chart-dot" cx="${x(p)}" cy="${y(p.valueKg)}" r="2.5"/>`).join('')}
-      ${prediction.length ? `<path class="chart-boundary" d="M${x(prediction[0])} 12V178"/>` : ''}
+      ${prediction.length ? `<path class="chart-boundary" d="M${x(prediction[0])} 12V${height - 12}"/>` : ''}
       </svg>`;
     host.setAttribute('aria-label', label);
     set('chart-start', chartDate(dates[0])); set('chart-end', chartDate(dates.at(-1)));
@@ -198,12 +208,20 @@
     // 등급이 높아도 3개월 값이 장기 추정이면 그렇게 적고 주의 색을 유지한다(garmin-weight 재검토 MD5).
     const longRange = {worse_than_flat:"3개월 값은 장기 추정입니다(84일 검증에서 '변화 없음' 가정보다 오차가 큼).", unverified:'3개월 값은 장기 추정입니다(84일 검증 표본 부족).'}[diag.longRange?.status] || '';
     set('weight-prediction-note', available ? `현재 감량 페이스 기준 · 최근 측정과 2주 예측 신뢰도 ${confidenceLabel}${reasons ? ` — ${reasons}` : ''}.${longRange ? ` ${longRange}` : ''} 자료 생성 시점의 참고용 예측입니다.` : `예측 보류 · ${disabledReason(diag.trend?.disabledReason)}`);
-    $('weight-prediction-note').classList.toggle('is-caution', !available || confidence.level !== 'high' || Boolean(longRange));
+    const caution = !available || confidence.level !== 'high' || Boolean(longRange);
+    $('weight-prediction-note').classList.toggle('is-caution', caution);
+    // 긴 설명은 30·60일 보기에만 있다. 예상 체중을 어디까지 믿을지는 보기와 상관없이 짧게 적는다.
+    const caveat = $('weight-forecast-caveat');
+    if (caveat) {
+      caveat.textContent = available ? `2주 예측 신뢰도 ${confidenceLabel}${longRange ? ' · 3개월 값은 장기 추정' : ''}` : `예측 보류 · ${disabledReason(diag.trend?.disabledReason)}`;
+      caveat.classList.toggle('is-caution', caution);
+      caveat.hidden = false;
+    }
     const activity = summary.rolling?.exerciseTrend;
     set('weight-activity-trend', Number.isFinite(activity?.deltaPct) ? `운동 칼로리 ${signed(activity.deltaPct * 100)}% · 최근 7일 평균 / 이전 21일 평균` : '운동량 비교 자료가 아직 없습니다.');
   }
   function renderWeight() {
-    const c = summary.current || {}, r = summary.rolling || {}, change = M.weightChange(summary);
+    const c = summary.current || {}, r = summary.rolling || {};
     const goal = M.weightGoal(summary, config);
     set('weight', fmt(c.weightKg));
     const subParts = [];
@@ -211,20 +229,30 @@
     if (Number.isFinite(goal.bmi)) subParts.push(`BMI ${fmt(goal.bmi)}${goal.bmiLabel ? ` (${goal.bmiLabel})` : ''}`);
     const subEl = $('weight-sub');
     if (subEl) {
-      subEl.textContent = subParts.join(' · ');
+      // 화면에는 두 줄로 보인다. 구분점은 숨기지만 글자로는 남는다.
+      subEl.replaceChildren(...subParts.flatMap((text, i) => {
+        const part = document.createElement('span');
+        part.textContent = text;
+        if (!i) return [part];
+        const separator = document.createElement('span');
+        separator.className = 'weight-sub-separator';
+        separator.textContent = ' · ';
+        return [separator, part];
+      }));
       subEl.hidden = !subParts.length;
     }
-    set('weight-change', Number.isFinite(change) ? `${signed(change)} kg` : '—');
-    const p = M.points(summary, 30);
-    set('weight-period', p.length > 1 ? `${p[0].date.slice(5).replace('-','.')} → ${p.at(-1).date.slice(5).replace('-','.')}` : '최근 30일 변화');
     const age = c.weightDate ? Math.floor((Date.parse(new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'})) - Date.parse(c.weightDate)) / 86400000) : null;
-    set('weight-measured', c.weightDate ? `${c.weightDate} 측정${age > 1 ? ` · ${age}일 전 기록` : ''}` : '측정 기록 없음');
+    set('weight-measured', c.weightDate ? `${Number(c.weightDate.slice(5,7))}월 ${Number(c.weightDate.slice(8,10))}일${age > 1 ? ` · ${age}일 전` : ''}` : '측정 기록 없음');
     $('weight-measured').classList.toggle('is-caution', Number.isFinite(age) && age >= 3);
 
     const progBox = $('weight-goal-progress');
     if (progBox) {
       const showProg = Number.isFinite(goal.startKg) && Number.isFinite(goal.targetKg) && Number.isFinite(goal.pct);
       progBox.hidden = !showProg;
+      // 진행 막대에 목표가 나오므로 아래 칸은 막대가 없을 때만 보인다.
+      const goalCell = $('weight-goal-cell'), stats = $('weight-stats');
+      if (goalCell) goalCell.hidden = showProg;
+      if (stats) stats.dataset.columns = showProg ? '3' : '4';
       if (showProg) {
         set('weight-goal-start', `시작 ${fmt(goal.startKg)} kg`);
         set('weight-goal-end', `목표 ${fmt(goal.targetKg)} kg`);
@@ -238,18 +266,21 @@
         if (goal.hasCheckpoint) {
           pin.style.left = `${goal.checkpointPinPct.toFixed(2)}%`;
           pin.dataset.reached = goal.checkpointReached ? 'true' : 'false';
-          set('weight-goal-pin-label', `1차 ${fmt(goal.checkpointKg)}kg`);
+          set('weight-goal-pin-label', `1차 ${fmt(goal.checkpointKg)} kg`);
         }
         const notes = [];
         if (goal.hasCheckpoint && !goal.checkpointReached && Number.isFinite(goal.checkpointRemainingKg)) {
-          notes.push(`1차(${fmt(goal.checkpointKg)}kg)까지 ${fmt(goal.checkpointRemainingKg)} kg`);
+          notes.push(`1차까지 ${fmt(goal.checkpointRemainingKg)} kg`);
         } else if (goal.hasCheckpoint && goal.checkpointReached && Number.isFinite(goal.remainingKg) && goal.remainingKg > 0) {
-          notes.push(`1차 ${fmt(goal.checkpointKg)} kg 달성 · 목표까지 ${fmt(goal.remainingKg)} kg`);
+          notes.push(`1차 달성 · 목표까지 ${fmt(goal.remainingKg)} kg`);
         } else if (Number.isFinite(goal.remainingKg) && goal.remainingKg <= 0) {
           notes.push(Number.isFinite(goal.extendedTargetKg) ? `메인 목표 달성 · 2차 확장 ${fmt(goal.extendedTargetKg)} kg 검토` : '메인 목표 달성');
         }
-        if (goal.nextMilestone && (!goal.hasCheckpoint || goal.nextMilestone.label !== '1차 목표')) {
-          notes.push(`다음 마일스톤: ${goal.nextMilestone.label}(${fmt(goal.nextMilestone.weightKg)}kg)까지 ${fmt(goal.nextMilestone.remainKg)} kg`);
+        const next = goal.nextMilestone;
+        if (next?.label === '메인 목표') {
+          if (!notes.length || (goal.hasCheckpoint && !goal.checkpointReached)) notes.push(`목표까지 ${fmt(next.remainKg)} kg`);
+        } else if (next && next.label !== '1차 목표') {
+          notes.push(`${next.label}(${fmt(next.weightKg)} kg)까지 ${fmt(next.remainKg)} kg`);
         }
         set('weight-goal-note', notes.join(' · '));
       }
@@ -275,6 +306,210 @@
     $('weight-status').classList.toggle('is-caution', late);
     renderPrediction(); renderChart();
   }
+  // ===== 용량별 보기 시작 =====
+  // 'dose'면 용량별 보기, 'range'면 30·60일 보기. 보기를 바꾸는 일은 showWeightView만 한다.
+  // 용량은 푼 메모에서만 나온다. 계산은 체중 페이지와 같은 garmin-weight/dose-trend.js가 하고, 여기서는 받고 그리기만 한다.
+  const DOSE_URL = 'feeds/garmin-weight/data/private.enc.json', DOSE_NAME = 'garmin-weight/data/private.enc.json';
+  const DOSE_WAIT_MS = 2000, DOSE_ROWS = 3, DOSE_HEIGHT = 200;
+  let weightView = 'range', chosenView = null;
+  let doseNotes = null, doseTrend = null, doseTicket = 0, doseCleared = 0, doseWaited = false, doseTimer = null, doseDrawnWidth = 0;
+  // 배포 직후에는 캐시에 남은 옛 HTML과 섞일 수 있다. 그때는 이 버튼이 없고, 용량별 보기 없이 30·60일 보기만 쓴다.
+  const doseButton = document.querySelector('[data-view="dose"]');
+  // 보기를 바꾸고 요소의 숨김과 버튼의 aria-pressed를 맞춘다. byUser면 그 뒤로 저절로 바꾸지 않는다.
+  function showWeightView(view, {byUser = false} = {}) {
+    if (byUser) chosenView = view;
+    if (!doseButton) return;
+    const changed = weightView !== view, dose = view === 'dose';
+    weightView = view;
+    $('weight-dose-summary').hidden = $('weight-dose-view').hidden = !dose;
+    $('weight-range-summary').hidden = $('weight-range-view').hidden = dose;
+    doseButton.setAttribute('aria-pressed', String(dose));
+    document.querySelectorAll('[data-days]').forEach(b => b.setAttribute('aria-pressed', String(!dose && Number(b.dataset.days) === range)));
+    if (dose) drawDoseChart();
+    else if (changed && summary) renderChart();
+  }
+  // 'wait'(자리만 두고 기다림), 'on'(용량별 버튼 있음), 'off'(없음)
+  function setDoseState(name) {
+    clearTimeout(doseTimer);
+    $('weight-panel').dataset.dose = name;
+  }
+  // 요약을 그린 뒤 부른다. sealed는 이번 요약의 봉투다(잠긴 형식이 아니면 null). 메모를 받아 풀고 용량별 보기를 준비한다.
+  async function loadDose(sealed) {
+    if (!sealed || !doseButton) { clearDose(); return; }
+    const ticket = ++doseTicket;
+    if (doseNotes) renderDose(); // 메모를 새로 받는 동안에도 새 요약과 숫자를 맞춘다
+    else if (!doseWaited) {
+      doseWaited = true;
+      setDoseState('wait');
+      doseTimer = setTimeout(() => setDoseState('off'), DOSE_WAIT_MS);
+    }
+    let notes = null, keyGone = false;
+    try {
+      const raw = await get(DOSE_URL);
+      // 요약과 다른 키로 잠긴 메모는 풀어 보지 않는다. 풀려고 하면 금고가 가진 키를 버려 카드 전체가 잠긴다.
+      if (!isVaultEnvelope(raw) || raw.kid !== sealed.kid || raw.scope !== sealed.scope) throw new Error('format');
+      const payload = await window.Vault.decryptEnvelope(raw, DOSE_NAME);
+      if (!payload || !Array.isArray(payload.notes)) throw new Error('format');
+      notes = payload.notes.filter(n => n && typeof n.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(n.date));
+    } catch (error) {
+      keyGone = error?.name === 'VaultError' && ['locked','stale','expired'].includes(error.code);
+    }
+    if (ticket < doseCleared) return; // 받는 사이에 잠갔다
+    if (ticket !== doseTicket && (!notes || doseNotes)) return; // 새 요청에 밀렸다. 아직 메모가 없을 때만 쓴다
+    // 키가 없어졌으면 열어 둔 메모도 버린다. 그 밖의 실패에서는 지금 메모를 유지한다.
+    if (notes || keyGone) doseNotes = notes;
+    renderDose();
+  }
+  function renderDose() {
+    try {
+      const today = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Seoul'});
+      doseTrend = doseNotes && window.GWDoseTrend.build({notes:doseNotes,daily:summary.series?.daily || [],today}) || null;
+      if (doseTrend) {
+        fillDose();
+        showWeightView(chosenView === 'range' ? 'range' : 'dose');
+      }
+    } catch { doseTrend = null; }
+    if (!doseTrend) { wipeDose(); showWeightView('range'); }
+    doseButton.hidden = !doseTrend;
+    setDoseState(doseTrend ? 'on' : 'off');
+  }
+  // 잠갔을 때 부른다. 용량과 거기서 나온 글자를 DOM과 변수에서 모두 지운다.
+  function clearDose() {
+    doseCleared = ++doseTicket;
+    doseNotes = doseTrend = chosenView = null;
+    doseWaited = false;
+    setDoseState('off');
+    if (!doseButton) return;
+    wipeDose();
+    doseButton.hidden = true;
+    showWeightView('range');
+  }
+  function wipeDose() {
+    for (const id of ['weight-dose-now','weight-dose-total','weight-dose-change','weight-dose-more']) set(id, '');
+    $('weight-dose-change').hidden = $('weight-dose-more').hidden = true;
+    $('weight-dose-list').replaceChildren();
+    $('weight-dose-chart').replaceChildren();
+    $('weight-dose-chart').removeAttribute('aria-label');
+    doseDrawnWidth = 0;
+  }
+  // 메모에서 온 글자는 textContent로만 넣는다.
+  function element(tag, className, text = '') {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+  }
+  function fillDose() {
+    const head = window.GWDoseTrend.headline(doseTrend);
+    set('weight-dose-now', head.now); set('weight-dose-total', head.total); set('weight-dose-change', head.change);
+    $('weight-dose-change').hidden = !head.change;
+    $('weight-dose-chart').setAttribute('aria-label', head.aria);
+    const shown = doseTrend.periods.slice(-DOSE_ROWS), rest = doseTrend.periods.length - shown.length;
+    $('weight-dose-list').replaceChildren(...shown.map(period => {
+      const text = window.GWDoseTrend.periodText(period);
+      const row = element('li', `dose-row${period.current ? ' is-current' : ''}`);
+      const swatch = element('span', `dose-swatch${period.current ? ' is-current' : period.shade ? ' is-shade' : ''}`);
+      swatch.setAttribute('aria-hidden', 'true');
+      const change = element('span', 'dose-change');
+      if (text.perWeek) change.append(element('small', 'dose-week', text.perWeek), ' ');
+      if (text.change) change.append(element('strong', 'dose-diff', text.change));
+      row.append(swatch, element('strong', 'dose-mg', text.name), ' ', element('span', 'dose-span', text.span), ' ', change);
+      return row;
+    }));
+    set('weight-dose-more', rest > 0 ? `앞의 ${rest}개 구간은 전체 분석에서` : '');
+    $('weight-dose-more').hidden = rest <= 0;
+  }
+  function svgNode(tag, attrs, text) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, typeof value === 'number' ? Number(value.toFixed(2)) : value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  // 실제 폭 그대로 그린다(viewBox = 폭). 자리가 숨어 폭이 없으면 보일 때 다시 그린다.
+  function drawDoseChart() {
+    const host = $('weight-dose-chart'), width = host.clientWidth;
+    if (!doseTrend || !width) return;
+    const D = window.GWDoseTrend, {axis,line,dots,last} = doseTrend;
+    const family = getComputedStyle(host).fontFamily, context = document.createElement('canvas').getContext('2d');
+    const measure = (text, weight, size) => { context.font = `${weight} ${size}px ${family}`; return context.measureText(text).width; };
+    const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+    const day = iso => Date.parse(iso) / 86400000;
+    // 올해가 아니면 연도를 붙인다.
+    const shortDay = iso => { const [,m,d] = iso.split('-').map(Number); return `${iso.slice(0,4) === axis.toDate.slice(0,4) ? '' : `${iso.slice(0,4)}년 `}${m}월 ${d}일`; };
+
+    // 위 26px은 용량 글자, 아래 24px은 가로축 글자, 오른쪽은 세로축 숫자 자리다.
+    const top = 26, bottom = DOSE_HEIGHT - 24, left = 4;
+    const scale = D.yScale(axis.minKg, axis.maxKg, bottom - top);
+    const ticks = scale.ticks.map(value => ({value,text:scale.step < 1 ? value.toFixed(1) : String(value)}));
+    const right = width - Math.max(...ticks.map(t => measure(t.text, 500, 11))) - 15;
+    const y = kg => top + (scale.max - kg) / (scale.max - scale.min) * (bottom - top);
+    // 첫날 하나뿐이면 폭이 0이다. 앞뒤로 반나절을 더해 가운데에 찍는다.
+    const single = axis.toDate <= axis.fromDate;
+    const from = day(axis.fromDate) - (single ? .5 : 0), to = day(axis.toDate) + (single ? .5 : 0);
+    const x = value => left + (value - from) / (to - from) * (right - left);
+
+    const svg = svgNode('svg', {viewBox:`0 0 ${width} ${DOSE_HEIGHT}`,width,height:DOSE_HEIGHT,'aria-hidden':'true',focusable:'false'});
+    const add = (tag, attrs, text) => svg.append(svgNode(tag, attrs, text));
+    const label = (className, at, baseline, text) => add('text', {class:className,x:at,y:baseline,'text-anchor':'middle'}, text);
+
+    const bands = [doseTrend.before, ...doseTrend.periods].filter(Boolean).map(period => {
+      const start = single ? left : x(day(period.fromDate)), end = single ? right : x(day(period.toDate));
+      const w = Math.max(end - start, period.current ? 4 : 0); // 오늘 바꾼 용량도 띠가 보이게 한다
+      return {x:Math.min(start, right - w),w,text:D.periodText(period).name,current:period.current,shade:period.shade};
+    });
+    bands.forEach((band, i) => {
+      add('rect', {class:`dose-band${band.current ? ' is-current' : band.shade ? ' is-shade' : ''}`,x:band.x,y:4,width:band.w,height:bottom - 4});
+      if (i) add('path', {class:'dose-edge',d:`M${band.x.toFixed(2)} 4V${bottom}`});
+    });
+    for (const tick of ticks) {
+      add('path', {class:'dose-grid',d:`M${left} ${y(tick.value).toFixed(2)}H${right.toFixed(2)}`});
+      add('text', {class:'dose-axis',x:width - 1,y:y(tick.value) + 4,'text-anchor':'end'}, tick.text);
+    }
+    const bandWidth = (text, current) => current ? measure(text, 700, 12) : measure(text, 600, 11);
+    for (const {index,x:at} of D.bandLabels(bands, bandWidth, right)) {
+      label(`dose-name${bands[index].current ? ' is-current' : ''}`, at, 18, bands[index].text);
+    }
+
+    const many = dots.length > 150;
+    for (const p of dots) add('circle', {class:`dose-other${many ? ' is-many' : ''}`,cx:x(day(p.date)),cy:y(p.kg),r:many ? 1.2 : 2});
+    const spots = line.map(p => ({x:x(day(p.date)),y:y(p.kg),kg:p.kg}));
+    const end = spots.at(-1), start = spots[0];
+    if (spots.length > 1) add('polyline', {class:'dose-line',points:spots.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')});
+    // 점이 촘촘하면 작게 그린다.
+    const radius = spots.length > 1 ? clamp((end.x - start.x) / (spots.length - 1) * .36, 2.4, 4) : 4;
+    for (const p of spots) {
+      add('circle', {class:'dose-dot',cx:p.x,cy:p.y,r:p === end ? 6 : radius,'stroke-width':p === end ? 2.5 : radius > 3 ? 2 : 1});
+    }
+
+    // 값은 처음과 마지막만 적는다. 마지막은 세로축 숫자와 겹치지 않게 점의 안쪽에 둔다.
+    const sides = D.labelSides(line), endText = end.kg.toFixed(1), endHalf = measure(endText, 700, 12) / 2;
+    const endAt = clamp(end.x + 5 - endHalf, endHalf, right + 5 - endHalf);
+    if (spots.length > 1) {
+      const text = start.kg.toFixed(1), half = measure(text, 600, 12) / 2;
+      const baseline = start.y + (sides.first === 'above' ? -10 : 19), endBaseline = end.y + (sides.last === 'above' ? -12 : 21);
+      // 두 점이 붙어 있고 높이도 비슷하면 첫 이름표를 왼쪽으로 민다.
+      const close = Math.abs(baseline - endBaseline) < 14;
+      label('dose-value', Math.max(half, close ? Math.min(start.x, endAt - endHalf - half - 4) : start.x), baseline, text);
+    }
+    label('dose-value is-last', endAt, end.y + (sides.last === 'above' ? -12 : 21), endText);
+
+    // 가로축은 첫 투약일과 지금만 적는다. 가까우면 첫 투약일을 왼쪽으로 민다.
+    const nowText = last.isNow ? '지금' : shortDay(last.date), nowHalf = measure(nowText, 500, 11) / 2;
+    const firstText = `${shortDay(doseTrend.periods[0].fromDate)} 첫 투약`, firstHalf = measure(firstText, 500, 11) / 2;
+    const nowAt = clamp(end.x, firstHalf * 2 + 10 + nowHalf, width - nowHalf);
+    // 가운데에 맞추면 왼쪽 끝에 걸릴 때는 첫 구간의 시작선에서 글자를 시작한다.
+    const firstX = x(day(doseTrend.periods[0].fromDate)), firstAt = firstX < firstHalf ? firstX + firstHalf : firstX;
+    label('dose-axis', clamp(firstAt, firstHalf, nowAt - nowHalf - 10 - firstHalf), DOSE_HEIGHT - 6, firstText);
+    label('dose-axis', nowAt, DOSE_HEIGHT - 6, nowText);
+
+    host.replaceChildren(svg);
+    doseDrawnWidth = width;
+  }
+  if (doseButton) {
+    new ResizeObserver(() => { if ($('weight-dose-chart').clientWidth !== doseDrawnWidth) drawDoseChart(); }).observe($('weight-dose-chart'));
+    doseButton.addEventListener('click', () => showWeightView('dose', {byUser:true}));
+  }
+  // ===== 용량별 보기 끝 =====
   async function get(url, asText = false) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
@@ -285,8 +520,16 @@
     } finally { clearTimeout(timer); }
   }
   const isVaultEnvelope = (v) => Boolean(v && typeof v === 'object' && v.v === 2 && v.alg === 'A256GCM');
+  // 받고 있던 요청을 버린다. 잠갔을 때와 키가 바뀌어 다시 부를 때 쓴다. 늦게 온 결과는 화면에 쓰지 않는다.
+  function dropWeightLoad() {
+    weightTicket += 1;
+    weightLoading = null;
+    $('weight-refresh').disabled = false;
+  }
   function showWeightLocked(error) {
+    dropWeightLoad();
     summary = null; config = null;
+    clearDose();
     $('weight-panel').dataset.locked = 'true';
     const gate = $('weight-vault-gate');
     gate.hidden = false;
@@ -301,7 +544,7 @@
       const code = error && error.code;
       const msg = code === 'stale' ? window.Vault.message(error)
         : code === 'expired' ? '만료되었습니다. 코드를 다시 넣어 주세요.' : '';
-      window.Vault.mountEntry(slot, { message: msg, onUnlocked: () => { weightGateMounted = false; loadWeight(); } });
+      window.Vault.mountEntry(slot, { message: msg, onUnlocked: () => { weightGateMounted = false; dropWeightLoad(); loadWeight(); } });
     }
   }
   function hideWeightLocked() {
@@ -318,6 +561,7 @@
   }
   function loadWeight() {
     if (weightLoading) return weightLoading;
+    const ticket = weightTicket;
     lastWeightAttempt = Date.now();
     $('weight-refresh').disabled = true;
     weightLoading = (async () => {
@@ -333,6 +577,7 @@
         try { nextSummary = await unwrapWeight(s.value, 'garmin-weight/data/summary.json'); }
         catch (err) { if (err && err.name === 'VaultError' && ['locked','stale','expired'].includes(err.code)) lockedError = err; }
       }
+      if (ticket !== weightTicket) return; // 푸는 사이에 잠갔다
       if (lockedError) {
         showWeightLocked(lockedError);
         return;
@@ -340,12 +585,12 @@
       hideWeightLocked();
       config = nextConfig;
       if (nextSummary && typeof nextSummary.current === 'object') {
-        summary = nextSummary; renderWeight();
+        summary = nextSummary; renderWeight(); loadDose(isVaultEnvelope(s.value) ? s.value : null);
       } else {
         set('weight-status', summary ? '새로고침 실패 · 마지막으로 받은 자료를 표시합니다.' : '체중 자료를 불러오지 못했습니다. 다시 시도해 주세요.');
-        if (!summary) { $('weight-chart').textContent = '자료 연결을 기다리고 있습니다.'; set('weight-measured', '자료 조회 실패'); set('weight-prediction-note','추세·예측 자료를 불러오지 못했습니다. 새로고침해 주세요.'); }
+        if (!summary) { setDoseState('off'); $('weight-chart').textContent = '자료 연결을 기다리고 있습니다.'; set('weight-measured', '자료 조회 실패'); set('weight-prediction-note','추세·예측 자료를 불러오지 못했습니다. 새로고침해 주세요.'); }
       }
-    })().finally(() => { weightLoading = null; $('weight-refresh').disabled = false; });
+    })().finally(() => { if (ticket === weightTicket) { weightLoading = null; $('weight-refresh').disabled = false; } });
     return weightLoading;
   }
   window.addEventListener('vault:change', (event) => {
@@ -355,12 +600,17 @@
       showWeightLocked({ code: 'locked' });
     } else if (!event.detail?.local) {
       weightGateMounted = false;
-      loadWeight();
+      dropWeightLoad(); loadWeight();
     }
   });
   $('weight-refresh').addEventListener('click', loadWeight);
-  $('weight-prediction-toggle').addEventListener('click', () => { showPrediction = !showPrediction; renderChart(); });
-  document.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { range = Number(b.dataset.days); renderChart(); }));
+  new ResizeObserver(() => { if (summary) renderChart(); }).observe($('weight-chart'));
+  $('weight-prediction-toggle').addEventListener('click', () => {
+    showPrediction = !showPrediction;
+    if (!doseTrend) chosenView = 'range'; // 늦게 온 메모가 만지고 있는 보기를 바꾸지 않게 한다
+    renderChart();
+  });
+  document.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { range = Number(b.dataset.days); showWeightView('range', {byUser:true}); renderChart(); }));
 
   let busLoading = false;
   async function loadBus() {

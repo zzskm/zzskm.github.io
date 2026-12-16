@@ -6,19 +6,19 @@
   <title>체중 대시보드</title>
   <!-- 공개 저장소·Pages라 누구나 볼 수 있다. 검색 노출만 막는다(2026-11-25 사용자 결정). -->
   <meta name="robots" content="noindex" />
-  <link rel="icon" href="./icons/icon.svg?v=20261214a" type="image/svg+xml" />
-  <link rel="icon" href="./icons/icon-192.png?v=20261214a" type="image/png" sizes="192x192" />
+  <link rel="icon" href="./icons/icon.svg?v=20261216a" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png?v=20261216a" type="image/png" sizes="192x192" />
   <!-- iOS 홈 화면 아이콘은 PNG만 쓴다. -->
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261214a" sizes="180x180" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261214a" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261216a" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261216a" />
   <meta name="theme-color" content="#F7F8FA" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="체중" />
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet" media="print" onload="this.media='all'" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
   <link rel="stylesheet" href="../vault/vault.css?v=2" />
-  <link rel="stylesheet" href="./tokens.css?v=20261214a" />
-  <link rel="stylesheet" href="./style.css?v=20261214a" />
+  <link rel="stylesheet" href="./tokens.css?v=20261216a" />
+  <link rel="stylesheet" href="./style.css?v=20261216a" />
 </head>
 <body>
   <div class="app" data-state="loading">
@@ -54,58 +54,46 @@
     </header>
 
     <main class="dashboard-shell">
-      <!-- L1: 상단 요약 히어로 -->
+      <!-- L1: 요약 세 줄 (현재 체중 / 지표 네 칸 / 목표 진행) -->
       <section class="card hero" data-stale="false" aria-label="현재 체중 요약">
-        <div class="hero-top">
-          <div class="hero-status-group">
-            <span class="status-badge status-badge--neutral" id="statusBadge">불러오는 중</span>
-            <span class="hero-status-reason" id="statusReason"></span>
+        <div class="hero-head">
+          <div class="hero-top">
+            <h1 class="hero-weight">
+              <span id="currentWeight" class="hero-weight-num">–</span><span class="hero-weight-unit">kg</span>
+            </h1>
+            <div class="hero-side">
+              <span class="status-badge status-badge--neutral" id="statusBadge">불러오는 중</span>
+              <span class="hero-last" id="heroLastWrap">마지막 측정 <strong id="lastEntry">–</strong></span>
+            </div>
           </div>
-          <span class="hero-last" id="heroLastWrap">마지막 측정 <strong id="lastEntry">–</strong></span>
+          <p class="hero-status-reason" id="statusReason"></p>
         </div>
 
-        <div class="hero-main">
-          <h1 class="hero-weight">
-            <span id="currentWeight" class="hero-weight-num">–</span><span class="hero-weight-unit">kg</span>
-          </h1>
-          <div class="hero-metrics">
-            <div class="hero-metric">
-              <span class="metric-label">추세 체중</span>
-              <span id="trendWeight" class="metric-value">–</span>
-            </div>
-            <div class="hero-metric">
-              <span class="metric-label">BMI</span>
-              <span class="metric-value-line">
-                <span id="bmiValue" class="metric-value">–</span>
-                <span id="bmiLabel" class="metric-sub"></span>
-              </span>
-            </div>
-            <div class="hero-metric">
-              <span class="metric-label">주간 변화</span>
-              <span id="heroWeeklyChange" class="metric-value">–</span>
-            </div>
-            <div class="hero-metric">
-              <span class="metric-label">목표까지</span>
-              <span id="toTarget" class="metric-value">–</span>
-              <span id="toTargetSub" class="metric-sub"></span>
-            </div>
-            <div class="hero-metric hero-metric--eta">
-              <span class="metric-label">목표 도달</span>
-              <span id="etaValue" class="metric-value">–</span>
-              <span id="etaSub" class="metric-sub"></span>
-            </div>
+        <div class="hero-metrics">
+          <div class="hero-metric">
+            <span class="metric-label">추세 체중</span>
+            <span id="trendWeight" class="metric-value">–</span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-label">주간 변화</span>
+            <span id="heroWeeklyChange" class="metric-value">–</span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-label">목표까지</span>
+            <span id="toTarget" class="metric-value">–</span>
+            <span id="toTargetSub" class="metric-sub"></span>
+          </div>
+          <div class="hero-metric">
+            <span class="metric-label">BMI</span>
+            <span id="bmiValue" class="metric-value">–</span>
+            <span id="bmiLabel" class="metric-sub"></span>
           </div>
         </div>
 
         <div class="hero-progress">
           <div class="hero-progress-meta">
-            <span id="heroProgressStart" class="progress-end">시작 –</span>
-            <span class="progress-mid">
-              <span id="heroProgressDelta">누적 –</span>
-              <span class="progress-sep" aria-hidden="true">·</span>
-              <strong id="goalProgressBig">–</strong>
-            </span>
-            <span id="heroProgressTarget" class="progress-end">목표 –</span>
+            <span class="hero-progress-end"><span id="heroProgressStart">시작 –</span> · <span id="heroProgressDelta">–</span> · <strong id="goalProgressBig">–</strong></span>
+            <span class="hero-progress-end"><span id="heroProgressTarget">목표 –</span> · <span id="etaValue">–</span><span id="etaAfter" hidden> 뒤</span></span>
           </div>
           <div class="progress-track-wrap" id="heroProgressWrap">
             <div class="progress-track" role="progressbar" id="heroProgressBar" aria-label="목표 달성률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -119,38 +107,36 @@
         </div>
       </section>
 
-      <!-- L1: 누적 감량 마일스톤 & 측정 공백 인사이트 -->
-      <section class="card insight-card" id="insightCard" hidden aria-label="감량 인사이트">
-        <span class="status-badge status-badge--primary" id="insightTag">마일스톤</span>
-        <div class="insight-body">
-          <p class="insight-headline" id="insightHeadline"></p>
-          <p class="insight-lines" id="insightLines"></p>
-          <div class="milestone-steps" id="milestoneSteps" hidden aria-label="목표 마일스톤 단계"></div>
-        </div>
-      </section>
-
-      <!-- L1/L2 경계: 비공개 투약 브리프 (잠금 해제 시 private-log.js가 채운다) -->
-      <section class="card private-brief" id="privateBrief" hidden aria-label="투약 요약"></section>
-
-      <!-- L2: 핵심 시각화 2컬럼 그리드 -->
+      <!-- L2: PC는 왼쪽 체중 추이·예상 체중, 오른쪽 나머지. 휴대폰은 한 줄로 서고 순서는 style.css의 order가 정한다.
+           키보드 순서가 휴대폰 화면 순서와 가깝도록 예상 체중을 오른쪽 열 뒤에 둔다. -->
       <div class="l2-grid">
-        <div class="l2-col-left">
-          <!-- L2 좌 1: 체중 추이 (주간 평균 기본 / 일별·예측 토글) -->
-          <section class="card weight-trend-card">
+        <div class="l2-col-trend">
+          <!-- 용량별 보기 시작 -->
+          <!-- L2 좌 1: 체중 추이 (용량별 / 주간 / 일별·예측). 용량별 탭은 비공개 기록을 연 뒤에만 보인다. -->
+          <section class="card weight-trend-card" id="weightTrendCard" data-dose="off">
             <div class="card-head">
               <h2 class="card-title">체중 추이</h2>
               <div class="seg" role="group" aria-label="체중 차트 보기">
-                <button class="seg-btn is-active" data-chart-mode="weekly" type="button" aria-pressed="true">주간 추이</button>
+                <button class="seg-btn" id="doseTab" data-chart-mode="dose" type="button" aria-pressed="false" hidden>용량별</button>
+                <button class="seg-btn is-active" data-chart-mode="weekly" type="button" aria-pressed="true">주간</button>
                 <button class="seg-btn" data-chart-mode="daily" type="button" aria-pressed="false">일별 · 예측</button>
               </div>
             </div>
 
+            <div class="dose-summary" id="doseSummary" hidden>
+              <p class="dose-now" id="doseNow"></p>
+              <p class="dose-total"><span id="doseTotal"></span> <span class="dose-delta" id="doseChange" hidden></span></p>
+              <p class="dose-legend" id="doseLegend"><span class="dose-legend-item"><span class="dose-key" aria-hidden="true"></span>투약한 날 측정</span> <span class="dose-legend-item"><span class="dose-key is-other" aria-hidden="true"></span>다른 날 측정</span></p>
+            </div>
+
             <div class="card-toolbar">
-              <div class="pill-group" role="group" aria-label="조회 기간">
-                <button class="pill-btn" data-range="30" type="button" aria-pressed="false">1개월</button>
-                <button class="pill-btn is-active" data-range="90" type="button" aria-pressed="true">3개월</button>
-                <button class="pill-btn" data-range="180" type="button" aria-pressed="false">6개월</button>
-                <button class="pill-btn" data-range="all" type="button" aria-pressed="false">전체</button>
+              <div class="range-slot" id="weightRangeSlot">
+                <div class="pill-group" id="rangeGroup" role="group" aria-label="조회 기간">
+                  <button class="pill-btn" data-range="30" type="button" aria-pressed="false">1개월</button>
+                  <button class="pill-btn is-active" data-range="90" type="button" aria-pressed="true">3개월</button>
+                  <button class="pill-btn" data-range="180" type="button" aria-pressed="false">6개월</button>
+                  <button class="pill-btn" data-range="all" type="button" aria-pressed="false">전체</button>
+                </div>
               </div>
               <div class="inline-legend" id="weightDailyLegend" hidden>
                 <span class="legend-item"><span class="legend-swatch legend-swatch--actual"></span>실측</span>
@@ -166,8 +152,133 @@
               <canvas id="weightChart" aria-label="체중 추이 차트" role="img"></canvas>
               <p class="chart-notice" id="chartNotice" role="status" hidden></p>
             </div>
+            <ul class="dose-list" id="doseList" role="list" aria-label="용량 구간별 체중 변화" hidden></ul>
+          </section>
+          <!-- 용량별 보기 끝 -->
+        </div>
+
+        <div class="l2-col-right">
+          <!-- L2 우 1: 투약 상태 (잠금을 푼 동안에만 private-log.js가 채운다) -->
+          <section class="card private-brief" id="privateBrief" hidden aria-label="투약 상태"></section>
+
+          <!-- L2 우 2: 마일스톤 & 측정 공백 인사이트 -->
+          <section class="card insight-card" id="insightCard" hidden aria-label="감량 인사이트">
+            <span class="status-badge status-badge--primary" id="insightTag">마일스톤</span>
+            <div class="insight-body">
+              <p class="insight-headline" id="insightHeadline"></p>
+              <p class="insight-lines" id="insightLines"></p>
+              <div class="milestone-steps" id="milestoneSteps" hidden aria-label="목표 마일스톤 단계"></div>
+            </div>
           </section>
 
+          <!-- L2 우 3: 체성분 변화 (골격근 vs 체지방 2라인) -->
+          <section class="card bodycomp-card">
+            <div class="card-head">
+              <div class="card-head-title-wrap">
+                <h2 class="card-title">체성분 변화</h2>
+                <span class="status-badge status-badge--guardrail" id="bodyCompEstimatedBadge" hidden>체지방 일부 추정</span>
+              </div>
+              <div class="inline-legend">
+                <span class="legend-item"><span class="legend-swatch legend-swatch--muscle"></span>골격근</span>
+                <span class="legend-item"><span class="legend-swatch legend-swatch--fat"></span>체지방</span>
+              </div>
+            </div>
+
+            <!-- 용량별 탭에서는 app.js가 기간 버튼(#rangeGroup)을 이 자리로 옮긴다. -->
+            <div class="range-slot" id="bodyRangeSlot" hidden></div>
+
+            <div class="bodycomp-metrics">
+              <div class="bodycomp-metric">
+                <span class="metric-label">골격근량</span>
+                <span class="metric-value-line"><span id="muscleMass" class="metric-value metric-value--primary">–</span><span class="metric-unit">kg</span></span>
+                <span id="muscleMassDelta" class="metric-sub"></span>
+              </div>
+              <div class="bodycomp-metric">
+                <span class="metric-label">체지방량</span>
+                <span class="metric-value-line"><span id="bodyFatKg" class="metric-value metric-value--fat">–</span><span class="metric-unit">kg</span></span>
+                <span id="bodyFatKgDelta" class="metric-sub"></span>
+              </div>
+              <div class="bodycomp-metric">
+                <span class="metric-label">체지방률</span>
+                <span class="metric-value-line"><span id="bodyFat" class="metric-value">–</span><span class="metric-unit">%</span></span>
+                <span id="bodyFatDelta" class="metric-sub"></span>
+              </div>
+              <div class="bodycomp-metric">
+                <span class="metric-label">내장지방</span>
+                <span class="metric-value-line"><span id="visceralFat" class="metric-value">–</span><span class="metric-unit">Lv</span></span>
+              </div>
+            </div>
+
+            <div class="chart-readout" id="bodyCompReadout" aria-live="polite"></div>
+            <div class="chart-wrap chart-wrap--sm">
+              <canvas id="bodyCompChart" aria-label="골격근량과 체지방량 변화 차트" role="img"></canvas>
+              <p class="chart-notice" id="bodyCompNotice" role="status" hidden></p>
+            </div>
+          </section>
+
+          <!-- L2 우 4: 빠진 N kg의 구성 -->
+          <section class="card loss-breakdown-card" id="lossBreakdownCard">
+            <div class="card-head">
+              <h2 class="card-title" id="lossBreakdownTitle">빠진 체중의 구성</h2>
+              <span class="card-meta" id="lossBreakdownSpan"></span>
+            </div>
+
+            <div class="breakdown-bar" id="lossBreakdownBar" role="img" aria-label="감량 구성 비율">
+              <span class="breakdown-seg breakdown-seg--fat" id="breakdownFatBar"></span>
+              <span class="breakdown-seg breakdown-seg--muscle" id="breakdownMuscleBar"></span>
+              <span class="breakdown-seg breakdown-seg--other" id="breakdownOtherBar"></span>
+            </div>
+
+            <div class="breakdown-legend" id="lossBreakdownLegend"></div>
+            <p class="breakdown-verdict" id="lossBreakdownVerdict" role="status"></p>
+
+            <details class="calc-basis" id="calcBasisDetails">
+              <summary class="calc-basis-summary">계산 기준</summary>
+              <div class="calc-basis-body">
+                <p>선택한 기간의 시작 시점과 최근 시점 사이의 추세 체중(EWMA) 감량분을 체지방량 변화, 골격근량 변화, 그 밖(체수분·글리코겐 등)으로 분해합니다.</p>
+                <p>체성분 측정이 비어 있는 날은 해당 시점 체중 추세에 최근 5회 체성분 비율 이동평균을 곱해 보간하며, 보간일이 포함되면 상단에 추정 안내를 표시합니다.</p>
+                <p>지방 감량 비중 75% 이상은 양호, 60~74%는 단백질·근력 보강 권장, 근육 감량 비중 25% 초과 또는 골격근 2회 연속 하락(0.1 kg 이상) 시 주의로 판정합니다.</p>
+              </div>
+            </details>
+          </section>
+
+          <!-- L2 우 5: Garmin 7일 활동 방어 카드 -->
+          <section class="card activity-card">
+            <div class="card-head">
+              <h2 class="card-title">최근 7일 활동</h2>
+              <span class="status-badge status-badge--guardrail" id="activityGuardBadge" hidden>근손실 주의 · 활동량 점검</span>
+            </div>
+            <div class="activity-metrics">
+              <div class="activity-metric">
+                <span class="metric-label">평균 걸음</span>
+                <span class="metric-value-line"><span id="stepsAvg" class="metric-value">–</span><span class="metric-unit">천 보</span></span>
+              </div>
+              <div class="activity-metric">
+                <span class="metric-label">운동 시간</span>
+                <span class="metric-value-line"><span id="exerciseMinutes" class="metric-value">–</span><span class="metric-unit">분</span></span>
+                <span class="metric-sub">활동 <span id="activeDays">–</span>일</span>
+              </div>
+              <div class="activity-metric">
+                <span class="metric-label">안정심박</span>
+                <span class="metric-value-line"><span id="restingHr" class="metric-value">–</span><span class="metric-unit">bpm</span></span>
+              </div>
+            </div>
+          </section>
+
+          <!-- L2 우 6: 인바디 체크포인트 (잠금 해제 & 기록 있을 때만 표시) -->
+          <section class="card inbody-card" id="inbodyPanel" hidden>
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">인바디 체크포인트</h2>
+                <p class="card-subtext" id="inbodyEyebrow"></p>
+              </div>
+              <span class="status-badge status-badge--neutral" id="inbodyVerdict" role="status"></span>
+            </div>
+            <div class="inbody-body" id="inbodyBody"></div>
+          </section>
+        </div>
+
+        <div class="l2-col-forecast">
           <!-- L2 좌 2: 예상 체중 (헤더 시나리오 토글 통합) -->
           <section class="card forecast-card">
             <div class="card-head">
@@ -180,6 +291,7 @@
             </div>
 
             <p class="card-subtext" id="scenarioAssumption">현재 페이스 유지</p>
+            <p class="card-subtext forecast-eta" id="etaSubRow" hidden>목표 도달 예상(기준) · <span id="etaSub"></span></p>
 
             <div id="predictionGuard" class="prediction-guard" hidden>
               <div class="prediction-guard-head">
@@ -224,111 +336,6 @@
                 <span class="scenario-compare-val" id="scenarioCon">–</span>
               </div>
             </div>
-          </section>
-        </div>
-
-        <div class="l2-col-right">
-          <!-- L2 우 1: 체성분 변화 (골격근 vs 체지방 2라인) -->
-          <section class="card bodycomp-card">
-            <div class="card-head">
-              <div class="card-head-title-wrap">
-                <h2 class="card-title">체성분 변화</h2>
-                <span class="status-badge status-badge--guardrail" id="bodyCompEstimatedBadge" hidden>체지방 일부 추정</span>
-              </div>
-              <div class="inline-legend">
-                <span class="legend-item"><span class="legend-swatch legend-swatch--muscle"></span>골격근</span>
-                <span class="legend-item"><span class="legend-swatch legend-swatch--fat"></span>체지방</span>
-              </div>
-            </div>
-
-            <div class="bodycomp-metrics">
-              <div class="bodycomp-metric">
-                <span class="metric-label">골격근량</span>
-                <span class="metric-value-line"><span id="muscleMass" class="metric-value metric-value--primary">–</span><span class="metric-unit">kg</span></span>
-                <span id="muscleMassDelta" class="metric-sub"></span>
-              </div>
-              <div class="bodycomp-metric">
-                <span class="metric-label">체지방량</span>
-                <span class="metric-value-line"><span id="bodyFatKg" class="metric-value metric-value--fat">–</span><span class="metric-unit">kg</span></span>
-                <span id="bodyFatKgDelta" class="metric-sub"></span>
-              </div>
-              <div class="bodycomp-metric">
-                <span class="metric-label">체지방률</span>
-                <span class="metric-value-line"><span id="bodyFat" class="metric-value">–</span><span class="metric-unit">%</span></span>
-                <span id="bodyFatDelta" class="metric-sub"></span>
-              </div>
-              <div class="bodycomp-metric">
-                <span class="metric-label">내장지방</span>
-                <span class="metric-value-line"><span id="visceralFat" class="metric-value">–</span><span class="metric-unit">Lv</span></span>
-              </div>
-            </div>
-
-            <div class="chart-readout" id="bodyCompReadout" aria-live="polite"></div>
-            <div class="chart-wrap chart-wrap--sm">
-              <canvas id="bodyCompChart" aria-label="골격근량과 체지방량 변화 차트" role="img"></canvas>
-              <p class="chart-notice" id="bodyCompNotice" role="status" hidden></p>
-            </div>
-          </section>
-
-          <!-- L2 우 2: 빠진 N kg의 구성 -->
-          <section class="card loss-breakdown-card" id="lossBreakdownCard">
-            <div class="card-head">
-              <h2 class="card-title" id="lossBreakdownTitle">빠진 체중의 구성</h2>
-              <span class="card-meta" id="lossBreakdownSpan"></span>
-            </div>
-
-            <div class="breakdown-bar" id="lossBreakdownBar" role="img" aria-label="감량 구성 비율">
-              <span class="breakdown-seg breakdown-seg--fat" id="breakdownFatBar"></span>
-              <span class="breakdown-seg breakdown-seg--muscle" id="breakdownMuscleBar"></span>
-              <span class="breakdown-seg breakdown-seg--other" id="breakdownOtherBar"></span>
-            </div>
-
-            <div class="breakdown-legend" id="lossBreakdownLegend"></div>
-            <p class="breakdown-verdict" id="lossBreakdownVerdict" role="status"></p>
-
-            <details class="calc-basis" id="calcBasisDetails">
-              <summary class="calc-basis-summary">계산 기준</summary>
-              <div class="calc-basis-body">
-                <p>선택한 기간의 시작 시점과 최근 시점 사이의 추세 체중(EWMA) 감량분을 체지방량 변화, 골격근량 변화, 그 밖(체수분·글리코겐 등)으로 분해합니다.</p>
-                <p>체성분 측정이 비어 있는 날은 해당 시점 체중 추세에 최근 5회 체성분 비율 이동평균을 곱해 보간하며, 보간일이 포함되면 상단에 추정 안내를 표시합니다.</p>
-                <p>지방 감량 비중 75% 이상은 양호, 60~74%는 단백질·근력 보강 권장, 근육 감량 비중 25% 초과 또는 골격근 2회 연속 하락(0.1 kg 이상) 시 주의로 판정합니다.</p>
-              </div>
-            </details>
-          </section>
-
-          <!-- L2/L3 우 3: Garmin 7일 활동 방어 카드 -->
-          <section class="card activity-card">
-            <div class="card-head">
-              <h2 class="card-title">최근 7일 활동</h2>
-              <span class="status-badge status-badge--guardrail" id="activityGuardBadge" hidden>근손실 주의 · 활동량 점검</span>
-            </div>
-            <div class="activity-metrics">
-              <div class="activity-metric">
-                <span class="metric-label">평균 걸음</span>
-                <span class="metric-value-line"><span id="stepsAvg" class="metric-value">–</span><span class="metric-unit">천 보</span></span>
-              </div>
-              <div class="activity-metric">
-                <span class="metric-label">운동 시간</span>
-                <span class="metric-value-line"><span id="exerciseMinutes" class="metric-value">–</span><span class="metric-unit">분</span></span>
-                <span class="metric-sub">활동 <span id="activeDays">–</span>일</span>
-              </div>
-              <div class="activity-metric">
-                <span class="metric-label">안정심박</span>
-                <span class="metric-value-line"><span id="restingHr" class="metric-value">–</span><span class="metric-unit">bpm</span></span>
-              </div>
-            </div>
-          </section>
-
-          <!-- L2/L3 우 4: 인바디 체크포인트 (잠금 해제 & 기록 있을 때만 표시) -->
-          <section class="card inbody-card" id="inbodyPanel" hidden>
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">인바디 체크포인트</h2>
-                <p class="card-subtext" id="inbodyEyebrow"></p>
-              </div>
-              <span class="status-badge status-badge--neutral" id="inbodyVerdict" role="status"></span>
-            </div>
-            <div class="inbody-body" id="inbodyBody"></div>
           </section>
         </div>
       </div>
@@ -464,10 +471,11 @@
   <script async id="chartLib" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js" integrity="sha384-tgbB5AKnszdcfwcZtTfuhR3Ko1XZdlDfsLtkxiiAZiVkkXCkFmp+FQFh+V/UTo54" crossorigin="anonymous" onerror="this.dataset.failed='true'"></script>
   <script defer src="../vault/vault-core.js?v=2"></script>
   <script defer src="../vault/vault.js?v=2"></script>
-  <script defer src="./app.helpers.js?v=20261214a"></script>
-  <script defer src="./app.js?v=20261214a"></script>
-  <script defer src="./enhancements.js?v=20261214a"></script>
-  <script defer src="./private-log.js?v=20261214a"></script>
+  <script defer src="./app.helpers.js?v=20261216a"></script>
+  <script defer src="./dose-trend.js?v=20261216a"></script>
+  <script defer src="./app.js?v=20261216a"></script>
+  <script defer src="./enhancements.js?v=20261216a"></script>
+  <script defer src="./private-log.js?v=20261216a"></script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));}</script>
 </body>
 </html>
