@@ -109,13 +109,14 @@ summary { padding:8px 0; }
 .feedback:not(:empty) { margin-top:12px; padding-left:10px; border-left:2px solid currentColor; }
 
 /* Weight summary, chart and statistics */
-.weight-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+/* 오른쪽은 제 폭을 먼저 갖고, 왼쪽 체중을 더 줄일 수 없을 때만 줄을 바꾼다. */
+.weight-heading { display:grid; grid-template-columns:minmax(min-content,1fr) auto; align-items:center; gap:12px; }
 .weight-number { display:flex; align-items:baseline; gap:8px; margin-top:6px; font-family:var(--mono); }
 .weight-number>span:first-child { font-size:44px; letter-spacing:-.06em; line-height:1.2; }
 .weight-number>span:last-child { color:var(--muted); font-size:15px; }
-.weight-sub { display:flex; flex-direction:column; align-items:flex-end; flex-shrink:0; gap:4px; font-variant-numeric:tabular-nums; }
+.weight-sub { display:flex; flex-direction:column; align-items:flex-end; gap:4px; text-align:right; word-break:keep-all; font-variant-numeric:tabular-nums; }
 .weight-sub-separator { display:none; }
-#weight-measured { white-space:nowrap; }
+.weight-measured-part,#weight-measured { white-space:nowrap; }
 .weight-goal-progress { display:grid; gap:6px; margin-top:16px; padding:12px 14px; border-radius:var(--radius-inset); background:var(--soft); }
 .weight-goal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
 .weight-goal-head strong { color:var(--accent); font-weight:650; }
@@ -127,7 +128,7 @@ summary { padding:8px 0; }
 .weight-progress-pin { position:absolute; top:-2px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:2px; pointer-events:none; }
 .weight-progress-pin-tick { width:2px; height:12px; border-radius:99px; background:var(--muted); }
 .weight-progress-pin-label { font-size:10px; line-height:1.2; font-weight:600; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
-.weight-progress-pin[data-reached="true"] .weight-progress-pin-tick { background:var(--accent); }
+.weight-progress-pin[data-reached="true"] .weight-progress-pin-tick { background:var(--accent); box-shadow:0 0 0 1.5px var(--surface); }
 .weight-progress-pin[data-reached="true"] .weight-progress-pin-label { color:var(--accent); }
 .weight-goal-note { font-size:11px; line-height:1.45; font-variant-numeric:tabular-nums; }
 .weight-goal-note:empty { display:none; }
@@ -245,24 +246,29 @@ summary { padding:8px 0; }
   .alarm-banner { top:70px; }
   .page-footer { flex-direction:column; gap:4px; }
 }
+@media (max-width:374px) {
+  .weight-goal-progress { padding-inline:10px; }
+  .weight-goal-head { flex-wrap:wrap; gap:4px; font-size:11px; letter-spacing:-.03em; white-space:nowrap; }
+}
 @media (max-width:359px) {
   .shell { padding-inline:10px; }
   .panel { --space-panel:16px; }
-  .weight-goal-progress { padding-inline:10px; }
-  .weight-goal-head { gap:4px; font-size:11px; letter-spacing:-.03em; white-space:nowrap; }
   .forecast-summary strong { font-size:12px; }
   .clock-card .clock-panel .timer-presets { gap:6px; }
 }
 /* 용량별 보기 시작 */
 /* 메모를 여는 동안(최대 2초)에는 자리만 둔다. 30일 보기가 잠깐 보였다 바뀌지 않게 한다. */
-#weight-panel[data-dose="wait"] :is(.range-buttons,#weight-range-summary,#weight-range-view,#weight-dose-summary,#weight-dose-view) { visibility:hidden; }
+#weight-panel[data-dose="wait"] :is(.range-buttons,#weight-range-summary,#weight-range-view,#weight-dose-summary,#weight-dose-view) { visibility:hidden; animation:dose-wait-over 0s 12s forwards!important; }
+/* 스크립트가 끝내 바꾸지 못해도(금고 응답 없음, 캐시에 남은 옛 스크립트) 빈자리로 남지 않게 한다. */
+@keyframes dose-wait-over { to { visibility:visible; } }
 #weight-dose-view { margin-bottom:16px; }
 .dose-now { font-variant-numeric:tabular-nums; }
 .dose-total { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-top:2px; font-size:18px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
 .dose-delta { padding:3px 9px; border-radius:999px; background:var(--soft); color:var(--accent); font-size:12px; letter-spacing:0; white-space:nowrap; }
-.dose-legend { display:flex; align-items:center; flex-wrap:wrap; gap:2px 5px; margin-top:10px; color:var(--muted); font-size:11px; }
+.dose-legend { display:flex; align-items:center; flex-wrap:wrap; gap:2px 13px; margin-top:10px; color:var(--muted); font-size:11px; }
+.dose-legend-item { display:inline-flex; align-items:center; gap:5px; }
 .dose-key { width:8px; height:8px; border-radius:50%; background:var(--accent); }
-.dose-key.is-other { width:5px; height:5px; margin-left:8px; background:var(--muted); opacity:.6; }
+.dose-key.is-other { width:5px; height:5px; background:var(--muted); opacity:.6; }
 .dose-chart { height:200px; margin-top:8px; overflow:hidden; }
 .dose-chart svg { display:block; }
 .dose-band { fill:var(--surface); }
@@ -289,14 +295,15 @@ summary { padding:8px 0; }
 .dose-change { display:flex; align-items:baseline; justify-content:flex-end; gap:8px; }
 .dose-week { color:var(--muted); font-size:11px; }
 .dose-more { margin-top:8px; font-size:11px; }
-/* 목록이 좁으면 주당 변화를 변화량 아래로, 더 좁으면 기간과 체중을 다음 줄로 내린다. */
-@container (max-width:359px) {
+/* 목록이 좁으면 주당 변화를 변화량 아래로, 더 좁으면 기간과 체중을 다음 줄로 내린다.
+   글자만 키워도 바뀌게 em으로 잰다. 보통 크기(14px)에서 359px과 299px이다. */
+@container (max-width:25.65em) {
   .dose-row { column-gap:8px; }
   .dose-change { flex-direction:column-reverse; align-items:flex-end; gap:0; }
 }
-@container (max-width:299px) {
-  .dose-span { grid-area:2/2/auto/-1; }
-  .dose-change { grid-area:1/3/auto/-1; flex-direction:row; align-items:baseline; gap:8px; }
+@container (max-width:21.36em) {
+  .dose-span { grid-area:2/2/auto/-1; white-space:normal; }
+  .dose-change { grid-area:1/3/auto/-1; flex-flow:row wrap; align-items:baseline; gap:8px; }
 }
 /* 용량별 보기 끝 */
 .weight-vault-gate { padding:14px 0; }
