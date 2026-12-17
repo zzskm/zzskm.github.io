@@ -193,6 +193,12 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
           controlled: !!navigator.serviceWorker.controller,
         })""")
 
+    def offline_facts(self, page) -> dict:
+        """화면은 저장된 사본을 먼저 그리고, 네트워크가 안 되는 것을 안 뒤에 "오프라인 사본"을 붙인다. 붙을 때까지 기다려 읽는다."""
+        page.wait_for_function(
+            "document.querySelector('#lastSync .sync-text')?.textContent.includes('오프라인 사본')", timeout=20000)
+        return self.facts(page)
+
     # --- 시나리오 ---------------------------------------------------------------
 
     def test_one_visit_is_enough_to_work_offline(self) -> None:
@@ -208,9 +214,8 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.start_browser(offline=True)
         for path in ("", "?utm_source=homescreen", "index.html?x=1"):
             with self.subTest(path=path):
-                facts = self.facts(self.visit(path))
+                facts = self.offline_facts(self.visit(path))
                 self.assertEqual((online["weight"], True, True), (facts["weight"], facts["chart"], facts["controlled"]))
-                self.assertIn("오프라인 사본", facts["sync"])
 
     def test_new_deploy_shows_on_the_next_visit_and_keeps_offline_data(self) -> None:
         self.start_browser()
@@ -229,9 +234,8 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.assertEqual("testbump1", second["deploy"], "the visit after a deploy must show the new page")
 
         self.start_browser(offline=True)
-        offline = self.facts(self.visit())
+        offline = self.offline_facts(self.visit())
         self.assertEqual(("testbump1", second["weight"], True), (offline["deploy"], offline["weight"], offline["chart"]))
-        self.assertIn("오프라인 사본", offline["sync"])
 
     def test_missing_summary_on_the_server_falls_back_to_the_stored_copy(self) -> None:
         self.start_browser()
@@ -240,9 +244,8 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         weight = self.facts(page)["weight"]
 
         (self.data / "summary.json").unlink()  # 서버가 404를 준다
-        facts = self.facts(self.visit())
+        facts = self.offline_facts(self.visit())
         self.assertEqual((weight, True), (facts["weight"], facts["chart"]))
-        self.assertIn("오프라인 사본", facts["sync"])
 
 
 if __name__ == "__main__":
