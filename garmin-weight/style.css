@@ -1004,6 +1004,29 @@ body {
   background: var(--surface);
 }
 
+.legend-swatch--inbody {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--surface);
+  background: var(--primary);
+  box-shadow: 0 0 0 1.5px var(--primary);
+}
+
+.bodycomp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+
+.bodycomp-mode-seg .seg-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
 /* 손가락 가림 없는 차트 상단 고정 Readout 바 */
 .chart-readout {
   min-height: 36px;
@@ -1058,6 +1081,11 @@ body {
 
 .readout-item--guard .readout-item-val {
   color: var(--guardrail-text);
+}
+
+.readout-item--neutral .readout-item-val {
+  color: var(--text-secondary);
+  font-weight: 500;
 }
 
 .chart-wrap {

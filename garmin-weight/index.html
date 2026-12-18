@@ -6,19 +6,19 @@
   <title>체중 대시보드</title>
   <!-- 공개 저장소·Pages라 누구나 볼 수 있다. 검색 노출만 막는다(2026-11-25 사용자 결정). -->
   <meta name="robots" content="noindex" />
-  <link rel="icon" href="./icons/icon.svg?v=20261216b" type="image/svg+xml" />
-  <link rel="icon" href="./icons/icon-192.png?v=20261216b" type="image/png" sizes="192x192" />
+  <link rel="icon" href="./icons/icon.svg?v=20261218a" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png?v=20261218a" type="image/png" sizes="192x192" />
   <!-- iOS 홈 화면 아이콘은 PNG만 쓴다. -->
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261216b" sizes="180x180" />
-  <link rel="manifest" href="./manifest.webmanifest?v=20261216b" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=20261218a" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest?v=20261218a" />
   <meta name="theme-color" content="#F7F8FA" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="체중" />
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet" media="print" onload="this.media='all'" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
   <link rel="stylesheet" href="../vault/vault.css?v=2" />
-  <link rel="stylesheet" href="./tokens.css?v=20261216b" />
-  <link rel="stylesheet" href="./style.css?v=20261216b" />
+  <link rel="stylesheet" href="./tokens.css?v=20261218a" />
+  <link rel="stylesheet" href="./style.css?v=20261218a" />
 </head>
 <body>
   <div class="app" data-state="loading">
@@ -178,9 +178,9 @@
                 <h2 class="card-title">체성분 변화</h2>
                 <span class="status-badge status-badge--guardrail" id="bodyCompEstimatedBadge" hidden>체지방 일부 추정</span>
               </div>
-              <div class="inline-legend">
-                <span class="legend-item"><span class="legend-swatch legend-swatch--muscle"></span>골격근</span>
-                <span class="legend-item"><span class="legend-swatch legend-swatch--fat"></span>체지방</span>
+              <div class="seg bodycomp-mode-seg" id="bodyCompModeToggle" role="group" aria-label="체성분 기준 선택" hidden>
+                <button class="seg-btn is-active" data-bodycomp-mode="calibrated" type="button" aria-pressed="true">인바디 보정</button>
+                <button class="seg-btn" data-bodycomp-mode="raw" type="button" aria-pressed="false">Garmin 원본</button>
               </div>
             </div>
 
@@ -206,6 +206,14 @@
               <div class="bodycomp-metric">
                 <span class="metric-label">내장지방</span>
                 <span class="metric-value-line"><span id="visceralFat" class="metric-value">–</span><span class="metric-unit">Lv</span></span>
+              </div>
+            </div>
+
+            <div class="bodycomp-toolbar">
+              <div class="inline-legend">
+                <span class="legend-item"><span class="legend-swatch legend-swatch--muscle"></span>골격근</span>
+                <span class="legend-item"><span class="legend-swatch legend-swatch--fat"></span>체지방</span>
+                <span class="legend-item" id="bodyCompAnchorLegend" hidden><span class="legend-swatch legend-swatch--inbody"></span>인바디 실측</span>
               </div>
             </div>
 
@@ -236,6 +244,7 @@
               <summary class="calc-basis-summary">계산 기준</summary>
               <div class="calc-basis-body">
                 <p>선택한 기간의 시작 시점과 최근 시점 사이의 추세 체중(EWMA) 감량분을 체지방량 변화, 골격근량 변화, 그 밖(체수분·글리코겐 등)으로 분해합니다.</p>
+                <p id="calcBasisCalibrationNote" hidden>인바디 보정 모드에서는 Garmin 체성분의 일별 체수분 노이즈를 완화한 뒤 인바디 실측일을 앵커로 구간별 오프셋을 보정한 수치를 기준으로 계산합니다.</p>
                 <p>체성분 측정이 비어 있는 날은 해당 시점 체중 추세에 최근 5회 체성분 비율 이동평균을 곱해 보간하며, 보간일이 포함되면 상단에 추정 안내를 표시합니다.</p>
                 <p>지방 감량 비중 75% 이상은 양호, 60~74%는 단백질·근력 보강 권장, 근육 감량 비중 25% 초과 또는 골격근 2회 연속 하락(0.1 kg 이상) 시 주의로 판정합니다.</p>
               </div>
@@ -471,11 +480,11 @@
   <script async id="chartLib" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js" integrity="sha384-tgbB5AKnszdcfwcZtTfuhR3Ko1XZdlDfsLtkxiiAZiVkkXCkFmp+FQFh+V/UTo54" crossorigin="anonymous" onerror="this.dataset.failed='true'"></script>
   <script defer src="../vault/vault-core.js?v=2"></script>
   <script defer src="../vault/vault.js?v=2"></script>
-  <script defer src="./app.helpers.js?v=20261216b"></script>
-  <script defer src="./dose-trend.js?v=20261216b"></script>
-  <script defer src="./app.js?v=20261216b"></script>
-  <script defer src="./enhancements.js?v=20261216b"></script>
-  <script defer src="./private-log.js?v=20261216b"></script>
+  <script defer src="./app.helpers.js?v=20261218a"></script>
+  <script defer src="./dose-trend.js?v=20261218a"></script>
+  <script defer src="./app.js?v=20261218a"></script>
+  <script defer src="./enhancements.js?v=20261218a"></script>
+  <script defer src="./private-log.js?v=20261218a"></script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));}</script>
 </body>
 </html>

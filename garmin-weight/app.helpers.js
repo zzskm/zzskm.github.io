@@ -788,6 +788,311 @@
     };
   }
 
+  // ====================== INBODY-ANCHORED BODY COMPOSITION CALIBRATION ======================
+  // Garmin 체성분의 일별 체수분 노이즈를 시간 거리 기반 가우시안 커널로 완화한 뒤,
+  // 인바디 측정일을 앵커로 삼아 구간별 오프셋(인바디 - Garmin 스무딩)을 선형 보간 적용한다.
+  function smoothGarminMetric(points, getter, { sigmaDays = 3.5, windowDays = 14, estimatedWeight = 0.35 } = {}) {
+    const out = new Array(points.length).fill(null);
+    const twoSigmaSq = 2 * sigmaDays * sigmaDays;
+    for (let i = 0; i < points.length; i += 1) {
+      const selfVal = getter(points[i]);
+      if (!Number.isFinite(selfVal)) continue;
+      const centerDay = points[i].day;
+      let weightedSum = 0;
+      let weightTotal = 0;
+      for (let j = 0; j < points.length; j += 1) {
+        const val = getter(points[j]);
+        if (!Number.isFinite(val)) continue;
+        const dist = Math.abs(points[j].day - centerDay);
+        if (dist > windowDays) continue;
+        const baseW = Math.exp(-(dist * dist) / twoSigmaSq);
+        const w = points[j].estimated ? baseW * estimatedWeight : baseW;
+        weightedSum += val * w;
+        weightTotal += w;
+      }
+      out[i] = weightTotal > 0 ? weightedSum / weightTotal : selfVal;
+    }
+    return out;
+  }
+
+  function interpolateGarminAt(day, points, values, maxGapDays = 14) {
+    let prev = null;
+    let next = null;
+    for (let i = 0; i < points.length; i += 1) {
+      const val = values[i];
+      if (!Number.isFinite(val)) continue;
+      const d = points[i].day;
+      if (d === day) return val;
+      if (d < day) prev = { day: d, val };
+      else {
+        next = { day: d, val };
+        break;
+      }
+    }
+    const prevOk = prev && (day - prev.day) <= maxGapDays;
+    const nextOk = next && (next.day - day) <= maxGapDays;
+    if (prevOk && nextOk) {
+      const span = next.day - prev.day;
+      const frac = span > 0 ? (day - prev.day) / span : 0;
+      return prev.val + (next.val - prev.val) * frac;
+    }
+    if (prevOk) return prev.val;
+    if (nextOk) return next.val;
+    return null;
+  }
+
+  function offsetAtDay(day, anchors) {
+    if (!anchors.length) return null;
+    if (day <= anchors[0].day) return anchors[0].offset;
+    const last = anchors[anchors.length - 1];
+    if (day >= last.day) return last.offset;
+    for (let i = 0; i < anchors.length - 1; i += 1) {
+      const a = anchors[i];
+      const b = anchors[i + 1];
+      if (day >= a.day && day <= b.day) {
+        const span = b.day - a.day;
+        const frac = span > 0 ? (day - a.day) / span : 0;
+        return a.offset + (b.offset - a.offset) * frac;
+      }
+    }
+    return last.offset;
+  }
+
+  function calibrateBodyComposition(rawSeries, inbodyRecords, options = {}) {
+    const rawList = Array.isArray(rawSeries) ? rawSeries : [];
+    const ewmaList = Array.isArray(options.ewmaSeries) ? options.ewmaSeries : [];
+    const dailyList = Array.isArray(options.dailySeries) ? options.dailySeries : [];
+    const sigmaDays = finiteNumber(options.sigmaDays) ?? 3.5;
+    const windowDays = finiteNumber(options.windowDays) ?? 14;
+    const maxAnchorGapDays = finiteNumber(options.maxAnchorGapDays) ?? 14;
+
+    const ewmaByDate = new Map(
+      ewmaList.filter((p) => p && typeof p.date === 'string' && Number.isFinite(p.valueKg)).map((p) => [p.date, p.valueKg]),
+    );
+    const dailyByDate = new Map(
+      dailyList.filter((p) => p && typeof p.date === 'string' && Number.isFinite(p.valueKg)).map((p) => [p.date, p.valueKg]),
+    );
+
+    const inbodyByDate = new Map();
+    for (const raw of Array.isArray(inbodyRecords) ? inbodyRecords : []) {
+      if (!raw || typeof raw.date !== 'string') continue;
+      const day = dayNumber(raw.date);
+      if (!Number.isFinite(day)) continue;
+      let weightKg = finiteNumber(raw.weightKg) ?? dailyByDate.get(raw.date) ?? ewmaByDate.get(raw.date) ?? null;
+      const skeletalMuscleKg = finiteNumber(raw.skeletalMuscleKg);
+      let bodyFatKg = finiteNumber(raw.bodyFatKg);
+      let bodyFatPct = finiteNumber(raw.bodyFatPct);
+      if (bodyFatKg === null && weightKg !== null && bodyFatPct !== null) {
+        bodyFatKg = round2((weightKg * bodyFatPct) / 100);
+      } else if (bodyFatPct === null && weightKg !== null && bodyFatKg !== null && weightKg > 0) {
+        bodyFatPct = round2((bodyFatKg / weightKg) * 100);
+      } else if (weightKg === null && bodyFatKg !== null && bodyFatPct !== null && bodyFatPct > 0) {
+        weightKg = round2((bodyFatKg / bodyFatPct) * 100);
+      }
+      if (skeletalMuscleKg === null && bodyFatKg === null && bodyFatPct === null) continue;
+      inbodyByDate.set(raw.date, {
+        date: raw.date,
+        day,
+        weightKg,
+        skeletalMuscleKg,
+        bodyFatKg,
+        bodyFatPct,
+        visceralFat: finiteNumber(raw.visceralFat),
+      });
+    }
+
+    if (inbodyByDate.size === 0) {
+      return {
+        calibrated: false,
+        series: rawList,
+        anchors: [],
+        meta: {
+          inbodyCount: 0,
+          muscleAnchorCount: 0,
+          fatAnchorCount: 0,
+          latestInbodyDate: null,
+        },
+      };
+    }
+
+    const garminByDate = new Map();
+    for (const p of rawList) {
+      if (!p || typeof p.date !== 'string') continue;
+      const day = dayNumber(p.date);
+      if (!Number.isFinite(day)) continue;
+      garminByDate.set(p.date, {
+        ...p,
+        day,
+        muscleMassKg: finiteNumber(p.muscleMassKg),
+        bodyFatKg: finiteNumber(p.bodyFatKg),
+        bodyFatPercent: finiteNumber(p.bodyFatPercent),
+        estimated: Boolean(p.estimated),
+      });
+    }
+    const garminPts = [...garminByDate.values()].sort((a, b) => a.day - b.day);
+    const smoothMuscle = smoothGarminMetric(garminPts, (p) => p.muscleMassKg, { sigmaDays, windowDays });
+    const smoothFat = smoothGarminMetric(garminPts, (p) => p.bodyFatKg, { sigmaDays, windowDays });
+    const smoothByDate = new Map();
+    garminPts.forEach((p, i) => {
+      smoothByDate.set(p.date, { muscle: smoothMuscle[i], fat: smoothFat[i] });
+    });
+
+    const inbodyOrdered = [...inbodyByDate.values()].sort((a, b) => a.day - b.day);
+    const muscleAnchors = [];
+    const fatAnchors = [];
+    for (const rec of inbodyOrdered) {
+      if (rec.skeletalMuscleKg !== null) {
+        const gVal = interpolateGarminAt(rec.day, garminPts, smoothMuscle, maxAnchorGapDays);
+        if (Number.isFinite(gVal)) {
+          muscleAnchors.push({ day: rec.day, date: rec.date, offset: rec.skeletalMuscleKg - gVal, value: rec.skeletalMuscleKg });
+        }
+      }
+      if (rec.bodyFatKg !== null) {
+        const gVal = interpolateGarminAt(rec.day, garminPts, smoothFat, maxAnchorGapDays);
+        if (Number.isFinite(gVal)) {
+          fatAnchors.push({ day: rec.day, date: rec.date, offset: rec.bodyFatKg - gVal, value: rec.bodyFatKg });
+        }
+      }
+    }
+
+    const allDates = [...new Set([...garminByDate.keys(), ...inbodyByDate.keys()])].sort();
+    const series = [];
+    for (const date of allDates) {
+      const day = dayNumber(date);
+      const g = garminByDate.get(date) || null;
+      const sm = smoothByDate.get(date) || { muscle: null, fat: null };
+      const inb = inbodyByDate.get(date) || null;
+
+      let muscleMassKg = null;
+      let muscleSource = null;
+      if (inb && inb.skeletalMuscleKg !== null) {
+        muscleMassKg = round2(inb.skeletalMuscleKg);
+        muscleSource = 'inbody';
+      } else if (Number.isFinite(sm.muscle)) {
+        const off = offsetAtDay(day, muscleAnchors);
+        if (Number.isFinite(off)) {
+          muscleMassKg = Math.max(0, round2(sm.muscle + off));
+          muscleSource = 'calibrated';
+        } else {
+          muscleMassKg = round2(sm.muscle);
+          muscleSource = 'garmin';
+        }
+      }
+
+      let bodyFatKg = null;
+      let fatSource = null;
+      if (inb && inb.bodyFatKg !== null) {
+        bodyFatKg = round2(inb.bodyFatKg);
+        fatSource = 'inbody';
+      } else if (Number.isFinite(sm.fat)) {
+        const off = offsetAtDay(day, fatAnchors);
+        if (Number.isFinite(off)) {
+          bodyFatKg = Math.max(0, round2(sm.fat + off));
+          fatSource = 'calibrated';
+        } else {
+          bodyFatKg = round2(sm.fat);
+          fatSource = 'garmin';
+        }
+      }
+
+      const rawDerivedWeight = (g && Number.isFinite(g.bodyFatKg) && Number.isFinite(g.bodyFatPercent) && g.bodyFatPercent > 0)
+        ? (g.bodyFatKg / g.bodyFatPercent) * 100
+        : null;
+      const weightKg = inb?.weightKg ?? ewmaByDate.get(date) ?? dailyByDate.get(date) ?? finiteNumber(g?.weightKg) ?? rawDerivedWeight;
+
+      let bodyFatPercent = null;
+      if (inb && inb.bodyFatPct !== null) {
+        bodyFatPercent = round2(inb.bodyFatPct);
+      } else if (bodyFatKg !== null && Number.isFinite(weightKg) && weightKg > 0) {
+        bodyFatPercent = round2((bodyFatKg / weightKg) * 100);
+      } else if (g && Number.isFinite(g.bodyFatPercent)) {
+        bodyFatPercent = round2(g.bodyFatPercent);
+      }
+
+      if (muscleMassKg === null && bodyFatKg === null && bodyFatPercent === null) continue;
+
+      const inbodyAnchor = Boolean(inb && (inb.skeletalMuscleKg !== null || inb.bodyFatKg !== null || inb.bodyFatPct !== null));
+      const isCalibrated = muscleSource === 'calibrated' || fatSource === 'calibrated';
+      series.push({
+        date,
+        muscleMassKg,
+        bodyFatKg,
+        bodyFatPercent,
+        weightKg: Number.isFinite(weightKg) ? round2(weightKg) : null,
+        visceralFat: inb?.visceralFat ?? null,
+        estimated: inbodyAnchor ? false : Boolean(g?.estimated),
+        source: inbodyAnchor ? 'inbody' : (isCalibrated ? 'calibrated' : 'garmin'),
+        inbodyAnchor,
+        rawMuscleMassKg: g?.muscleMassKg ?? null,
+        rawBodyFatKg: g?.bodyFatKg ?? null,
+        rawBodyFatPercent: g?.bodyFatPercent ?? null,
+      });
+    }
+
+    return {
+      calibrated: true,
+      series,
+      anchors: inbodyOrdered,
+      meta: {
+        inbodyCount: inbodyOrdered.length,
+        muscleAnchorCount: muscleAnchors.length,
+        fatAnchorCount: fatAnchors.length,
+        latestInbodyDate: inbodyOrdered[inbodyOrdered.length - 1]?.date || null,
+      },
+    };
+  }
+
+  // 보정된 체성분 시계열과 인바디 기록으로 상단 핵심 수치(현재값 + 30일 대비)를 계산한다.
+  function summarizeBodyComposition(series, inbodyRecords = [], currentRaw = {}) {
+    const valid = Array.isArray(series) ? series.filter((p) => p && typeof p.date === 'string') : [];
+    const latestOf = (field) => {
+      for (let i = valid.length - 1; i >= 0; i -= 1) {
+        if (Number.isFinite(valid[i][field])) return valid[i];
+      }
+      return null;
+    };
+    const delta30Of = (field) => {
+      const latest = latestOf(field);
+      if (!latest) return null;
+      const latestDay = dayNumber(latest.date);
+      const targetDay = latestDay - 30;
+      let best = null;
+      let bestDist = Infinity;
+      for (const p of valid) {
+        if (!Number.isFinite(p[field])) continue;
+        const d = dayNumber(p.date);
+        if (d > latestDay - 15) continue;
+        const dist = Math.abs(d - targetDay);
+        if (dist <= 7 && dist < bestDist) {
+          bestDist = dist;
+          best = p;
+        }
+      }
+      return best ? round2(latest[field] - best[field]) : null;
+    };
+
+    const latestMusclePt = latestOf('muscleMassKg');
+    const latestFatKgPt = latestOf('bodyFatKg');
+    const latestFatPctPt = latestOf('bodyFatPercent');
+
+    let latestVisceral = null;
+    const sortedInb = [...(Array.isArray(inbodyRecords) ? inbodyRecords : [])]
+      .filter((r) => r && typeof r.date === 'string' && Number.isFinite(r.visceralFat))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    if (sortedInb.length) latestVisceral = sortedInb[sortedInb.length - 1].visceralFat;
+    else if (Number.isFinite(currentRaw?.visceralFat)) latestVisceral = currentRaw.visceralFat;
+
+    return {
+      muscleMassKg: latestMusclePt ? latestMusclePt.muscleMassKg : null,
+      muscleMassDelta30d: delta30Of('muscleMassKg'),
+      bodyFatKg: latestFatKgPt ? latestFatKgPt.bodyFatKg : null,
+      bodyFatKgDelta30d: delta30Of('bodyFatKg'),
+      bodyFatPercent: latestFatPctPt ? latestFatPctPt.bodyFatPercent : null,
+      bodyFatDelta30d: delta30Of('bodyFatPercent'),
+      visceralFat: latestVisceral,
+    };
+  }
+
   window.GWAppHelpers = {
     THEME,
     WEEKLY_RULES,
@@ -806,6 +1111,8 @@
     milestoneLadder,
     milestoneInsight,
     bodyCompositionBreakdown,
+    calibrateBodyComposition,
+    summarizeBodyComposition,
     fmtKg,
     fmtKgBare,
     fmtSignedKg,

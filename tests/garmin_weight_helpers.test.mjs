@@ -430,3 +430,129 @@ test('milestoneLadder와 milestoneInsight는 171cm · 85→78→72kg 목표 사�
   assert.equal(overlap.filter((s) => Math.abs(s.weightKg - 76.6) <= 0.35).length, 1);
   assert.equal(overlap.find((s) => Math.abs(s.weightKg - 76.6) <= 0.35).label, '1차 목표');
 });
+
+// ---------- 인바디 기반 체성분 보정 (2026-12-18) ----------
+const { calibrateBodyComposition, summarizeBodyComposition } = helpers;
+
+test('calibrateBodyComposition은 인바디가 없으면 미보정 상태로 원본을 돌려준다', () => {
+  const raw = [
+    { date: '2030-01-01', muscleMassKg: 55.2, bodyFatKg: 24.0, bodyFatPercent: 28.0, estimated: false },
+    { date: '2030-01-02', muscleMassKg: 56.4, bodyFatKg: 23.1, bodyFatPercent: 27.1, estimated: false },
+  ];
+  const res = plainOf(calibrateBodyComposition(raw, []));
+  assert.equal(res.calibrated, false);
+  assert.equal(res.series.length, 2);
+  assert.equal(res.meta.inbodyCount, 0);
+});
+
+test('calibrateBodyComposition은 일별 노이즈를 완화하고 인바디 실측일에 정확히 맞춘 뒤 구간 오프셋을 보간한다', () => {
+  // Garmin은 근육량이 55kg대(인바디 골격근 35kg대와 약 20kg 차이)이고 매일 ±1.0kg 들쭉날쭉하다.
+  const raw = [];
+  const ewma = [];
+  for (let i = 0; i < 40; i += 1) {
+    const d = isoOf(i);
+    const weight = 86.0 - i * 0.1;
+    const jitter = (i % 2 === 0 ? 1 : -1) * 0.9;
+    const garminMuscle = 55.0 + jitter;
+    const garminFat = 25.0 - i * 0.08 - jitter;
+    raw.push({
+      date: d,
+      muscleMassKg: Math.round(garminMuscle * 100) / 100,
+      bodyFatKg: Math.round(garminFat * 100) / 100,
+      bodyFatPercent: Math.round((garminFat / weight) * 10000) / 100,
+      estimated: false,
+    });
+    ewma.push({ date: d, valueKg: Math.round(weight * 100) / 100 });
+  }
+  const inbody = [
+    { date: isoOf(5), weightKg: 85.5, skeletalMuscleKg: 35.0, bodyFatKg: 22.0, bodyFatPct: 25.7, visceralFat: 11 },
+    { date: isoOf(25), weightKg: 83.5, skeletalMuscleKg: 34.8, bodyFatKg: 20.0, bodyFatPct: 24.0, visceralFat: 10 },
+  ];
+
+  const res = plainOf(calibrateBodyComposition(raw, inbody, { ewmaSeries: ewma }));
+  assert.equal(res.calibrated, true);
+  assert.equal(res.meta.inbodyCount, 2);
+  assert.equal(res.meta.muscleAnchorCount, 2);
+  assert.equal(res.meta.fatAnchorCount, 2);
+
+  const byDate = new Map(res.series.map((p) => [p.date, p]));
+  // 인바디 실측일은 실측값과 정확히 일치하고 앵커로 표시된다.
+  const a1 = byDate.get(isoOf(5));
+  assert.equal(a1.inbodyAnchor, true);
+  assert.equal(a1.source, 'inbody');
+  assert.equal(a1.muscleMassKg, 35.0);
+  assert.equal(a1.bodyFatKg, 22.0);
+  assert.equal(a1.bodyFatPercent, 25.7);
+
+  const a2 = byDate.get(isoOf(25));
+  assert.equal(a2.inbodyAnchor, true);
+  assert.equal(a2.muscleMassKg, 34.8);
+  assert.equal(a2.bodyFatKg, 20.0);
+
+  // 보정된 구간은 Garmin의 ±1.8kg 일간 점프가 크게 줄어들고 인바디 스케일(34~36kg, 18~23kg)에 머문다.
+  const mid = byDate.get(isoOf(15));
+  assert.equal(mid.inbodyAnchor, false);
+  assert.equal(mid.source, 'calibrated');
+  assert.ok(mid.muscleMassKg >= 34.5 && mid.muscleMassKg <= 35.3, `mid muscle ${mid.muscleMassKg}`);
+  assert.ok(mid.bodyFatKg >= 20.5 && mid.bodyFatKg <= 21.5, `mid fat ${mid.bodyFatKg}`);
+
+  const maxStep = (arr, fn) => {
+    let m = 0;
+    for (let i = 1; i < arr.length; i += 1) m = Math.max(m, Math.abs(fn(arr[i]) - fn(arr[i - 1])));
+    return m;
+  };
+  const rawMaxMuscleJump = maxStep(raw, (p) => p.muscleMassKg);
+  const calMaxMuscleJump = maxStep(res.series, (p) => p.muscleMassKg);
+  assert.ok(calMaxMuscleJump < rawMaxMuscleJump * 0.3, `cal jump ${calMaxMuscleJump} vs raw ${rawMaxMuscleJump}`);
+
+  // 마지막 인바디 이후 구간(day 35)도 마지막 오프셋을 유지해 Garmin 추세를 이어간다.
+  const tail = byDate.get(isoOf(35));
+  assert.equal(tail.source, 'calibrated');
+  assert.ok(tail.muscleMassKg >= 34.3 && tail.muscleMassKg <= 35.3, `tail muscle ${tail.muscleMassKg}`);
+  assert.ok(tail.bodyFatKg < 20.0, `tail fat should continue decreasing: ${tail.bodyFatKg}`);
+});
+
+test('calibrateBodyComposition은 Garmin 기록이 없는 인바디 측정일도 시계열에 포함하고 보간 앵커로 활용한다', () => {
+  const raw = [
+    { date: '2030-01-01', muscleMassKg: 54.0, bodyFatKg: 24.0, bodyFatPercent: 28.0, estimated: false },
+    { date: '2030-01-05', muscleMassKg: 54.0, bodyFatKg: 23.6, bodyFatPercent: 27.6, estimated: false },
+    { date: '2030-01-10', muscleMassKg: 54.0, bodyFatKg: 23.1, bodyFatPercent: 27.2, estimated: false },
+  ];
+  const inbody = [
+    { date: '2030-01-03', weightKg: 85.0, skeletalMuscleKg: 34.5, bodyFatKg: 21.0, bodyFatPct: 24.7 },
+  ];
+  const res = plainOf(calibrateBodyComposition(raw, inbody));
+  assert.equal(res.calibrated, true);
+  assert.equal(res.series.length, 4);
+  const anchor = res.series.find((p) => p.date === '2030-01-03');
+  assert.equal(anchor.inbodyAnchor, true);
+  assert.equal(anchor.muscleMassKg, 34.5);
+  assert.equal(anchor.bodyFatKg, 21.0);
+  // Garmin 근육량(54.0)은 -19.5kg 오프셋이 적용되어 34.5kg에 맞춰진다.
+  const day10 = res.series.find((p) => p.date === '2030-01-10');
+  assert.equal(day10.muscleMassKg, 34.5);
+});
+
+test('summarizeBodyComposition은 보정 시계열의 최신값, 30일 대비 변화, 인바디 내장지방을 계산한다', () => {
+  const series = [
+    { date: isoOf(0), muscleMassKg: 35.2, bodyFatKg: 22.4, bodyFatPercent: 26.2 },
+    { date: isoOf(15), muscleMassKg: 35.1, bodyFatKg: 21.2, bodyFatPercent: 25.1 },
+    { date: isoOf(30), muscleMassKg: 35.0, bodyFatKg: 20.0, bodyFatPercent: 24.0 },
+  ];
+  const inbody = [
+    { date: isoOf(0), visceralFat: 11 },
+    { date: isoOf(20), visceralFat: 9 },
+  ];
+  const summary = plainOf(summarizeBodyComposition(series, inbody, { visceralFat: 13 }));
+  assert.equal(summary.muscleMassKg, 35.0);
+  assert.equal(summary.muscleMassDelta30d, -0.2);
+  assert.equal(summary.bodyFatKg, 20.0);
+  assert.equal(summary.bodyFatKgDelta30d, -2.4);
+  assert.equal(summary.bodyFatPercent, 24.0);
+  assert.equal(summary.bodyFatDelta30d, -2.2);
+  assert.equal(summary.visceralFat, 9);
+
+  // 인바디에 내장지방이 없으면 Garmin current fallback을 쓴다.
+  const fallback = plainOf(summarizeBodyComposition(series, [], { visceralFat: 13 }));
+  assert.equal(fallback.visceralFat, 13);
+});

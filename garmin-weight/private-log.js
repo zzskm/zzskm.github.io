@@ -583,6 +583,27 @@
     window.dispatchEvent(new CustomEvent('garmin-weight:dose-ready', { detail: { trend, reason: reason || (trend ? 'ready' : 'none') } }));
   }
 
+  // 병합된 인바디 측정 기록(기준일 이전 측정 포함)을 app.js에 전달해 체성분 보정에 쓰도록 한다.
+  function sendInbody(reason = null) {
+    let records = [];
+    if (!reason) {
+      if (!state.notes) return;
+      const data = inbodyOf(state.notes, state.summary, state.inbody);
+      if (data) {
+        records = [...(data.earlier || []), ...(data.items || [])].map((rec) => ({
+          date: rec.date,
+          weightKg: rec.weightKg,
+          skeletalMuscleKg: rec.skeletalMuscleKg,
+          bodyFatKg: rec.bodyFatKg,
+          bodyFatPct: rec.bodyFatPct,
+          visceralFat: rec.visceralFat,
+        }));
+      }
+    }
+    const eventReason = reason || (records.length ? 'ready' : 'none');
+    window.dispatchEvent(new CustomEvent('garmin-weight:inbody-ready', { detail: { records, reason: eventReason } }));
+  }
+
   function savedKey() {
     try {
       return localStorage.getItem(STORE_KEY) || sessionStorage.getItem(STORE_KEY) || '';
@@ -1070,6 +1091,7 @@
     renderAnalysis();
     showUnlocked(true);
     sendDose();
+    sendInbody();
     redrawChart();
   }
 
@@ -1098,6 +1120,7 @@
     if (ticket !== inbodyTicket || state.notes === null) return;
     state.inbody = file;
     renderInbody();
+    sendInbody();
     redrawChart();
   }
 
@@ -1256,6 +1279,7 @@
     showUnlocked(false);
     if (vaultMode) showVaultGate({ code: 'locked' });
     sendDose('locked');
+    sendInbody('locked');
     redrawChart();
   }
 
@@ -1306,6 +1330,7 @@
       state.summary = event.detail?.summary || null;
       renderAnalysis();
       sendDose();
+      sendInbody();
       refetchNotes();
       setTimeout(redrawChart, 0);
     });

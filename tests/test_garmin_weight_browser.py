@@ -2540,6 +2540,68 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertNotEqual("–", page.text_content("#goalProgressBig").strip())
         self.assertFalse(page.locator("#heroCheckpointPin").is_hidden())
 
+    def test_inbody_calibration_and_raw_toggle(self) -> None:
+        """인바디 기록이 열리면 체성분 차트·요약·감량 구성이 인바디 보정 기준으로 전환되고 Garmin 원본 토글로 비교할 수 있다."""
+        notes = [
+            {"id": 1, "date": "2030-01-20", "title": "인바디", "content": "체중 89.0kg / 골격근 31.0kg / 체지방 29.0kg / 체지방률 32.6% / 내장지방 11"},
+            {"id": 2, "date": "2030-03-10", "title": "인바디", "content": "체중 86.0kg / 골격근 31.2kg / 체지방 26.0kg / 체지방률 30.2% / 내장지방 9"},
+        ]
+        envelope = encrypt_private_fixture({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
+        page = self.open_page("rich", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+
+        # 잠금 해제 전에는 토글이 숨겨져 있고 Garmin 원본 수치가 표시된다.
+        self.assertTrue(page.locator("#bodyCompModeToggle").is_hidden())
+        self.assertTrue(page.locator("#bodyCompAnchorLegend").is_hidden())
+        raw_muscle = page.text_content("#muscleMass").strip()
+        raw_visceral = page.text_content("#visceralFat").strip()
+        self.assertEqual("12", raw_visceral)
+
+        # 비공개 기록 잠금 해제 -> 인바디 보정 모드로 자동 전환
+        page.locator("#privateLog summary").click()
+        page.fill("#privateLogInput", PRIVATE_KEY)
+        page.click("#privateLogForm button[type=submit]")
+        page.wait_for_selector("#bodyCompModeToggle:not([hidden])", timeout=20000)
+
+        cal_facts = page.evaluate("""() => {
+          const chart = Chart.getChart(document.getElementById('bodyCompChart'));
+          const muscleData = chart.data.datasets[0]?.data || [];
+          return {
+            badgeText: document.getElementById('bodyCompEstimatedBadge').textContent.trim(),
+            badgeHidden: document.getElementById('bodyCompEstimatedBadge').hidden,
+            anchorLegendHidden: document.getElementById('bodyCompAnchorLegend').hidden,
+            muscle: document.getElementById('muscleMass').textContent.trim(),
+            visceral: document.getElementById('visceralFat').textContent.trim(),
+            calNoteHidden: document.getElementById('calcBasisCalibrationNote').hidden,
+            anchorCount: muscleData.filter((p) => p.inbodyAnchor).length,
+            readout: document.getElementById('bodyCompReadout').textContent,
+          };
+        }""")
+        self.assertFalse(cal_facts["badgeHidden"])
+        self.assertEqual("인바디 2회 보정", cal_facts["badgeText"])
+        self.assertFalse(cal_facts["anchorLegendHidden"])
+        self.assertFalse(cal_facts["calNoteHidden"])
+        self.assertEqual(2, cal_facts["anchorCount"])
+        self.assertEqual("9", cal_facts["visceral"])
+        self.assertNotEqual(raw_muscle, cal_facts["muscle"])
+        self.assertAlmostEqual(31.2, float(cal_facts["muscle"]), delta=0.4)
+        self.assertIn("인바디", cal_facts["readout"])
+
+        # Garmin 원본 토글 클릭 -> 원본 수치와 배지로 복귀
+        page.click(".seg-btn[data-bodycomp-mode='raw']")
+        self.assertEqual(raw_muscle, page.text_content("#muscleMass").strip())
+        self.assertEqual(raw_visceral, page.text_content("#visceralFat").strip())
+        self.assertTrue(page.locator("#bodyCompAnchorLegend").is_hidden())
+        self.assertTrue(page.evaluate("document.getElementById('calcBasisCalibrationNote').hidden"))
+        self.assertEqual("체지방 일부 추정", page.text_content("#bodyCompEstimatedBadge").strip())
+
+        # 다시 인바디 보정으로 복귀 후 잠그기 -> 토글 숨김 및 원본 복귀
+        page.click(".seg-btn[data-bodycomp-mode='calibrated']")
+        self.assertEqual("인바디 2회 보정", page.text_content("#bodyCompEstimatedBadge").strip())
+        page.click("#privateLogLock")
+        self.assertTrue(page.locator("#bodyCompModeToggle").is_hidden())
+        self.assertEqual(raw_muscle, page.text_content("#muscleMass").strip())
+        self.assertEqual(raw_visceral, page.text_content("#visceralFat").strip())
+
 
 if __name__ == "__main__":
     unittest.main()

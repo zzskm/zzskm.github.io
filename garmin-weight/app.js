@@ -24,6 +24,8 @@
     chartMode: 'weekly',
     pickedMode: null, // 사용자가 고른 탭. 고르지 않았으면 null이고, 잠그면 지운다.
     dose: { trend: null, known: false }, // known: 이번에 연 뒤 용량 결과를 받았는가
+    inbody: { records: [], calibrated: null },
+    bodyCompMode: 'calibrated', // 'calibrated' | 'raw'
     scenario: 'base',
     charts: {
       weight: null,
@@ -72,6 +74,8 @@
     computeBmi,
     milestoneInsight,
     bodyCompositionBreakdown,
+    calibrateBodyComposition,
+    summarizeBodyComposition,
   } = window.GWAppHelpers;
 
   // 측정값과 주간 평균은 0.1 kg로 먼저 반올림해 쓴다. 84.35.toFixed(1)은 84.3이라 요약·용량별 보기의 84.4와 어긋난다.
@@ -303,25 +307,8 @@
     // L1 마일스톤 & 측정 공백 인사이트 카드
     renderInsightCard(s, goalInfo, progressKg, isStale, daysSince);
 
-    // 체성분 핵심 수치 (소문자 단위)
-    setText('muscleMass', Number.isFinite(current.muscleMassKg) ? current.muscleMassKg.toFixed(1) : '–');
-    setText('muscleMassDelta', Number.isFinite(current.muscleMassDelta30d)
-      ? `${fmtSignedKg(current.muscleMassDelta30d)} · 30일 대비` : '');
-
-    const bodyFatKgVal = Number.isFinite(current.bodyFatKg)
-      ? current.bodyFatKg
-      : (Number.isFinite(current.weightKg) && Number.isFinite(current.bodyFatPercent)
-        ? Math.round((current.weightKg * current.bodyFatPercent / 100) * 10) / 10
-        : null);
-    setText('bodyFatKg', Number.isFinite(bodyFatKgVal) ? bodyFatKgVal.toFixed(1) : '–');
-    setText('bodyFatKgDelta', Number.isFinite(current.bodyFatKgDelta30d)
-      ? `${fmtSignedKg(current.bodyFatKgDelta30d)} · 30일 대비` : '');
-
-    setText('bodyFat', Number.isFinite(current.bodyFatPercent) ? current.bodyFatPercent.toFixed(1) : '–');
-    setText('bodyFatDelta', Number.isFinite(current.bodyFatDelta30d)
-      ? `${current.bodyFatDelta30d > 0 ? '+' : current.bodyFatDelta30d < 0 ? '−' : '±'}${Math.abs(current.bodyFatDelta30d).toFixed(1)}%p · 30일 대비` : '');
-
-    setText('visceralFat', Number.isFinite(current.visceralFat) ? String(current.visceralFat) : '–');
+    // 체성분 핵심 수치 (보정 모드면 인바디 보정 기준, 원본 모드면 Garmin current 기준)
+    renderBodyCompMetrics(s);
 
     // Garmin 7일 활동 방어 지표
     setText('stepsAvg', Number.isFinite(rolling.last7StepsAvg) ? (rolling.last7StepsAvg / 1000).toFixed(1) : '0.0');
@@ -566,7 +553,10 @@
     const s = state.summary;
     if (!s) return;
     const endDate = referenceDate();
-    const breakdown = bodyCompositionBreakdown(s.series, state.range, endDate);
+    const compSeries = activeBodyCompSeries(s);
+    const breakdown = bodyCompositionBreakdown({ ...(s.series || {}), bodyComposition: compSeries }, state.range, endDate);
+    const calNote = el('calcBasisCalibrationNote');
+    if (calNote) calNote.hidden = !isBodyCompCalibrated();
 
     const fatBar = el('breakdownFatBar');
     const muscleBar = el('breakdownMuscleBar');
@@ -1654,7 +1644,7 @@
   // ====================== 용량별 보기 끝 ======================
 
   // ====================== CHART 2: 체성분 2라인 (골격근 vs 체지방) ======================
-  function bodyCompSeriesFrom(s) {
+  function rawBodyCompSeriesFrom(s) {
     const raw = s?.series?.bodyComposition;
     if (Array.isArray(raw) && raw.length) return raw;
     // 이전 요약 호환: muscleMass만 있는 경우
@@ -1662,6 +1652,96 @@
       .filter((p) => Number.isFinite(p?.valueKg))
       .map((p) => ({ date: p.date, muscleMassKg: p.valueKg, bodyFatKg: null, bodyFatPercent: null, estimated: false }));
   }
+
+  function isBodyCompCalibrated() {
+    return Boolean(state.inbody.calibrated?.calibrated && state.bodyCompMode === 'calibrated');
+  }
+
+  function activeBodyCompSeries(s) {
+    if (isBodyCompCalibrated()) return state.inbody.calibrated.series;
+    return rawBodyCompSeriesFrom(s);
+  }
+
+  function syncBodyCompModeUi() {
+    const toggle = el('bodyCompModeToggle');
+    const hasCalibrated = Boolean(state.inbody.calibrated?.calibrated);
+    if (toggle) toggle.hidden = !hasCalibrated;
+    document.querySelectorAll('.seg-btn[data-bodycomp-mode]').forEach((btn) => {
+      const active = btn.dataset.bodycompMode === state.bodyCompMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function recomputeBodyComp() {
+    if (state.summary && state.inbody.records.length) {
+      state.inbody.calibrated = calibrateBodyComposition(
+        rawBodyCompSeriesFrom(state.summary),
+        state.inbody.records,
+        { ewmaSeries: state.summary.series?.ewma, dailySeries: state.summary.series?.daily },
+      );
+    } else {
+      state.inbody.calibrated = null;
+    }
+    syncBodyCompModeUi();
+  }
+
+  function clearInbody() {
+    state.inbody.records = [];
+    state.inbody.calibrated = null;
+    state.bodyCompMode = 'calibrated';
+    syncBodyCompModeUi();
+  }
+
+  function renderBodyCompMetrics(s) {
+    if (!s) return;
+    const current = s.current || {};
+    const calibrated = isBodyCompCalibrated();
+    const metrics = calibrated
+      ? summarizeBodyComposition(state.inbody.calibrated.series, state.inbody.records, current)
+      : {
+        muscleMassKg: current.muscleMassKg,
+        muscleMassDelta30d: current.muscleMassDelta30d,
+        bodyFatKg: Number.isFinite(current.bodyFatKg)
+          ? current.bodyFatKg
+          : (Number.isFinite(current.weightKg) && Number.isFinite(current.bodyFatPercent)
+            ? Math.round((current.weightKg * current.bodyFatPercent / 100) * 10) / 10
+            : null),
+        bodyFatKgDelta30d: current.bodyFatKgDelta30d,
+        bodyFatPercent: current.bodyFatPercent,
+        bodyFatDelta30d: current.bodyFatDelta30d,
+        visceralFat: current.visceralFat,
+      };
+
+    setText('muscleMass', Number.isFinite(metrics.muscleMassKg) ? metrics.muscleMassKg.toFixed(1) : '–');
+    setText('muscleMassDelta', Number.isFinite(metrics.muscleMassDelta30d)
+      ? `${fmtSignedKg(metrics.muscleMassDelta30d)} · 30일 대비` : '');
+
+    setText('bodyFatKg', Number.isFinite(metrics.bodyFatKg) ? metrics.bodyFatKg.toFixed(1) : '–');
+    setText('bodyFatKgDelta', Number.isFinite(metrics.bodyFatKgDelta30d)
+      ? `${fmtSignedKg(metrics.bodyFatKgDelta30d)} · 30일 대비` : '');
+
+    setText('bodyFat', Number.isFinite(metrics.bodyFatPercent) ? metrics.bodyFatPercent.toFixed(1) : '–');
+    setText('bodyFatDelta', Number.isFinite(metrics.bodyFatDelta30d)
+      ? `${metrics.bodyFatDelta30d > 0 ? '+' : metrics.bodyFatDelta30d < 0 ? '−' : '±'}${Math.abs(metrics.bodyFatDelta30d).toFixed(1)}%p · 30일 대비` : '');
+
+    setText('visceralFat', Number.isFinite(metrics.visceralFat) ? String(metrics.visceralFat) : '–');
+  }
+
+  function handleInbodyReady({ records = [], reason = '' } = {}) {
+    if (reason === 'locked') {
+      clearInbody();
+    } else {
+      state.inbody.records = reason === 'ready' && Array.isArray(records) ? records : [];
+      recomputeBodyComp();
+    }
+    if (!state.summary) return;
+    renderBodyCompMetrics(state.summary);
+    renderLossBreakdown();
+    if (appRoot.dataset.chart === 'drawn') renderBodyCompChart('none');
+  }
+
+  window.addEventListener('garmin-weight:inbody-ready', (event) => handleInbodyReady(event.detail || {}));
 
   function renderBodyCompReadoutAt(dayKey) {
     const info = state.readoutData.bodyComp;
@@ -1675,7 +1755,9 @@
     const items = [];
     if (Number.isFinite(rec.muscleMassKg)) items.push({ label: '골격근', value: `${rec.muscleMassKg.toFixed(1)} kg`, tone: 'primary' });
     if (Number.isFinite(rec.bodyFatKg)) items.push({ label: '체지방', value: `${rec.bodyFatKg.toFixed(1)} kg`, tone: 'fat' });
-    if (rec.estimated) items.push({ label: '', value: '추정', tone: 'guard' });
+    if (rec.inbodyAnchor) items.push({ label: '', value: '인바디 실측', tone: 'primary' });
+    else if (rec.source === 'calibrated') items.push({ label: '', value: '인바디 보정', tone: 'neutral' });
+    else if (rec.estimated) items.push({ label: '', value: '추정', tone: 'guard' });
     renderReadoutBar('bodyCompReadout', fmtDate(rec.date, referenceDate()), items);
   }
 
@@ -1683,13 +1765,28 @@
     const canvas = el('bodyCompChart');
     if (!canvas || !window.Chart || !state.summary) return;
     const s = state.summary;
-    const full = bodyCompSeriesFrom(s);
+    const calibrated = isBodyCompCalibrated();
+    const full = activeBodyCompSeries(s);
     const scoped = sliceByRange(full, state.range, referenceDate());
     const valid = scoped.filter((p) => Number.isFinite(p.muscleMassKg) || Number.isFinite(p.bodyFatKg));
 
+    const anchorLegend = el('bodyCompAnchorLegend');
+    if (anchorLegend) anchorLegend.hidden = !calibrated;
+
     const estBadge = el('bodyCompEstimatedBadge');
-    const hasEstimated = Boolean(s.bodyCompositionMeta?.hasEstimated) || valid.some((p) => Boolean(p.estimated));
-    if (estBadge) estBadge.hidden = !(valid.length > 0 && hasEstimated);
+    if (estBadge) {
+      if (calibrated && valid.length > 0) {
+        const count = state.inbody.calibrated?.meta?.inbodyCount || 0;
+        estBadge.textContent = count > 0 ? `인바디 ${count}회 보정` : '인바디 보정';
+        estBadge.className = 'status-badge status-badge--primary';
+        estBadge.hidden = false;
+      } else {
+        const hasEstimated = Boolean(s.bodyCompositionMeta?.hasEstimated) || valid.some((p) => Boolean(p.estimated));
+        estBadge.textContent = '체지방 일부 추정';
+        estBadge.className = 'status-badge status-badge--guardrail';
+        estBadge.hidden = !(valid.length > 0 && hasEstimated);
+      }
+    }
 
     if (!valid.length) {
       setNotice('bodyCompNotice', '표시할 체성분 기록이 아직 없습니다.');
@@ -1700,10 +1797,22 @@
 
     const musclePts = valid
       .filter((p) => Number.isFinite(p.muscleMassKg))
-      .map((p) => ({ x: dayNumber(p.date), y: p.muscleMassKg, estimated: Boolean(p.estimated) }));
+      .map((p) => ({
+        x: dayNumber(p.date),
+        y: p.muscleMassKg,
+        estimated: Boolean(p.estimated),
+        inbodyAnchor: Boolean(p.inbodyAnchor),
+        source: p.source || 'garmin',
+      }));
     const fatPts = valid
       .filter((p) => Number.isFinite(p.bodyFatKg))
-      .map((p) => ({ x: dayNumber(p.date), y: p.bodyFatKg, estimated: Boolean(p.estimated) }));
+      .map((p) => ({
+        x: dayNumber(p.date),
+        y: p.bodyFatKg,
+        estimated: Boolean(p.estimated),
+        inbodyAnchor: Boolean(p.inbodyAnchor),
+        source: p.source || 'garmin',
+      }));
 
     const noAnim = prefersReducedMotion();
     if (!state.charts.bodyComp) {
@@ -1752,6 +1861,14 @@
       );
     }
 
+    const isDashedSeg = (ctx) => {
+      if (calibrated) {
+        return (ctx.p0?.raw?.source === 'garmin' && ctx.p0?.raw?.estimated)
+          || (ctx.p1?.raw?.source === 'garmin' && ctx.p1?.raw?.estimated);
+      }
+      return Boolean(ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated);
+    };
+
     const datasets = [];
     if (musclePts.length) {
       datasets.push({
@@ -1763,12 +1880,14 @@
         tension: 0.3,
         spanGaps: true,
         fill: false,
-        pointRadius: (ctx) => (ctx.raw?.estimated ? 0 : 2.5),
-        pointHoverRadius: 4,
+        pointRadius: (ctx) => (calibrated ? (ctx.raw?.inbodyAnchor ? 5 : 0) : (ctx.raw?.estimated ? 0 : 2.5)),
+        pointHoverRadius: (ctx) => (ctx.raw?.inbodyAnchor ? 6 : 4),
         pointBackgroundColor: THEME.primary,
+        pointBorderColor: '#FFFFFF',
+        pointBorderWidth: (ctx) => (ctx.raw?.inbodyAnchor ? 2 : 0),
         segment: {
-          borderDash: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? [5, 4] : undefined),
-          borderColor: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? 'rgba(109, 40, 217, 0.48)' : undefined),
+          borderDash: (ctx) => (isDashedSeg(ctx) ? [5, 4] : undefined),
+          borderColor: (ctx) => (isDashedSeg(ctx) ? 'rgba(109, 40, 217, 0.48)' : undefined),
         },
       });
     }
@@ -1782,12 +1901,14 @@
         tension: 0.3,
         spanGaps: true,
         fill: false,
-        pointRadius: (ctx) => (ctx.raw?.estimated ? 0 : 2.5),
-        pointHoverRadius: 4,
+        pointRadius: (ctx) => (calibrated ? (ctx.raw?.inbodyAnchor ? 5 : 0) : (ctx.raw?.estimated ? 0 : 2.5)),
+        pointHoverRadius: (ctx) => (ctx.raw?.inbodyAnchor ? 6 : 4),
         pointBackgroundColor: THEME.fat,
+        pointBorderColor: '#FFFFFF',
+        pointBorderWidth: (ctx) => (ctx.raw?.inbodyAnchor ? 2 : 0),
         segment: {
-          borderDash: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? [5, 4] : undefined),
-          borderColor: (ctx) => (ctx.p0?.raw?.estimated || ctx.p1?.raw?.estimated ? 'rgba(232, 93, 136, 0.5)' : undefined),
+          borderDash: (ctx) => (isDashedSeg(ctx) ? [5, 4] : undefined),
+          borderColor: (ctx) => (isDashedSeg(ctx) ? 'rgba(232, 93, 136, 0.5)' : undefined),
         },
       });
     }
@@ -1808,7 +1929,8 @@
     const days = [...byDay.keys()].sort((a, b) => a - b);
     state.readoutData.bodyComp = { byDay, days };
     renderBodyCompReadoutAt(days[days.length - 1]);
-    chart.canvas.setAttribute('aria-label', `골격근량과 체지방량 변화 차트, ${fmtRangeLabel(state.range)}`);
+    const modeLabel = calibrated ? '인바디 보정 기준' : 'Garmin 원본 기준';
+    chart.canvas.setAttribute('aria-label', `골격근량과 체지방량 변화 차트 (${modeLabel}), ${fmtRangeLabel(state.range)}`);
     chart.update(updateMode);
   }
 
@@ -1969,6 +2091,21 @@
         renderLossBreakdown();
         if (state.chartMode !== 'dose') renderWeightChart();
         renderBodyCompChart();
+      });
+    });
+
+    // 체성분 기준 토글(인바디 보정 / Garmin 원본) -> 핵심 수치·감량 구성·차트 동기화
+    document.querySelectorAll('.seg-btn[data-bodycomp-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.bodycompMode === 'raw' ? 'raw' : 'calibrated';
+        if (state.bodyCompMode === next) return;
+        state.bodyCompMode = next;
+        syncBodyCompModeUi();
+        if (state.summary) {
+          renderBodyCompMetrics(state.summary);
+          renderLossBreakdown();
+        }
+        renderBodyCompChart('none');
       });
     });
 
@@ -2145,6 +2282,7 @@
     chartRequest += 1; // 기다리던 그리기를 버린다.
     destroyAllCharts();
     clearDose();
+    clearInbody();
     clearWeightView();
     delete el('weightChart')?.dataset.chartMode;
     delete appRoot.dataset.chart;
@@ -2235,6 +2373,7 @@
     state.summary = summaryObj;
     state.config = configObj;
     lastFingerprint = fingerprint || payloadFingerprint(summaryObj, configObj);
+    recomputeBodyComp();
     hideLockedGate();
     renderHero();
     updateSyncStatus(summaryObj, { offlineCopy });
