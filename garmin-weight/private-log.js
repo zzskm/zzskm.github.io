@@ -1,46 +1,18 @@
 'use strict';
 
-// 비공개 기록: Garmin 캘린더 메모를 암호화한 data/private.enc.json을 비밀번호로 브라우저 안에서 푼다.
-// 형식과 이유는 scripts/private_log.py의 머리말에 있다. 비밀번호와 푼 내용은 서버로 보내지 않는다.
-// 비밀번호는 "이 브라우저에 기억"을 고른 때만 localStorage에, 아니면 이 탭(sessionStorage)에만 둔다.
+// 비공개 기록: Garmin 캘린더 메모를 암호화한 data/private.enc.json(봉투 v2)을 잠금 공용 모듈(window.Vault)로 브라우저 안에서 푼다.
+// 형식은 vault/README.md에 있다. 코드와 푼 내용은 서버로 보내지 않고, 코드는 저장하지 않는다.
 (() => {
   const DATA_URL = '../feeds/garmin-weight/data/private.enc.json';
   const DATA_SITE_NAME = 'garmin-weight/data/private.enc.json';
   // 인바디 앱에서 옮겨 둔 기록. 수집과 상관없는 정적 파일이라 이 폴더에 있다. 메모를 vault로 연 뒤에 받는다.
   const INBODY_URL = './inbody.enc.json';
   const INBODY_SITE_NAME = 'garmin-weight/inbody.enc.json';
-  const STORE_KEY = 'gw-private-log-key';
+  // 예전 비밀번호 방식(봉투 v1, 2026-12-22에 화면에서 뺐다)이 비밀번호를 남기던 자리. 남아 있으면 지운다.
+  const OLD_PASSWORD_KEY = 'gw-private-log-key';
   const CHART_ID = 'weightChart';
   const FETCH_TIMEOUT_MS = 10000;
-  const KDF_NAME = 'PBKDF2-SHA256';
-  const MIN_ITERATIONS = 100000;
   const isVaultEnvelope = (value) => Boolean(value && typeof value === 'object' && value.v === 2 && value.alg === 'A256GCM');
-  let unlockedViaVault = false;
-  let vaultMode = false;
-
-  const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-
-  // 파이썬 쪽(private_log.decrypt)과 같은 검사를 한다. 틀린 비밀번호는 AES-GCM 태그 검사에서 걸린다.
-  async function decryptEnvelope(envelope, passphrase, subtle = globalThis.crypto?.subtle) {
-    if (!subtle) throw new Error('unsupported');
-    if (!envelope || envelope.v !== 1 || envelope.kdf !== KDF_NAME) throw new Error('format');
-    const iterations = envelope.iterations;
-    if (!Number.isInteger(iterations) || iterations < MIN_ITERATIONS) throw new Error('format');
-    const base = await subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-    const key = await subtle.deriveKey(
-      { name: 'PBKDF2', hash: 'SHA-256', salt: fromBase64(envelope.salt), iterations },
-      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt'],
-    );
-    let plain;
-    try {
-      plain = await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(envelope.iv) }, key, fromBase64(envelope.data));
-    } catch {
-      throw new Error('key');
-    }
-    const payload = JSON.parse(new TextDecoder().decode(plain));
-    if (!payload || !Array.isArray(payload.notes)) throw new Error('format');
-    return payload;
-  }
 
   // 메모에서 용량과 클릭 수를 읽는 방법은 개인 대시보드와 같이 쓰도록 dose-trend.js에 있다.
   const { doseText, doseOf, noteClicksOf, fmtDose, doseNotes } = window.GWDoseTrend;
@@ -432,7 +404,7 @@
   }
 
   window.GWPrivateLog = {
-    decryptEnvelope, doseOf, noteClicksOf, fmtDose, fmtNoteDate, parseSettings, parseInbody, splitNotes, clicksFor, penFor, weeklyLosses, dosePeriods,
+    doseOf, noteClicksOf, fmtDose, fmtNoteDate, parseSettings, parseInbody, splitNotes, clicksFor, penFor, weeklyLosses, dosePeriods,
     penUsage, nextDoseOf, sinceStart, analyzeInbody, parseInbodyFile, mergeInbody, inbodyOf, analyze, RULES,
   };
 
@@ -605,21 +577,12 @@
     window.dispatchEvent(new CustomEvent('garmin-weight:inbody-ready', { detail: { records, reason: eventReason } }));
   }
 
-  function savedKey() {
+  function forgetOldPassword() {
     try {
-      return localStorage.getItem(STORE_KEY) || sessionStorage.getItem(STORE_KEY) || '';
+      localStorage.removeItem(OLD_PASSWORD_KEY);
+      sessionStorage.removeItem(OLD_PASSWORD_KEY);
     } catch {
-      return '';
-    }
-  }
-
-  function storeKey(passphrase, remember) {
-    try {
-      localStorage.removeItem(STORE_KEY);
-      sessionStorage.removeItem(STORE_KEY);
-      if (passphrase) (remember ? localStorage : sessionStorage).setItem(STORE_KEY, passphrase);
-    } catch {
-      // 저장소를 못 쓰는 브라우저(사생활 모드 등)에서는 기억하지 않는다.
+      // 저장소를 못 쓰는 브라우저(사생활 모드 등)에는 남은 것도 없다.
     }
   }
 
@@ -1055,16 +1018,13 @@
       gate.hidden = true;
       gate.replaceChildren();
     }
-    $('privateLogForm').hidden = unlocked || vaultMode;
     $('privateLogView').hidden = !unlocked;
   }
 
   // 잠금은 두 번 알려질 수 있다. 이미 있는 입력 칸은 다시 만들지 않고, 새 안내가 없으면 앞의 안내를 남긴다.
   let vaultEntry = null;
   function showVaultGate(error) {
-    vaultMode = true;
     const gate = $('privateLogVaultGate');
-    $('privateLogForm').hidden = true;
     $('privateLogView').hidden = true;
     if (!gate || !window.Vault) return;
     gate.hidden = false;
@@ -1078,13 +1038,12 @@
     vaultEntry = window.Vault.mountEntry(gate, { message: msg, onUnlocked: () => { if (state.notes === null) openViaVault(); } });
   }
 
-  function applyNotes(notes, viaVault) {
+  function applyNotes(notes) {
     const valid = notes.filter((n) => n && isIsoDate(n.date));
     const unchanged = state.notes !== null && JSON.stringify(valid) === JSON.stringify(state.notes);
-    unlockedViaVault = viaVault;
     setMessage(`${valid.length}건`);
     // 메모만 다시 받은 때는 이미 연 인바디 기록을 그대로 쓴다(바뀌지 않는 파일이다).
-    if (vaultMode && window.Vault && !state.inbody) loadInbodyFile();
+    if (!state.inbody) loadInbodyFile();
     // 다시 받은 메모가 같으면 화면을 건드리지 않는다.
     if (unchanged) return;
     state.notes = valid;
@@ -1125,17 +1084,15 @@
     redrawChart();
   }
 
-  // 메모를 여는 일은 한 번에 하나만 한다. 여는 중에 또 부르면 하던 일을 같이 기다리고,
-  // 비밀번호를 새로 넣으면 새 일이 앞의 일을 대신한다. 받는 사이에 잠그면 결과를 버린다.
+  // 메모를 여는 일은 한 번에 하나만 한다. 여는 중에 또 부르면 하던 일을 같이 기다린다. 받는 사이에 잠그면 결과를 버린다.
   let openTicket = 0;
   let opening = null;
   let openedAt = 0;
   const isCurrent = (job) => job.ticket === openTicket;
 
-  // typed: 넣은(또는 이 브라우저에 남은) 비밀번호·코드로 여는 일. 새로고침이나 garmin-weight:locked가 버리지 않는다.
-  function startOpening(quiet, work, { typed = false } = {}) {
+  function startOpening(quiet, work) {
     cancelOpening();
-    const job = { ticket: openTicket, quiet, typed, controller: new AbortController(), promise: null };
+    const job = { ticket: openTicket, quiet, controller: new AbortController(), promise: null };
     opening = job;
     openedAt = Date.now();
     job.promise = work(job).finally(() => {
@@ -1180,10 +1137,7 @@
       const { raw, problem } = await fetchNotes(job);
       if (!isCurrent(job)) return false;
       if (problem) return openFailed(job, problem);
-      if (!isVaultEnvelope(raw)) return openFailed(job);
-      vaultMode = true;
-      // v2(vault)에서는 localStorage·sessionStorage에 비밀번호 평문을 남기지 않는다.
-      storeKey('', false);
+      if (!isVaultEnvelope(raw)) return openFailed(job, '기록을 열 수 없습니다.');
       let payload;
       try {
         payload = await window.Vault.decryptEnvelope(raw, DATA_SITE_NAME);
@@ -1199,48 +1153,12 @@
         return openFailed(job);
       }
       if (!isCurrent(job)) return false;
-      applyNotes(payload.notes, true);
+      applyNotes(payload.notes);
       return true;
     });
   }
 
-  function unlock(passphrase, remember, { quiet = false } = {}) {
-    setMessage('여는 중…');
-    return startOpening(false, async (job) => {
-      const { raw, problem } = await fetchNotes(job);
-      if (!isCurrent(job)) return false;
-      if (problem) return openFailed(job, problem);
-      const viaVault = Boolean(isVaultEnvelope(raw) && window.Vault);
-      let payload;
-      try {
-        if (viaVault) {
-          vaultMode = true;
-          storeKey('', false);
-          await window.Vault.unlockWithCode(passphrase, { remember });
-          payload = await window.Vault.decryptEnvelope(raw, DATA_SITE_NAME);
-          if (!payload || !Array.isArray(payload.notes)) throw new Error('format');
-        } else {
-          payload = await decryptEnvelope(raw, passphrase);
-        }
-      } catch (error) {
-        if (!isCurrent(job)) return false;
-        const wrongKey = viaVault ? error?.code === 'code' : error.message === 'key';
-        if (quiet && wrongKey) setMessage('');
-        else if (viaVault) setMessage(window.Vault.message(error), 'error');
-        else setMessage(wrongKey ? '비밀번호가 맞지 않습니다.' : '기록을 열 수 없습니다.', 'error');
-        if (viaVault) showVaultGate(error);
-        else if (wrongKey) storeKey('', false);
-        return openFailed(job);
-      }
-      if (!isCurrent(job)) return false;
-      if (viaVault) $('privateLogInput').value = '';
-      else storeKey(passphrase, remember);
-      applyNotes(payload.notes, viaVault);
-      return true;
-    }, { typed: true });
-  }
-
-  // 요약을 새로 받으면 메모도 다시 받는다(vault로 연 경우만). 처음 열 때 두 번 받지 않도록, 연 뒤의 첫 요약과
+  // 요약을 새로 받으면 메모도 다시 받는다. 처음 열 때 두 번 받지 않도록, 연 뒤의 첫 요약과
   // 방금 받은 메모가 있는 동안의 뒤따르는 요약(저장본 다음에 오는 새 요약)은 넘긴다. 사용자가 누른 새로고침은 넘기지 않고,
   // 앞 요청이 아직 끝나지 않았으면 그것을 버리고 새로 받는다.
   const REFETCH_AFTER_MS = 60 * 1000;
@@ -1251,10 +1169,9 @@
     // 첫 요약이어도 메모가 이미 실패로 끝났으면 다시 받는다. 아직 연 적이 없으면 init()이 연다.
     if (first && (!openedAt || opening || state.notes !== null)) return;
     if (!window.Vault?.isUnlocked('me')) return;
-    if (state.notes !== null && !unlockedViaVault) return;
     const asked = document.querySelector('.app')?.dataset.busy === 'true';
     if (opening) {
-      if (!asked || opening.typed) return;
+      if (!asked) return;
       const { quiet } = opening;
       cancelOpening();
       openViaVault({ quiet });
@@ -1269,62 +1186,47 @@
     inbodyTicket += 1;
     cancelOpening();
     summarySeen = false;
-    unlockedViaVault = false;
-    storeKey('', false);
     $('privateLogList')?.replaceChildren();
     $('privateLogAnalysis')?.replaceChildren();
     renderInbody();
     renderBrief();
-    if ($('privateLogInput')) $('privateLogInput').value = '';
     setMessage('');
     showUnlocked(false);
-    if (vaultMode) showVaultGate({ code: 'locked' });
+    showVaultGate({ code: 'locked' });
     sendDose('locked');
     sendInbody('locked');
     redrawChart({ now: true });
   }
 
-  // 비밀번호로 연 옛 형식의 기록은 공용 잠금과 상관없다.
-  function clearOnLock() {
-    if (unlockedViaVault || vaultMode || state.notes === null) clearView();
-  }
-
   function lock() {
-    const viaVault = unlockedViaVault;
     clearView();
-    if (viaVault && window.Vault) window.Vault.lock();
+    window.Vault?.lock();
   }
 
   function init() {
-    const form = $('privateLogForm');
-    if (!form) return;
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const passphrase = $('privateLogInput').value;
-      if (!passphrase) return;
-      unlock(passphrase, $('privateLogRemember').checked);
-    });
+    if (!$('privateLog')) return;
+    forgetOldPassword();
     $('privateLogLock').addEventListener('click', lock);
-    $('privateLog')?.addEventListener('toggle', () => {
-      if ($('privateLog').open && state.notes === null && window.Vault) {
-        window.Vault.ready().then(() => {
-          if (window.Vault.isUnlocked('me') || vaultMode) openViaVault({ quiet: true });
-        });
-      }
+    $('privateLog').addEventListener('toggle', () => {
+      if (!$('privateLog').open || state.notes !== null || !window.Vault) return;
+      window.Vault.ready().then(() => {
+        if (window.Vault.isUnlocked('me')) openViaVault();
+        else showVaultGate({ code: 'locked' });
+      });
     });
     window.addEventListener('vault:change', (event) => {
       const type = event.detail && event.detail.type;
       if (type === 'lock') {
-        clearOnLock();
+        clearView();
       } else if (window.Vault?.isUnlocked('me') && state.notes === null) {
         openViaVault({ quiet: true });
       }
     });
     // 만료나 키 교체로 잠기면 vault:change 없이 화면만 잠긴다. 잠긴 채 열릴 때도 오므로, 연 것도 여는 중인 것도 없으면
-    // 그대로 두고(왜 잠겼는지 적은 안내가 남는다) 비밀번호로 여는 중이면 끝까지 연다.
+    // 그대로 둔다(왜 잠겼는지 적은 안내가 남는다).
     window.addEventListener('garmin-weight:locked', () => {
       summarySeen = false;
-      if (state.notes !== null || (opening && !opening.typed)) clearOnLock();
+      if (state.notes !== null || opening) clearView();
     });
     window.addEventListener('garmin-weight:summary-ready', (event) => {
       state.summary = event.detail?.summary || null;
@@ -1338,26 +1240,9 @@
     window.addEventListener('garmin-weight:chart-ready', registerMarkers);
     // 이 파일이 요약보다 늦게 왔으면 앞의 summary-ready를 놓쳤다. app.js가 가진 요약을 다시 받는다.
     window.dispatchEvent(new CustomEvent('garmin-weight:summary-request'));
-    const openSaved = () => {
-      const key = savedKey();
-      if (!key) return;
-      $('privateLogRemember').checked = (() => {
-        try { return Boolean(localStorage.getItem(STORE_KEY)); } catch { return false; }
-      })();
-      unlock(key, $('privateLogRemember').checked, { quiet: true });
-    };
-    if (!window.Vault) {
-      openSaved();
-      return;
-    }
-    // 공용 잠금이 풀려 있으면 그것으로 열고, 아니면 이 브라우저에 남은 비밀번호를 써 본다. 둘 다 하면 메모를 두 번 받는다.
-    window.Vault.ready().catch(() => {}).then(() => {
-      if (window.Vault.isUnlocked('me')) {
-        storeKey('', false);
-        openViaVault({ quiet: true });
-      } else {
-        openSaved();
-      }
+    // 공용 잠금이 풀려 있으면 그것으로 연다. 잠겨 있으면 코드를 넣은 뒤의 vault:change가 연다.
+    window.Vault?.ready().catch(() => {}).then(() => {
+      if (window.Vault.isUnlocked('me')) openViaVault({ quiet: true });
     });
   }
 

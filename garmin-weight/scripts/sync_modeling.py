@@ -833,33 +833,6 @@ def build_scenario_series(
     return series
 
 
-def build_prediction_series(
-    latest_date: str | None,
-    start_weight: float | None,
-    effective_weekly_loss: float | None,
-    weeks: int = 12,
-    target_weight: float | None = None,
-    long_weekly_loss: float | None = None,
-    *,
-    ratio_damping: bool = False,
-    gamma: float = DEFAULT_DAMPING_GAMMA,
-) -> list[dict[str, Any]]:
-    """예측 시리즈 생성."""
-    if latest_date is None or start_weight is None or effective_weekly_loss is None:
-        return []
-
-    start_day = datetime.strptime(latest_date, "%Y-%m-%d").date()
-    series = [{"date": latest_date, "valueKg": round(start_weight, 2)}]
-    for week in range(1, weeks + 1):
-        future_date = start_day + timedelta(days=7 * week)
-        projected = forecast_weight(
-            start_weight, effective_weekly_loss, week, target_weight, long_weekly_loss,
-            ratio_damping=ratio_damping, gamma=gamma,
-        )
-        series.append({"date": future_date.isoformat(), "valueKg": round(projected, 2)})
-    return series
-
-
 def measurement_weight(row: dict[str, Any], use_sleep: bool = True, use_load: bool = True) -> float:
     """Phase 4 — 컨텍스트 기반 측정 신뢰도 가중치 (0.5 ~ 1.0).
 

@@ -289,7 +289,7 @@ def _device(day: str, acute: int | None, primary: bool = False) -> dict:
             "acuteTrainingLoadDTO": {"acwrPercent": 50, "dailyTrainingLoadAcute": acute, "dailyTrainingLoadChronic": 300}}
 
 
-class TrainingLoadTests(unittest.TestCase):
+class TrainingLoadExtractionTests(unittest.TestCase):
     """P5(D2): 준비도 리스트와 훈련 상태의 기기별 중첩에서 급성 부하를 꺼낸다. 다른 날 값은 쓰지 않는다."""
 
     def test_readiness_list_uses_latest_entry_of_the_day(self) -> None:
@@ -1686,7 +1686,7 @@ class SyncBlockTests(unittest.TestCase):
         self.assertEqual("partial", log.status())
 
 
-class TrainingLoadTests(unittest.TestCase):
+class TrainingLoadMergeTests(unittest.TestCase):
     """재검토 SY12: 급성 훈련 부하의 병합과, 훈련 호출을 끄는 설정."""
 
     WITH_LOAD = {**EXISTING, "training_load_acute": 222}

@@ -1,4 +1,4 @@
-// 비공개 기록(private-log.js)의 복호화와 글자. 파이썬(private_log.encrypt)이 만든 픽스처를 WebCrypto로 푼다.
+// 비공개 기록(private-log.js)의 계산과 글자, 여는 순서. 봉투를 푸는 일은 잠금 공용 모듈의 테스트(vault_core.test.mjs)가 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,21 +18,9 @@ vm.runInContext(readFileSync(new URL('../garmin-weight/app.helpers.js', import.m
 // 메모에서 용량을 읽는 일과 용량별 추세는 dose-trend.js에 있다.
 vm.runInContext(readFileSync(new URL('../garmin-weight/dose-trend.js', import.meta.url), 'utf8'), context);
 vm.runInContext(SOURCE, context);
-const { decryptEnvelope, doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, parseInbody, splitNotes, clicksFor, penFor, analyzeInbody, analyze, RULES,
+const { doseOf, noteClicksOf, fmtNoteDate, fmtDose, parseSettings, parseInbody, splitNotes, clicksFor, penFor, analyzeInbody, analyze, RULES,
   penUsage, nextDoseOf, sinceStart, parseInbodyFile, mergeInbody, inbodyOf } = context.window.GWPrivateLog;
 const plain = (value) => JSON.parse(JSON.stringify(value));
-
-test('파이썬이 암호화한 기록을 같은 비밀번호로 푼다', async () => {
-  const payload = await decryptEnvelope(FIXTURE.envelope, FIXTURE.passphrase, webcrypto.subtle);
-  assert.deepEqual(JSON.parse(JSON.stringify(payload)), FIXTURE.payload);
-});
-
-test('틀린 비밀번호와 모르는 형식은 다른 오류다', async () => {
-  await assert.rejects(decryptEnvelope(FIXTURE.envelope, 'wrong', webcrypto.subtle), { message: 'key' });
-  await assert.rejects(decryptEnvelope({ ...FIXTURE.envelope, v: 2 }, FIXTURE.passphrase, webcrypto.subtle), { message: 'format' });
-  await assert.rejects(decryptEnvelope({ ...FIXTURE.envelope, iterations: 1000 }, FIXTURE.passphrase, webcrypto.subtle), { message: 'format' });
-  await assert.rejects(decryptEnvelope(FIXTURE.envelope, FIXTURE.passphrase, null), { message: 'unsupported' });
-});
 
 test('제목이나 참고에서 용량을 꺼낸다', () => {
   assert.equal(doseOf({ title: '메모', content: '2.5mg 왼쪽' }), 2.5);
@@ -393,7 +381,7 @@ class FakeNode {
   fire(type, event = {}) { for (const fn of this.listeners[type] || []) fn({ preventDefault() {}, ...event }); }
 }
 
-const PAGE_IDS = ['privateLog', 'privateLogVaultGate', 'privateLogForm', 'privateLogInput', 'privateLogRemember', 'privateLogView', 'privateLogAnalysis',
+const PAGE_IDS = ['privateLog', 'privateLogVaultGate', 'privateLogView', 'privateLogAnalysis',
   'privateLogList', 'privateLogEmpty', 'privateLogLock', 'privateLogMessage', 'privateBrief', 'inbodyPanel', 'inbodyBody', 'inbodyEyebrow', 'inbodyVerdict', 'chartLib'];
 const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((done) => setImmediate(done)); };
 const DOSED = [...weekly(2.5, 14, 28), { id: 80, date: iso(20), title: '인바디', content: '체중 84.0kg / 골격근 30.2kg / 체지방률 35.9%' }];
@@ -519,16 +507,29 @@ test('메모를 열다가 열쇠가 바뀐 것이 드러나면 뒤따르는 잠�
   assert.equal(page.mounts, 1);
 });
 
-test('옛 비밀번호 형식의 기록은 화면이 잠겨도 그대로 열려 있고, 여는 중이어도 끝까지 연다', async () => {
+test('옛 비밀번호 형식(v1)의 파일은 열지 않고, 이 브라우저에 남은 옛 비밀번호는 지운다', async () => {
   const saved = { 'gw-private-log-key': FIXTURE.passphrase };
-  const page = openPage({ unlocked: false, answer: (url) => (url.includes('private') ? FIXTURE.envelope : undefined), saved });
-  await new Promise((done) => setImmediate(done));
-  page.emit('garmin-weight:locked');  // 잠긴 채 열린 화면이 보낸다
-  for (let i = 0; i < 500 && !page.nodes.privateLogList.children.length; i += 1) await new Promise((done) => setTimeout(done, 10));
-  assert.equal(page.nodes.privateLogList.children.length, FIXTURE.payload.notes.length);
-  page.emit('garmin-weight:locked');
-  assert.equal(page.nodes.privateLogList.children.length, FIXTURE.payload.notes.length);
-  assert.equal(saved['gw-private-log-key'], FIXTURE.passphrase);
+  const page = openPage({ answer: (url) => (url.includes('private') ? FIXTURE.envelope : undefined), saved });
+  await settle();
+  assert.equal(page.nodes.privateLogList.children.length, 0);
+  assert.equal(page.sent.at(-1), 'failed');
+  assert.equal('gw-private-log-key' in saved, false);
+  // 칸을 펼치면 까닭을 적는다.
+  page.nodes.privateLog.open = true;
+  page.nodes.privateLog.fire('toggle');
+  await settle();
+  assert.equal(page.nodes.privateLogMessage.textContent, '기록을 열 수 없습니다.');
+});
+
+test('잠긴 채 비공개 기록 칸을 펼치면 메모를 받지 않고 코드 입력 칸을 보인다', async () => {
+  const page = openPage({ unlocked: false, answer: serve(DOSED), summary: summary35 });
+  await settle();
+  page.nodes.privateLog.open = true;
+  page.nodes.privateLog.fire('toggle');
+  await settle();
+  assert.equal(page.mounts, 1);
+  assert.equal(page.nodes.privateLogVaultGate.hidden, false);
+  assert.equal(page.notes(), 0);
 });
 
 test('Chart.js가 뒤늦게 살아나면 chart-ready에서 표시를 한 번만 등록하고, 그리기는 app.js에 맡긴다', async () => {
@@ -572,18 +573,6 @@ test('메모 요청이 멈추면 10초에 그만두고, 새로고침은 앞 요�
   await settle();
   assert.equal(slow.requests[0].signal.aborted, true);
   assert.equal(slow.sent.at(-1), 'failed');
-});
-
-test('비밀번호로 여는 중에는 새로고침이 앞 요청을 버리지 않는다', async () => {
-  const page = openPage({ unlocked: false, answer: () => null, summary: summary35, saved: { 'gw-private-log-key': 'x' } });
-  await settle();
-  assert.equal(page.notes(), 1);
-  page.unlocked = true;
-  page.app.dataset.busy = 'true';
-  page.emit('garmin-weight:summary-ready', { summary: summary35 });
-  page.emit('garmin-weight:summary-ready', { summary: summary35 });
-  assert.equal(page.notes(), 1);
-  assert.equal(page.requests[0].signal.aborted, false);
 });
 
 test('요약과 메모가 함께 실패한 뒤의 새로고침은 첫 요약이어도 메모를 다시 받는다', async () => {

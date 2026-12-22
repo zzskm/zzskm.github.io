@@ -33,17 +33,10 @@ assert _spec.loader is not None
 sys.modules[_spec.name] = sync_garmin
 _spec.loader.exec_module(sync_garmin)
 
-_private_spec = importlib.util.spec_from_file_location("private_log_for_browser", ROOT / "garmin-weight" / "scripts" / "private_log.py")
-private_log = importlib.util.module_from_spec(_private_spec)
-assert _private_spec.loader is not None
-_private_spec.loader.exec_module(private_log)
-
 _vault_spec = importlib.util.spec_from_file_location("vault_env_for_browser", ROOT / "garmin-weight" / "scripts" / "vault_envelope.py")
 vault_env = importlib.util.module_from_spec(_vault_spec)
 assert _vault_spec.loader is not None
 _vault_spec.loader.exec_module(vault_env)
-
-PRIVATE_KEY = "browser-test-passphrase"
 
 _NODE_CRYPTO_SCRIPT = """
 const crypto = require('node:crypto');
@@ -52,48 +45,18 @@ process.stdin.on('data', (c) => chunks.push(c));
 process.stdin.on('end', () => {
   const req = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const iv = crypto.randomBytes(12);
-  if (req.mode === 'private') {
-    const salt = crypto.randomBytes(16);
-    const key = crypto.pbkdf2Sync(Buffer.from(req.passphrase, 'utf8'), salt, req.iterations, 32, 'sha256');
-    const plain = Buffer.from(req.plainB64, 'base64');
-    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    const ct = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
-    process.stdout.write(JSON.stringify({
-      v: 1, kdf: 'PBKDF2-SHA256', iterations: req.iterations,
-      salt: salt.toString('base64'), iv: iv.toString('base64'), data: ct.toString('base64'),
-    }));
-  } else {
-    const key = Buffer.from(req.keyB64, 'base64');
-    const plain = Buffer.from(req.plainB64, 'base64');
-    const aad = Buffer.from(req.aad, 'utf8');
-    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    cipher.setAAD(aad);
-    const ct = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
-    process.stdout.write(JSON.stringify({
-      v: 2, alg: 'A256GCM', scope: req.scope, kid: req.kid,
-      iv: iv.toString('base64'), data: ct.toString('base64'),
-    }));
-  }
+  const key = Buffer.from(req.keyB64, 'base64');
+  const plain = Buffer.from(req.plainB64, 'base64');
+  const aad = Buffer.from(req.aad, 'utf8');
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const ct = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+  process.stdout.write(JSON.stringify({
+    v: 2, alg: 'A256GCM', scope: req.scope, kid: req.kid,
+    iv: iv.toString('base64'), data: ct.toString('base64'),
+  }));
 });
 """
-
-
-def encrypt_private_fixture(payload: dict, passphrase: str, iterations: int = 100_000) -> dict:
-    try:
-        return private_log.encrypt(payload, passphrase, iterations=iterations)
-    except ModuleNotFoundError:
-        plain = private_log.serialize_payload(payload)
-        proc = subprocess.run(
-            ["node", "-e", _NODE_CRYPTO_SCRIPT],
-            input=json.dumps({
-                "mode": "private",
-                "passphrase": passphrase,
-                "iterations": iterations,
-                "plainB64": base64.b64encode(plain).decode("ascii"),
-            }),
-            text=True, capture_output=True, check=True,
-        )
-        return json.loads(proc.stdout)
 
 
 def encrypt_vault_fixture(key_bytes: bytes, *, scope: str, kid: int, name: str, payload: dict) -> dict:
@@ -105,7 +68,6 @@ def encrypt_vault_fixture(key_bytes: bytes, *, scope: str, kid: int, name: str, 
         proc = subprocess.run(
             ["node", "-e", _NODE_CRYPTO_SCRIPT],
             input=json.dumps({
-                "mode": "vault",
                 "keyB64": base64.b64encode(key_bytes).decode("ascii"),
                 "scope": scope,
                 "kid": kid,
@@ -768,6 +730,30 @@ class GarminWeightBrowserTests(unittest.TestCase):
     def seal(self, name: str, payload: dict) -> dict:
         me = self.vault_fixture()["scopes"]["me"]
         return encrypt_vault_fixture(vault_env._unb64(me["key"], 32), scope="me", kid=me["kid"], name=name, payload=payload)
+
+    def open_notes_page(self, fixture: str, notes: list, **options):
+        """요약과 설정은 평문이고 메모만 잠긴 페이지. 비공개 기록 칸을 펼치면 코드 입력 칸이 나온다. page.private로 응답 상태를 바꾼다."""
+        keys_json = (ROOT / "tests" / "fixtures" / "vault" / "site" / "vault" / "keys.json").read_text(encoding="utf-8")
+        envelope = self.seal("garmin-weight/data/private.enc.json", {"v": 1, "notes": notes})
+        private = {"status": 200}
+
+        def serve_private(route) -> None:
+            if private["status"] == 200:
+                route.fulfill(json=envelope)
+            else:
+                route.fulfill(status=private["status"], body="missing")
+
+        page = self.open_page(fixture, intercept=[
+            ("**/vault/keys.json", lambda r: r.fulfill(status=200, content_type="application/json", body=keys_json)),
+            ("**/garmin-weight/data/private.enc.json*", serve_private),
+            ("**/garmin-weight/inbody.enc.json*", lambda r: r.fulfill(status=404, body="none")),
+        ], **options)
+        page.private = private
+        return page
+
+    def unlock_notes(self, page, code: str | None = None) -> None:
+        page.locator("#privateLogVaultGate .vault-entry__input").fill(code or self.vault_fixture()["codes"]["owner"])
+        page.locator("#privateLogVaultGate .vault-entry__submit").click()
 
     def open_vault_page(self, case: dict, width: int = 390, height: int = 844, hold: bool = False, at: str = "12:00",
                         inbody: dict | None = None, hold_script: bool = False, init: str | None = None):
@@ -1758,48 +1744,36 @@ class GarminWeightBrowserTests(unittest.TestCase):
     def test_private_log_unlocks_lists_and_marks_the_chart(self) -> None:
         notes = [{"id": 1, "date": "2030-02-10", "title": "테스트 메모", "content": "2.5mg 왼쪽"},
                  {"id": 2, "date": "2030-02-17", "title": "테스트 메모", "content": "메모만"}]
-        envelope = encrypt_private_fixture({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
-        served = {"status": 200}
-
-        def serve_private(route) -> None:
-            if served["status"] == 200:
-                route.fulfill(json=envelope)
-            else:
-                route.fulfill(status=served["status"], body="missing")
-
-        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", serve_private)])
-        self.assertFalse(page.locator("#privateLogForm").is_visible(), "closed until the panel is opened")
+        page = self.open_notes_page("steady", notes)
+        old_password = "[localStorage.getItem('gw-private-log-key'), sessionStorage.getItem('gw-private-log-key')]"
+        self.assertFalse(page.locator("#privateLogVaultGate").is_visible(), "closed until the panel is opened")
         page.locator("#privateLog summary").click()
-        page.fill("#privateLogInput", "wrong")
-        page.click("#privateLogForm button[type=submit]")
-        page.wait_for_function("document.getElementById('privateLogMessage').dataset.tone === 'error'", timeout=20000)
-        self.assertEqual("비밀번호가 맞지 않습니다.", page.text_content("#privateLogMessage"))
+        self.unlock_notes(page, "wrong")
+        page.wait_for_function("document.querySelector('#privateLogVaultGate .vault-entry__message').textContent === '코드가 맞지 않습니다.'", timeout=20000)
+        self.assertEqual(0, page.locator(".private-log-item").count())
 
-        page.fill("#privateLogInput", PRIVATE_KEY)
-        page.click("#privateLogForm button[type=submit]")
+        self.unlock_notes(page)
         page.wait_for_selector("#privateLogView:not([hidden])", timeout=20000)
+        self.assertFalse(page.locator("#privateLogVaultGate").is_visible())
         items = page.locator(".private-log-item")
         self.assertEqual(2, items.count())
         self.assertIn("2030.02.17 (일)", items.nth(0).text_content(), "newest first")
         self.assertIn("2.5mg", items.nth(1).locator(".private-log-dose").text_content())
         self.assertEqual(0, items.nth(0).locator(".private-log-dose").count())
         self.assertTrue(page.evaluate("Boolean(Chart.registry.plugins.get('gwPrivateMarkers'))"))
-        self.assertEqual([None, PRIVATE_KEY], page.evaluate(
-            "[localStorage.getItem('gw-private-log-key'), sessionStorage.getItem('gw-private-log-key')]"))
+        self.assertEqual([None, None], page.evaluate(old_password))
         page.reload()
         page.wait_for_selector("#privateLogView:not([hidden])", state="attached", timeout=20000)
         self.assertEqual(2, page.locator(".private-log-item").count())
 
         page.locator("#privateLog summary").click()
         page.click("#privateLogLock")
-        self.assertTrue(page.locator("#privateLogForm").is_visible())
+        self.assertTrue(page.locator("#privateLogVaultGate .vault-entry__input").is_visible())
         self.assertEqual(0, page.locator(".private-log-item").count())
-        self.assertEqual([None, None], page.evaluate(
-            "[localStorage.getItem('gw-private-log-key'), sessionStorage.getItem('gw-private-log-key')]"))
+        self.assertEqual([None, None], page.evaluate(old_password))
 
-        served["status"] = 404
-        page.fill("#privateLogInput", PRIVATE_KEY)
-        page.click("#privateLogForm button[type=submit]")
+        page.private["status"] = 404
+        self.unlock_notes(page)
         page.wait_for_function("document.getElementById('privateLogMessage').dataset.tone === 'error'", timeout=20000)
         self.assertEqual("아직 저장된 기록이 없습니다.", page.text_content("#privateLogMessage"))
 
@@ -1808,11 +1782,9 @@ class GarminWeightBrowserTests(unittest.TestCase):
                  ("2030-02-11", "3mg"), ("2030-02-18", "3mg"), ("2030-02-25", "3mg")]
         notes = [{"id": i, "date": day, "title": "테스트 메모", "content": content} for i, (day, content) in enumerate(doses, 1)]
         notes.append({"id": 90, "date": "2030-02-15", "title": "인바디", "content": "골격근 30.2kg\n체지방률 35.9%"})
-        envelope = encrypt_private_fixture({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
-        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        page = self.open_notes_page("steady", notes)
         page.locator("#privateLog summary").click()
-        page.fill("#privateLogInput", PRIVATE_KEY)
-        page.click("#privateLogForm button[type=submit]")
+        self.unlock_notes(page)
         page.wait_for_selector("#privateLogView:not([hidden])", timeout=20000)
 
         # 사용자가 탭을 고르지 않았으니 메모를 열면 용량별로 바뀐다. 인바디 세로선은 일별 탭에만 그린다.
@@ -1858,11 +1830,9 @@ class GarminWeightBrowserTests(unittest.TestCase):
         notes = [{"id": 900, "date": "2030-01-01", "title": "설정", "content": "단계: 2.5, 3.0, 3.5\n펜: 20mg"}]
         notes += [{"id": i, "date": (date(2030, 1, 1) + timedelta(days=7 * i)).isoformat(), "title": "메모", "content": "2.5mg"}
                   for i in range(9)]
-        envelope = encrypt_private_fixture({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
-        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        page = self.open_notes_page("steady", notes)
         page.locator("#privateLog summary").click()
-        page.fill("#privateLogInput", PRIVATE_KEY)
-        page.click("#privateLogForm button[type=submit]")
+        self.unlock_notes(page)
         page.wait_for_selector("#privateLogAnalysis .private-log-now", timeout=20000)
         now = page.text_content("#privateLogAnalysis .private-log-now")
         self.assertIn("현재 2.5mg · 9주째", now)
@@ -1974,14 +1944,11 @@ class GarminWeightBrowserTests(unittest.TestCase):
         notes = [{"id": 900, "date": "2030-01-01", "title": "설정", "content": "단계: 2.5, 3.0, 3.5\n펜: 20mg"}]
         notes += [{"id": i, "date": (date(2030, 1, 1) + timedelta(days=7 * i)).isoformat(), "title": "메모", "content": "2.5mg"}
                   for i in range(9)]
-        envelope = encrypt_private_fixture({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
-        page = self.open_page("steady", fixed_time="2030-03-01T12:00:00+09:00",
-                              intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        page = self.open_notes_page("steady", notes, fixed_time="2030-03-01T12:00:00+09:00")
         self.assertTrue(page.locator("#privateBrief").is_hidden())
         self.assertNotRegex(page.text_content("#privateBrief"), r"\d")
         page.locator("#privateLog summary").click()
-        page.fill("#privateLogInput", PRIVATE_KEY)
-        page.click("#privateLogForm button[type=submit]")
+        self.unlock_notes(page)
         page.wait_for_selector("#privateBrief:not([hidden])", timeout=20000)
         self.assert_status_card(page, [
             ("다음 투약", "3월 5일(화) · 4일 뒤", ["2.5mg · 30클릭"]),
@@ -2480,13 +2447,11 @@ class GarminWeightBrowserTests(unittest.TestCase):
             {"id": 1, "date": "2030-01-15", "title": "인바디", "content": "체중 84.5kg\n골격근 30.2kg\n체지방 30.3kg\n체지방률 35.9%\n내장지방 14"},
             {"id": 2, "date": "2030-02-15", "title": "인바디", "content": "체중 82.0kg / 골격근 30.4kg / 체지방 27.9kg / 체지방률 34.0% / 내장지방 12"},
         ]
-        envelope = encrypt_private_fixture({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
-        page = self.open_page("steady", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        page = self.open_notes_page("steady", notes)
         self.assertTrue(page.locator("#inbodyPanel").is_hidden())
 
         page.locator("#privateLog summary").click()
-        page.fill("#privateLogInput", PRIVATE_KEY)
-        page.click("#privateLogForm button[type=submit]")
+        self.unlock_notes(page)
         page.wait_for_selector("#inbodyPanel:not([hidden])", timeout=20000)
 
         self.assertEqual("근육 유지 · 지방 감량", page.text_content("#inbodyVerdict"))
@@ -2682,8 +2647,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
             {"id": 1, "date": "2030-01-20", "title": "인바디", "content": "체중 89.0kg / 골격근 31.0kg / 체지방 29.0kg / 체지방률 32.6% / 내장지방 11"},
             {"id": 2, "date": "2030-03-10", "title": "인바디", "content": "체중 86.0kg / 골격근 31.2kg / 체지방 26.0kg / 체지방률 30.2% / 내장지방 9"},
         ]
-        envelope = encrypt_private_fixture({"v": 1, "notes": notes}, PRIVATE_KEY, iterations=100_000)
-        page = self.open_page("rich", intercept=[("**/garmin-weight/data/private.enc.json*", lambda r: r.fulfill(json=envelope))])
+        page = self.open_notes_page("rich", notes)
 
         # 잠금 해제 전에는 토글이 숨겨져 있고 Garmin 원본 수치가 표시된다.
         self.assertTrue(page.locator("#bodyCompModeToggle").is_hidden())
@@ -2694,8 +2658,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
 
         # 비공개 기록 잠금 해제 -> 인바디 보정 모드로 자동 전환
         page.locator("#privateLog summary").click()
-        page.fill("#privateLogInput", PRIVATE_KEY)
-        page.click("#privateLogForm button[type=submit]")
+        self.unlock_notes(page)
         page.wait_for_selector("#bodyCompModeToggle:not([hidden])", timeout=20000)
 
         cal_facts = page.evaluate("""() => {
