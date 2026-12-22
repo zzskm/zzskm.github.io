@@ -25,10 +25,13 @@ test('v7 reference results',()=>{
   REFERENCE.default);
  const jeonse=run({housingMode:'jeonse',deposit:20000,retirementLivingCost:260});
  assert.deepEqual({depletionAge:jeonse.depletionAge,atRetirement:jeonse.totalAssetsAtRetirement,end:jeonse.yearlyAssetFlow.at(-1).financialAssets},REFERENCE.jeonse);
+ const pension=run({homePensionEnabled:true,retirementLivingCost:260});
+ assert.deepEqual({depletionAge:pension.depletionAge,atRetirement:pension.totalAssetsAtRetirement,end:pension.yearlyAssetFlow.at(-1).financialAssets},REFERENCE.pension);
 });
 const REFERENCE={
  default:{depletionAge:null,atRetirement:43429,end:24192,success:75},
  jeonse:{depletionAge:83,atRetirement:45486,end:-33550},
+ pension:{depletionAge:null,atRetirement:43429,end:27037},
 };
 
 test('the entered living cost is used as it is and only the visible cut lowers it',()=>{
