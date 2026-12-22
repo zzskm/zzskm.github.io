@@ -37,15 +37,19 @@ CONTENT = "비밀내용 5mg"
 class FakeCalendar:
     """월 목록과 메모 내용을 돌려주는 가짜 Garmin. fail에 있는 경로는 예외를 던진다."""
 
-    def __init__(self, notes: list[dict], fail: tuple[str, ...] = ()) -> None:
+    def __init__(self, notes: list[dict], fail: tuple[str, ...] = (), answers: dict[str, object] | None = None) -> None:
         self.notes = notes
         self.fail = fail
+        self.answers = answers or {}  # 이 경로로 끝나는 호출은 적힌 응답을 그대로 돌려준다
         self.paths: list[str] = []
 
     def connectapi(self, path: str):
         self.paths.append(path)
         if any(path.endswith(f) for f in self.fail):
             raise RuntimeError("down")
+        for suffix, answer in self.answers.items():
+            if path.endswith(suffix):
+                return answer
         if "/note/" in path:
             note_id = int(path.rsplit("/", 1)[1])
             note = next(n for n in self.notes if n["id"] == note_id)
@@ -150,6 +154,57 @@ class MergeTests(unittest.TestCase):
         # 11월은 읽지 못해 그대로, 12월 메모는 제목만 새로 받고 내용은 앞 파일의 것을 쓴다.
         self.assertEqual([_note(2, "2026-11-25"), _note(3, "2026-12-02", title="새 제목")], self.stored())
 
+    # 통째로 빈 월 응답의 모양들. HTTP 204는 None으로 온다.
+    BLANK_MONTHS = (None, {}, [], {"calendarItems": None}, {"calendarItems": []}, {"other": 1})
+
+    def test_blank_month_that_had_notes_keeps_them_and_counts_as_failed(self) -> None:
+        notes = [_note(1, "2031-04-09"), _note(2, "2031-05-07")]
+        for blank in self.BLANK_MONTHS:
+            with self.subTest(blank=blank):
+                self.path.unlink(missing_ok=True)
+                self.run_update(FakeCalendar(notes), [(2031, 4), (2031, 5)])
+                # 4월은 빈 응답이고 5월은 메모가 하나 늘었다.
+                client = FakeCalendar([*notes, _note(3, "2031-05-14")], answers={"/month/3": blank})
+                self.assertEqual("partial", self.run_update(client, [(2031, 4), (2031, 5)]))
+                self.assertEqual([*notes, _note(3, "2031-05-14")], self.stored())
+
+    def test_every_month_blank_writes_nothing(self) -> None:
+        self.run_update(FakeCalendar([_note(1, "2031-04-09"), _note(2, "2031-05-07")]), [(2031, 4), (2031, 5)])
+        before = self.path.read_bytes()
+        client = FakeCalendar([], answers={"/month/3": None, "/month/4": None})
+        self.assertEqual("failed", self.run_update(client, [(2031, 4), (2031, 5)]))
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_blank_month_without_earlier_notes_is_a_normal_answer(self) -> None:
+        self.run_update(FakeCalendar([_note(2, "2031-05-07")]), [(2031, 5)])
+        before = self.path.read_bytes()
+        for blank in self.BLANK_MONTHS:
+            with self.subTest(blank=blank):
+                client = FakeCalendar([_note(2, "2031-05-07")], answers={"/month/3": blank})
+                self.assertEqual("unchanged", self.run_update(client, [(2031, 4), (2031, 5)]))
+                self.assertEqual(before, self.path.read_bytes())
+
+    def test_month_with_other_items_but_no_notes_drops_deleted_notes(self) -> None:
+        # 다른 항목(체중)은 왔으므로 목록은 정상이고 메모는 사용자가 지운 것이다.
+        self.run_update(FakeCalendar([_note(1, "2031-04-09"), _note(2, "2031-05-07")]), [(2031, 4), (2031, 5)])
+        self.assertEqual("updated", self.run_update(FakeCalendar([_note(2, "2031-05-07")]), [(2031, 4), (2031, 5)]))
+        self.assertEqual([_note(2, "2031-05-07")], self.stored())
+
+    def test_note_moved_out_of_a_month_that_became_blank_is_not_doubled(self) -> None:
+        self.run_update(FakeCalendar([_note(1, "2031-04-30")]), [(2031, 4), (2031, 5)])
+        client = FakeCalendar([_note(1, "2031-05-01")], answers={"/month/3": {"calendarItems": []}})
+        self.assertEqual("partial", self.run_update(client, [(2031, 4), (2031, 5)]))
+        self.assertEqual([_note(1, "2031-05-01")], self.stored())
+
+    def test_failed_read_with_the_same_content_is_partial_not_unchanged(self) -> None:
+        notes = [_note(1, "2031-04-09"), _note(2, "2031-05-07")]
+        self.run_update(FakeCalendar(notes), [(2031, 4), (2031, 5)])
+        before = self.path.read_bytes()
+        for fail in (("/month/3",), ("/note/2",)):
+            with self.subTest(fail=fail):
+                self.assertEqual("partial", self.run_update(FakeCalendar(notes, fail=fail), [(2031, 4), (2031, 5)]))
+                self.assertEqual(before, self.path.read_bytes(), "the same content is not written again")
+
     def test_every_month_failing_writes_nothing(self) -> None:
         self.run_update(FakeCalendar([_note(3, "2026-12-02")]), [(2026, 12)])
         before = self.path.read_bytes()
@@ -178,6 +233,20 @@ class MergeTests(unittest.TestCase):
         client = Spill([_note(9, "2026-10-31"), _note(3, "2026-12-02")])
         self.run_update(client, [(2026, 12)])
         self.assertEqual([3], [n["id"] for n in self.stored()])
+
+
+class VaultMergeTests(MergeTests):
+    """같은 병합 규칙을 운영에서 쓰는 봉투 v2 경로(update_vault)로도 확인한다."""
+
+    VAULT_KEY = bytes(range(32))
+    NAME = "garmin-weight/data/private.enc.json"
+
+    def stored(self) -> list[dict]:
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        return private_log._vault.decrypt_envelope(self.VAULT_KEY, raw, name=self.NAME)["notes"]
+
+    def run_update(self, client, months, rebuild=False) -> str:
+        return private_log.update_vault(self.path, self.VAULT_KEY, 1, client, months, _call, rebuild_on_bad_file=rebuild)
 
 
 class SyncStepTests(unittest.TestCase):
@@ -230,6 +299,12 @@ class SyncStepTests(unittest.TestCase):
         status, out = self.step(Broken())
         self.assertEqual("failed", status)
         self.assertNotIn(TITLE, out)
+
+    def test_failed_month_with_the_same_notes_is_a_warning(self) -> None:
+        notes = [_note(3, "2026-12-02")]
+        self.step(FakeCalendar(notes))
+        status, out = self.step(FakeCalendar(notes, fail=("/month/10",)))
+        self.assertEqual(("partial", "::warning::garmin private log partial\n"), (status, out))
 
     def test_unexpected_error_reports_only_the_class(self) -> None:
         with mock.patch.object(sync_garmin._private_log, "update", side_effect=KeyError(TITLE)):
@@ -316,14 +391,16 @@ class VaultEnvelopeMigrationTests(unittest.TestCase):
                     "--previous-summary", str(sum_path),
                 ])
             self.assertEqual(0, code)
-            self.assertTrue(csv_enc.is_file())
+            self.assertFalse(csv_enc.exists(), "--skip-garmin leaves the history alone")
             sum_raw = json.loads(sum_path.read_text(encoding="utf-8"))
             self.assertTrue(self.vault.is_v2_envelope(sum_raw))
             self.assertNotIn("80.5", sum_path.read_text(encoding="utf-8"))
             dec_sum = self.vault.decrypt_envelope(self.me_key, sum_raw, name="garmin-weight/data/summary.json")
             self.assertEqual(80.5, dec_sum["current"]["weightKg"])
 
-            # 평문 CSV를 지우고 config.json도 암호화한 뒤 다시 돌려도 복호화해서 요약이 만들어진다.
+            # 이력과 config.json을 모두 봉인하고 평문 CSV를 지운 뒤 다시 돌려도 복호화해서 요약이 만들어진다.
+            sync_garmin.write_rows_encrypted(csv_enc, sync_garmin.load_existing_rows(csv_path), (self.me_key, self.me_kid))
+            enc_before = csv_enc.read_bytes()
             csv_path.unlink()
             enc_cfg = self.vault.encrypt_envelope(self.me_key, scope="me", kid=self.me_kid,
                                                   name="garmin-weight/config.json",
@@ -340,6 +417,7 @@ class VaultEnvelopeMigrationTests(unittest.TestCase):
                 ])
             self.assertEqual(0, code2)
             self.assertFalse(csv_path.exists())
+            self.assertEqual(enc_before, csv_enc.read_bytes())
             dec_sum2 = self.vault.decrypt_envelope(self.me_key, json.loads(sum_path.read_text(encoding="utf-8")),
                                                    name="garmin-weight/data/summary.json")
             self.assertEqual(80.5, dec_sum2["current"]["weightKg"])

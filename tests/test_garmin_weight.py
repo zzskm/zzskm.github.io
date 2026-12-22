@@ -516,6 +516,23 @@ class GarminWeightTests(unittest.TestCase):
                 audit_module.main(argv)
             self.assertIn("set VAULT_ME_KEY", str(stop.exception))
 
+    def test_model_audit_refuses_what_the_sync_refuses_as_config(self) -> None:
+        spec = importlib.util.spec_from_file_location("garmin_model_audit_config", MODULE_PATH.parent / "model_audit.py")
+        audit_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit_module)
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path, config_path, out_path = (Path(tmp) / name for name in ("rows.csv", "config.json", "audit.json"))
+            sync_garmin.write_rows(csv_path, {"2031-01-01": _daily_row("2031-01-01", 84.0)})
+            for bad, message in (
+                ({"v": 1, "scopes": {"me": {"kid": 1, "key": "SecretKeyText"}}}, "config payload looks like a vault key file"),
+                ({"targetWeightKg": "SecretKeyText"}, "targetWeightKg must be a number"),
+            ):
+                config_path.write_text(json.dumps(bad), encoding="utf-8")
+                with self.subTest(message=message), self.assertRaises(SystemExit) as stop:
+                    audit_module.main(["--csv", str(csv_path), "--config", str(config_path), "--output", str(out_path)])
+                self.assertEqual(f"model_audit: cannot use the config ({message})", str(stop.exception))
+                self.assertFalse(out_path.exists())
+
     def test_summary_generation_time(self) -> None:
         """P6 완료 기준: 258행은 1초, 1,095행은 5초 안에 요약을 만든다."""
         import time
