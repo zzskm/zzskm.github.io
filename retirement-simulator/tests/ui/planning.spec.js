@@ -207,3 +207,20 @@ test('wizard household starter is only applied on final confirmation',async({pag
  expect(after.selfSalaryBasis).toBe('net');
  expect(after.mortgagePriority).toBe('surplus');
 });
+
+test('a plan saved in 2026 moves its ages once in later years and asks for new balances',async({page})=>{
+ await page.addInitScript(input=>{
+  const {asOfYear,...unstamped}=input;
+  if(!localStorage.getItem('seeded')){localStorage.setItem('seeded','1');localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:[{id:'base',name:'기본 계획',color:'#3b82f6',input:unstamped}],activeId:'base'}));}
+ },KR_DEFAULTS);
+ const notice=page.getByText('나이를 올해 기준으로 바꿨습니다. 잔액과 소득도 올해 값으로 고쳐 주세요.',{exact:false});
+ for(const [year,self,spouse] of [[2027,41,39],[2029,43,41]]){
+  await page.clock.setFixedTime(new Date(year,0,2,12));
+  await page.goto('/retirement-simulator/');await expect(notice).toBeVisible();
+  const input=(await stored(page)).scenarios[0].input;
+  expect(input).toMatchObject({asOfYear:year,currentAge:self,spouseCurrentAge:spouse,retireAge:KR_DEFAULTS.retireAge,selfLifeExpectancy:KR_DEFAULTS.selfLifeExpectancy});
+  await page.reload();await expect(page.getByText('이 모델의 표본에서',{exact:false})).toBeVisible();await expect(notice).toHaveCount(0);
+  expect((await stored(page)).scenarios[0].input.currentAge).toBe(self);
+  await inputPanel(page);await expect(page.locator('[data-birth-year-for="currentAge"]')).toContainText('1986년생');
+ }
+});

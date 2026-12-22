@@ -1,14 +1,15 @@
 import { normalizeInput } from './migration.js';
+import { rollForwardAges } from './planYear.js';
 import { KR_DEFAULTS } from '../model/defaults.js';
 export const WIZARD_DRAFT_PREFIX='retirement-sim-wizard-draft:';
-export function readWizardDraft(id, storage) {
+export function readWizardDraft(id, storage, year) {
  try {
   storage ??= globalThis.localStorage;
   const raw=storage?.getItem(WIZARD_DRAFT_PREFIX+id);if(!raw||raw.length>100000)return null;
   const d=JSON.parse(raw);
   if(d.version!==1||!Number.isInteger(d.step)||d.step<0||d.step>4||!d.input||!Array.isArray(d.changed))return null;
   for(const [k,v] of Object.entries(d.input)) if(typeof KR_DEFAULTS[k]==='number'&&(typeof v!=='number'||!Number.isFinite(v)))return null;
-  return d;
+  return {...d,input:rollForwardAges(d.input,year).input,...(d.base?{base:rollForwardAges(d.base,year).input}:{})};
  }catch{return null;}
 }
 export function saveWizardDraft(id, state, storage) {

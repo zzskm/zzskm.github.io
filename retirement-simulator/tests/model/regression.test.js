@@ -47,7 +47,7 @@ for (const [idx,patch] of fixtures.entries()) {
  test(`legacy parity: complete yearly flows, housing, pension, withdrawal and seeded MC ${idx}`,()=>{
   const legacyInput=legacy.normalizeInput(legacyPlan(patch));
   const input=normalizeInput({...legacyPlan(patch),mortgagePriority:'scheduled',allowAutoHousingConversion:true});
-  const {mortgagePriority,allowAutoHousingConversion,...legacyShape}=input;
+  const {mortgagePriority,allowAutoHousingConversion,asOfYear,...legacyShape}=input;
   assert.deepEqual(legacyShape,legacyInput);
   assertLegacyParity(input,legacyInput,CHANGED[idx]);
   assert.ok(calculateScenario(input).yearlyAssetFlow.every(r=>Object.values(r).every(v=>typeof v!=='number'||Number.isFinite(v))));

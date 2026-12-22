@@ -26,6 +26,7 @@ import { getVerdict, mcVerdict, ResultBanner, ActionSuggestions, ExploreCard } f
 import { AssumptionsModal } from "./components/Modal.jsx";
 import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
+import { AGES_UPDATED_NOTICE } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, loadInitial, saveScenarios, ADV_KEY, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { DefaultReference } from "./components/DefaultReference.jsx";
@@ -48,11 +49,11 @@ function App() {
   const isMobile = useIsMobile(640);     // 차트 높이 등
   const isStacked = useIsMobile(1024);   // 입력/결과가 세로로 쌓이는 구간 → 탭 전환
   const [toast, setToast] = useState(() => {
-    if (initial.warning) return initial.warning;
-    if (initial.wasLegacyMigrated) return "v7 업데이트: 개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
-    if (!initial.isNew && readFlag(VERSION_KEY) !== ASSUMPTIONS.version)
-      return "가정이 2026년 제도 기준으로 갱신되었습니다(국민연금 소득대체율 43%·기초연금·건강보험료·세후 소득 계산 등). 저장된 시나리오의 결과가 이전과 달라질 수 있어요. 자세한 내용은 'ⓘ 가정'에서 확인하세요.";
-    return null;
+    let message = initial.warning;
+    if (!message && initial.wasLegacyMigrated) message = "v7 업데이트: 개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
+    if (!message && !initial.isNew && readFlag(VERSION_KEY) !== ASSUMPTIONS.version)
+      message = "가정이 2026년 제도 기준으로 갱신되었습니다(국민연금 소득대체율 43%·기초연금·건강보험료·세후 소득 계산 등). 저장된 시나리오의 결과가 이전과 달라질 수 있어요. 자세한 내용은 'ⓘ 가정'에서 확인하세요.";
+    return [initial.agesUpdated && AGES_UPDATED_NOTICE, message].filter(Boolean).join(" ") || null;
   });
 
   useEffect(() => { writeFlag(VERSION_KEY, ASSUMPTIONS.version); }, []);
@@ -60,7 +61,7 @@ function App() {
   useEffect(() => { writeFlag("retirement-sim-editor-mode", editorMode); }, [editorMode]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toast.includes(AGES_UPDATED_NOTICE)) return;   // 한 번만 뜨므로 직접 닫을 때까지 둔다
     const t = setTimeout(() => setToast(null), Math.max(6000, toast.length * 130));
     return () => clearTimeout(t);
   }, [toast]);
@@ -392,7 +393,7 @@ function App() {
       // Import appends instead of replacing the current plans.
       const additions=restored.scenarios.map(s=>({...s,id:uid()}));
       setScenarios(prev=>[...prev,...additions]); setActiveId(additions[0].id); setStorageBlocked(false);
-      setToast('백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.');
+      setToast(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`);
     } catch(error) { setToast(`가져오기 실패: ${error.message}`); }
   };
 
