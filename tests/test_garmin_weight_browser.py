@@ -2743,5 +2743,23 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 }"""))
 
 
+def shard_of(names: list[str], shard: str) -> list[str]:
+    """"2/2"처럼 적은 묶음에 들어가는 테스트 이름. 이름순으로 번갈아 나누므로 새 테스트도 어느 한쪽에 들어간다."""
+    match = re.fullmatch(r"(\d+)/(\d+)", shard)
+    index, total = (int(match[1]), int(match[2])) if match else (0, 0)
+    if not 1 <= index <= total:
+        raise ValueError(f"GARMIN_BROWSER_SHARD must look like 1/2, not {shard!r}")
+    return sorted(names)[index - 1::total]
+
+
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+    """GARMIN_BROWSER_SHARD가 있으면 그 묶음만 돌린다(CI가 둘로 나눠 나란히 돌린다). 없으면 전부다."""
+    shard = os.getenv("GARMIN_BROWSER_SHARD")
+    if not shard:
+        return tests
+    names = shard_of(loader.getTestCaseNames(GarminWeightBrowserTests), shard)
+    return unittest.TestSuite(GarminWeightBrowserTests(name) for name in names)
+
+
 if __name__ == "__main__":
     unittest.main()

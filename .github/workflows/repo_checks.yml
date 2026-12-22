@@ -1,0 +1,73 @@
+name: repo checks
+
+# 두 가지를 본다. 몇 초면 끝난다.
+# - 자산 버전(?v=)이 파일 내용과 맞는가(scripts/bump_assets.mjs --check).
+# - 고쳐도 테스트가 돌지 않는 파일이 없는가(tests/test_garmin_workflows.py의 CiCoverageTests).
+# paths에는 버전에 들어가는 파일이 모두 있어야 한다. 위 테스트가 이를 검사한다.
+# 봇의 데이터 커밋(garmin-weight/data/** 등)은 여기에 걸리지 않는다.
+on:
+  push:
+    paths:
+      - 'vault/*.js'
+      - 'vault/*.css'
+      - 'vault/index.html'
+      - 'dashboard*'
+      - 'garmin-weight/*.js'
+      - 'garmin-weight/*.html'
+      - 'garmin-weight/*.css'
+      - 'garmin-weight/manifest.webmanifest'
+      - 'garmin-weight/icons/**'
+      - 'garmin-weight/scripts/**'
+      - 'scripts/bump_assets.mjs'
+      - 'tests/*.test.mjs'
+      - 'tests/test_dashboard_browser.py'
+      - 'tests/test_garmin_weight_browser.py'
+      - 'tests/test_garmin_workflows.py'
+      - '.node-version'
+      - '.github/workflows/**'
+  pull_request:
+    paths:
+      - 'vault/*.js'
+      - 'vault/*.css'
+      - 'vault/index.html'
+      - 'dashboard*'
+      - 'garmin-weight/*.js'
+      - 'garmin-weight/*.html'
+      - 'garmin-weight/*.css'
+      - 'garmin-weight/manifest.webmanifest'
+      - 'garmin-weight/icons/**'
+      - 'garmin-weight/scripts/**'
+      - 'scripts/bump_assets.mjs'
+      - 'tests/*.test.mjs'
+      - 'tests/test_dashboard_browser.py'
+      - 'tests/test_garmin_weight_browser.py'
+      - 'tests/test_garmin_workflows.py'
+      - '.node-version'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+          check-latest: true
+      - name: Asset versions match the files
+        run: node scripts/bump_assets.mjs --check
+      - name: Asset version script tests
+        run: node --test tests/bump_assets.test.mjs
+      - name: Every test and input has a workflow that runs it
+        env:
+          PYTHONUTF8: '1'
+        run: bash tests/garmin_weight_ci.sh tests.test_garmin_workflows.CiCoverageTests

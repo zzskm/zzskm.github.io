@@ -9,12 +9,14 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -95,6 +97,132 @@ def posix(path: Path) -> str:
     return str(path).replace("\\", "/")
 
 
+def trigger_paths(workflow: str, event: str) -> list[str]:
+    """`on:` 아래 그 이벤트의 paths 목록."""
+    found: list[str] = []
+    current = None
+    inside = False
+    for line in (WORKFLOWS / workflow).read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip())
+        if not stripped or stripped.startswith("#"):
+            continue
+        if indent == 0:
+            current, inside = None, False
+        elif indent == 2:
+            current, inside = stripped.rstrip(":"), False
+        elif indent == 4:
+            inside = current == event and stripped == "paths:"
+        elif inside and stripped.startswith("- "):
+            found.append(stripped[2:].strip().strip("'\""))
+    return found
+
+
+def triggers(workflow: str, event: str, file: str) -> bool:
+    """GitHub의 경로 거름처럼 본다: `*`는 `/`를 넘지 않고 `**`는 넘는다."""
+    for pattern in trigger_paths(workflow, event):
+        regex = "".join(".*" if part == "**" else "[^/]*" if part == "*" else re.escape(part)
+                        for part in re.split(r"(\*\*|\*)", pattern))
+        if re.fullmatch(regex, file):
+            return True
+    return False
+
+
+def scripts_the_dashboard_tests_load() -> set[str]:
+    """test_dashboard_browser.py가 불러 쓰는 수집 스크립트와, 그것이 다시 불러오는 스크립트."""
+    folder = ROOT / "garmin-weight" / "scripts"
+    names = {path.stem for path in folder.glob("*.py")}
+    source = (ROOT / "tests" / "test_dashboard_browser.py").read_text(encoding="utf-8")
+    todo = re.findall(r"load_script\(['\"](\w+)['\"]\)", source)
+    seen: set[str] = set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        # 옆 파일은 이름 문자열로 불러온다: "sync_modeling", "vault_envelope.py"
+        quoted = re.findall(r"['\"](\w+)(?:\.py)?['\"]", (folder / f"{name}.py").read_text(encoding="utf-8"))
+        todo.extend(other for other in quoted if other in names)
+    return {f"garmin-weight/scripts/{name}.py" for name in seen}
+
+
+class CiCoverageTests(unittest.TestCase):
+    """고쳐도 테스트가 돌지 않는 파일이 다시 생기지 않게 한다."""
+
+    EVENTS = ("push", "pull_request")
+
+    def assert_triggers(self, workflow: str, files) -> None:
+        for event in self.EVENTS:
+            for file in sorted(files):
+                with self.subTest(workflow=workflow, event=event, file=file):
+                    self.assertTrue(triggers(workflow, event, file), f"{file} does not run {workflow} on {event}")
+
+    def test_vault_and_asset_script_run_the_weight_tests(self) -> None:
+        files = [path.relative_to(ROOT).as_posix()
+                 for folder in ("vault", "tests/fixtures/vault") for path in (ROOT / folder).rglob("*") if path.is_file()]
+        self.assert_triggers("garmin_weight_tests.yml", [*files, "scripts/bump_assets.mjs"])
+
+    def test_scripts_loaded_by_the_dashboard_tests_run_them(self) -> None:
+        files = scripts_the_dashboard_tests_load()
+        self.assertIn("garmin-weight/scripts/kalman_predictor.py", files)  # 두 단계 건너 불러오는 파일까지 찾는다
+        self.assert_triggers("bus_tests.yml", files)
+
+    def test_every_node_test_file_is_run_by_a_workflow(self) -> None:
+        commands = "\n".join(line for path in WORKFLOWS.glob("*.yml")
+                             for line in path.read_text(encoding="utf-8").splitlines() if "node --test" in line)
+        for test_file in sorted((ROOT / "tests").glob("*.test.mjs")):
+            with self.subTest(file=test_file.name):
+                self.assertIn(f"tests/{test_file.name}", commands)
+
+    @unittest.skipUnless(shutil.which("node") or os.environ.get("CI"), "node not found")
+    def test_every_versioned_file_runs_the_version_check(self) -> None:
+        listed = subprocess.run(["node", str(ROOT / "scripts" / "bump_assets.mjs"), "--list"],
+                                capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+        files = listed.stdout.split()
+        self.assertIn("garmin-weight/icons/icon-192.png", files)
+        self.assertIn("vault/page.js", files)
+        self.assert_triggers("repo_checks.yml", [*files, "scripts/bump_assets.mjs"])
+
+    def test_the_browser_shards_cover_every_test_once(self) -> None:
+        sys.path.insert(0, str(ROOT))
+        try:
+            from tests import test_garmin_weight_browser as browser
+        finally:
+            sys.path.remove(str(ROOT))
+        text = (WORKFLOWS / "garmin_weight_tests.yml").read_text(encoding="utf-8")
+        shards = [int(value) for value in re.search(r"shard: \[([\d, ]+)\]", text)[1].split(",")]
+        total = len(shards)
+        self.assertEqual(list(range(1, total + 1)), shards)
+        self.assertIn("GARMIN_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}", text)
+
+        def ids(environment: dict) -> list[str]:
+            with mock.patch.dict(os.environ, environment):
+                if not environment:
+                    os.environ.pop("GARMIN_BROWSER_SHARD", None)
+                suite = unittest.TestLoader().loadTestsFromModule(browser)
+            found, todo = [], [suite]
+            while todo:
+                item = todo.pop()
+                if isinstance(item, unittest.TestSuite):
+                    todo.extend(item)
+                else:
+                    found.append(item.id())
+            return found
+
+        everything = ids({})
+        parts = [ids({"GARMIN_BROWSER_SHARD": f"{shard}/{total}"}) for shard in shards]
+        self.assertEqual(sorted(everything), sorted(test for part in parts for test in part))
+        self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1)
+        for bad in ("0/2", "3/2", "2", "a/b"):
+            with self.subTest(shard=bad), self.assertRaises(ValueError):
+                browser.shard_of(everything, bad)
+
+    def test_the_service_worker_browser_tests_still_run(self) -> None:
+        block = step_block("garmin_weight_tests.yml", "Service worker life cycle")
+        self.assertIn("if: matrix.shard == 1", block)
+        self.assertIn("tests.test_garmin_weight_sw_browser", block)
+
+
 class WorkflowLayoutTests(unittest.TestCase):
     """수집은 feeds에서만 돈다. 두 곳에서 돌면 같은 Garmin 계정에 로그인이 겹치고 결과가 두 갈래로 갈라진다."""
 
@@ -105,6 +233,23 @@ class WorkflowLayoutTests(unittest.TestCase):
         for path in ("garmin-weight/config.json", "garmin-weight/scripts/**", "requirements.txt"):
             with self.subTest(path=path):
                 self.assertIn(f"- {path}", text)
+
+    def test_resync_tests_before_it_dispatches(self) -> None:
+        text = (WORKFLOWS / RESYNC_WORKFLOW).read_text(encoding="utf-8")
+        test_job, dispatch_job = text.split("\njobs:\n")[1].split("\n  dispatch:\n")
+        self.assertIn("uses: ./.github/workflows/garmin_weight_tests.yml", test_job)
+        self.assertIn("skip_browser: true", test_job)
+        self.assertIn("contents: read", test_job)
+        # 토큰은 깨우는 작업에만 준다.
+        self.assertNotIn("secrets", test_job)
+        self.assertIn("FEEDS_DISPATCH_TOKEN: ${{ secrets.FEEDS_DISPATCH_TOKEN }}", dispatch_job)
+        self.assertRegex(dispatch_job, r"(?m)^    needs: test$")
+        # `if:`가 있으면(always() 등) 테스트가 실패해도 깨울 수 있다.
+        self.assertNotRegex(dispatch_job, r"(?m)^\s*(if|continue-on-error):")
+        self.assertNotIn("continue-on-error", (WORKFLOWS / "garmin_weight_tests.yml").read_text(encoding="utf-8"))
+        called = (WORKFLOWS / "garmin_weight_tests.yml").read_text(encoding="utf-8")
+        self.assertIn("\n  workflow_call:\n", called)
+        self.assertIn("if: ${{ !inputs.skip_browser }}", called)
 
     def test_probe_uses_its_own_token_cache(self) -> None:
         for name in ("Restore probe token cache", "Save probe token cache"):

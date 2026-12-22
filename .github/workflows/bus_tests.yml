@@ -15,6 +15,12 @@ on:
       - 'garmin-weight/enhancements.js'
       - 'garmin-weight/private-log.js'
       - 'garmin-weight/*.css'
+      # 대시보드 테스트가 지어낸 요약과 잠긴 자료를 만들 때 불러 쓰는 파일(sync_garmin이 다시 불러오는 것 포함).
+      - 'garmin-weight/scripts/sync_garmin.py'
+      - 'garmin-weight/scripts/sync_modeling.py'
+      - 'garmin-weight/scripts/kalman_predictor.py'
+      - 'garmin-weight/scripts/private_log.py'
+      - 'garmin-weight/scripts/vault_envelope.py'
       - 'vault/*.js'
       - 'vault/*.css'
       - '.github/workflows/bus_tests.yml'
@@ -41,6 +47,12 @@ on:
       - 'garmin-weight/enhancements.js'
       - 'garmin-weight/private-log.js'
       - 'garmin-weight/*.css'
+      # 대시보드 테스트가 지어낸 요약과 잠긴 자료를 만들 때 불러 쓰는 파일(sync_garmin이 다시 불러오는 것 포함).
+      - 'garmin-weight/scripts/sync_garmin.py'
+      - 'garmin-weight/scripts/sync_modeling.py'
+      - 'garmin-weight/scripts/kalman_predictor.py'
+      - 'garmin-weight/scripts/private_log.py'
+      - 'garmin-weight/scripts/vault_envelope.py'
       - 'vault/*.js'
       - 'vault/*.css'
       - '.github/workflows/bus_tests.yml'
@@ -76,7 +88,7 @@ jobs:
           DASHBOARD_SCREENSHOT_DIR: '/tmp/dashboard-preview'
         run: |
           python -m pytest tests/test_bus*.py tests/test_dashboard_browser.py
-          node --test tests/dashboard.test.mjs tests/bus_alarm.test.mjs tests/bus_safety.test.mjs tests/bus_dashboard.test.mjs
+          node --test tests/dashboard.test.mjs tests/dashboard_alarm.test.mjs tests/bus_alarm.test.mjs tests/bus_safety.test.mjs tests/bus_dashboard.test.mjs
       - name: Upload UI screenshots
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
