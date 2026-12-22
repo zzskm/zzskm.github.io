@@ -1,5 +1,18 @@
 import { ASSUMPTIONS } from "./assumptions.js";
 
+// 그 해 직장인이 내는 국민연금 보험료율 (전체 보험료율의 절반). 일정이 끝난 뒤에는 마지막 비율을 쓴다
+function npEmployeeRate(year, policy = ASSUMPTIONS.krPolicy) {
+  const years = Object.keys(policy.npContributionRates).map(Number);
+  return policy.npContributionRates[Math.min(Math.max(year, Math.min(...years)), Math.max(...years))] / 2;
+}
+
+// 같은 세전 연봉에서 보험료율만 바뀔 때 실수령액이 몇 배가 되는지. 보험료가 늘면 소득공제도 늘어 세금은 조금 준다
+function takeHomeFactor(grossAnnual, npRate, baseNpRate, tm = ASSUMPTIONS.taxModel) {
+  const at = np => grossToNetAnnual(grossAnnual, { ...tm, socialInsurance: { ...tm.socialInsurance, np } });
+  const base = at(baseNpRate);
+  return base > 0 ? at(npRate) / base : 1;
+}
+
 function socialInsuranceAnnual(grossAnnual, tm = ASSUMPTIONS.taxModel, policy = ASSUMPTIONS.krPolicy) {
   const si = tm.socialInsurance;
   const npBaseMonthly = Math.min(Math.max(grossAnnual / 12, policy.npMinBaseMonthly), policy.npMaxBaseMonthly);
@@ -63,4 +76,4 @@ function netToBasisAnnual(netAnnual, basis) {
 }
 
 
-export { socialInsuranceAnnual, earnedIncomeDeductionOf, earnedTaxCreditCap, grossToNetAnnual, netToGrossAnnual, basisAnnualToNet, netToBasisAnnual };
+export { npEmployeeRate, takeHomeFactor, socialInsuranceAnnual, earnedIncomeDeductionOf, earnedTaxCreditCap, grossToNetAnnual, netToGrossAnnual, basisAnnualToNet, netToBasisAnnual };

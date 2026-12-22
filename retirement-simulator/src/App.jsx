@@ -9,9 +9,8 @@ import { ResponsiveContainer, ComposedChart, Area, Bar, Line, XAxis, YAxis, Cart
 import { ASSUMPTIONS, CURRENT_YEAR } from "./model/assumptions.js";
 import { UI_RANGES, KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { autoPensionStartAge, pensionClaimFactor, autoNpYears, npYearsFor } from "./model/pension.js";
-import { ageFactor } from "./model/cashflow.js";
 import { chartPhases } from "./features/results/chartPhases.js";
-import { isAlreadyRetired, retirementStartAge, severanceMode, severancePatch } from "./model/effectiveInput.js";
+import { isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode, severancePatch } from "./model/effectiveInput.js";
 import { shortfallKind, shortfallRanges, shortfallSentences, maxShortfall } from "./insights/shortfall.js";
 import { STRESS_PRESETS } from "./model/scenarios.js";
 import { validateInput } from "./model/validation.js";
@@ -32,6 +31,9 @@ import { AGES_UPDATED_NOTICE } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, loadInitial, saveScenarios, ADV_KEY, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { DefaultReference } from "./components/DefaultReference.jsx";
+import { LateLifeCutField, CareFields } from "./components/LaterLifeFields.jsx";
+
+const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만`).join(" · ");
 
 function App() {
   const [initial] = useState(() => loadInitial());
@@ -52,7 +54,7 @@ function App() {
   const isStacked = useIsMobile(1024);   // 입력/결과가 세로로 쌓이는 구간 → 탭 전환
   const [toast, setToast] = useState(() => {
     let message = initial.warning;
-    if (!message && initial.wasLegacyMigrated) message = "v7 업데이트: 개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
+    if (!message && initial.wasLegacyMigrated) message = "개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
     if (!message && !initial.isNew && readFlag(VERSION_KEY) !== ASSUMPTIONS.version)
       message = "가정이 2026년 제도 기준으로 갱신되었습니다(국민연금 소득대체율 43%·기초연금·건강보험료·세후 소득 계산 등). 저장된 시나리오의 결과가 이전과 달라질 수 있어요. 자세한 내용은 'ⓘ 가정'에서 확인하세요.";
     return [initial.agesUpdated && AGES_UPDATED_NOTICE, message].filter(Boolean).join(" ") || null;
@@ -354,7 +356,8 @@ function App() {
     "양육비":       -y.childMonthly,
     "대출 상환":    -y.mortgageMonthly,
     "건강보험료":   -y.healthInsMonthly,
-    "의료비":      -y.medicalMonthly,
+    "의료비":      -(y.medicalMonthly - y.careMonthly),
+    "간병비":      -y.careMonthly,
     "관리비·주거":  -(y.maintMonthlyOut ?? 0) - (y.rentMonthlyOut ?? 0),
     "추가저축":     -(y.extraSavingMonthly ?? 0),
     "순현금흐름":    y.cashflowMonthly,
@@ -372,7 +375,6 @@ function App() {
     selfLifeExpectancy: age,
     ...(i.spouseEnabled ? { spouseLifeExpectancy: age } : {}),
   });
-  const retireLivingHint = `65~74세 ${Math.round(i.retirementLivingCost * ageFactor(65))}만 · 75세+ ${Math.round(i.retirementLivingCost * ageFactor(75))}만/월로 적용됩니다 (의료비·주거비 별도, 부부 중 한 사람만 남으면 ×0.7).`;
   const householdNet = i.selfCurrentSalary + (i.spouseEnabled ? (i.spouseCurrentSalary ?? 0) : 0);
 
   const fieldErrors = {};
@@ -615,13 +617,13 @@ function App() {
                   <Toggle label="본인 국민연금 직접 입력"
                     value={i.selfNpInputMode === "manual"}
                     onChange={v => setInputField("selfNpInputMode")(v ? "manual" : "auto")}
-                    hint="국민연금공단 예상 수령액을 직접 입력" />
+                    hint="공단 홈페이지나 앱의 예상연금 조회 금액을 넣으면 가장 정확합니다. 오늘 가치 금액을 넣어 주세요." />
                 </div>
                 {i.selfNpInputMode === "manual" ? (
                   <Slider label="본인 예상 수령액" value={i.selfNpManualMonthly} {...UI_RANGES.selfNpManualMonthly} fieldKey="selfNpManualMonthly" onChange={setInputField("selfNpManualMonthly")} format={v => `${v}만/월`} />
                 ) : (
                   <>
-                    <Toggle label="가입연수 자동 계산" value={i.selfNpAutoMode} fieldKey="selfNpAutoMode" onChange={setInputField("selfNpAutoMode")} hint={`자동: 퇴직나이${i.retireAge}−25 = ${autoNpYears(i.retireAge)}년`} />
+                    <Toggle label="가입연수 자동 계산" value={i.selfNpAutoMode} fieldKey="selfNpAutoMode" onChange={setInputField("selfNpAutoMode")} hint={`25세부터 ${Math.min(i.retireAge, ASSUMPTIONS.krPolicy.npMandatoryUntilAge)}세 전까지 ${autoNpYears(i.retireAge)}년으로 추정합니다. 60세부터는 일해도 가입기간에 넣지 않습니다.`} />
                     {!i.selfNpAutoMode && (
                       <Slider label="본인 가입연수" value={i.selfNpYears} {...UI_RANGES.selfNpYears} fieldKey="selfNpYears" onChange={setInputField("selfNpYears")} format={v => `${v}년`} />
                     )}
@@ -633,13 +635,13 @@ function App() {
                     <Toggle label="배우자 국민연금 직접 입력"
                       value={i.spouseNpInputMode === "manual"}
                       onChange={v => setInputField("spouseNpInputMode")(v ? "manual" : "auto")}
-                      hint={(i.spouseCurrentSalary ?? 0) <= 0 ? "소득이 0이면 자동 추정 연금은 0입니다. 가입 이력이 있다면 직접 입력하세요." : "국민연금공단 예상 수령액을 직접 입력"} />
+                      hint={(i.spouseCurrentSalary ?? 0) <= 0 ? "소득이 0이면 자동 추정 연금은 0입니다. 가입 이력이 있다면 직접 입력하세요." : "공단 예상연금 조회 금액을 넣으면 가장 정확합니다."} />
                   </div>
                   {i.spouseNpInputMode === "manual" ? (
                     <Slider label="배우자 예상 수령액" value={i.spouseNpManualMonthly} {...UI_RANGES.spouseNpManualMonthly} fieldKey="spouseNpManualMonthly" onChange={setInputField("spouseNpManualMonthly")} format={v => `${v}만/월`} />
                   ) : (
                     <>
-                      <Toggle label="배우자 가입연수 자동" value={i.spouseNpAutoMode} fieldKey="spouseNpAutoMode" onChange={setInputField("spouseNpAutoMode")} hint={`자동: 배우자 퇴직나이${i.spouseRetireAge}−25 = ${autoNpYears(i.spouseRetireAge)}년`} />
+                      <Toggle label="배우자 가입연수 자동" value={i.spouseNpAutoMode} fieldKey="spouseNpAutoMode" onChange={setInputField("spouseNpAutoMode")} hint={`25세부터 ${Math.min(i.spouseRetireAge, ASSUMPTIONS.krPolicy.npMandatoryUntilAge)}세 전까지 ${autoNpYears(i.spouseRetireAge)}년으로 추정합니다.`} />
                       {!i.spouseNpAutoMode && (
                         <Slider label="배우자 가입연수" value={i.spouseNpYears} {...UI_RANGES.spouseNpYears} fieldKey="spouseNpYears" onChange={setInputField("spouseNpYears")} format={v => `${v}년`} />
                       )}
@@ -707,7 +709,7 @@ function App() {
               </>}
               {/* 전세 전용 */}
               {i.housingMode === "jeonse" && (
-                <Slider label="전세 보증금" value={i.deposit} {...UI_RANGES.deposit} fieldKey="deposit" onChange={setInputField("deposit")} format={fmt만원} />
+                <Slider label="전세 보증금" value={i.deposit} {...UI_RANGES.deposit} fieldKey="deposit" onChange={setInputField("deposit")} format={fmt만원} hint="2년마다 오른 집값만큼 보증금을 올려 준다고 봅니다." />
               )}
               {/* 월세 전용 */}
               {i.housingMode === "monthly_rent" && <>
@@ -720,14 +722,16 @@ function App() {
 
             {/* 생활비 */}
             <Section title="생활비 (현재가치)" summary={`${i.workingLivingCost}/${i.bridgeLivingCost}/${i.retirementLivingCost}만`}>
-              <Slider label="근로기" value={i.workingLivingCost} {...UI_RANGES.workingLivingCost} fieldKey="workingLivingCost" onChange={setInputField("workingLivingCost")} format={v => `${v}만/월`} changed={changedFrom("workingLivingCost")} showAnnual hint="대출·주거·양육비 제외. 차량·여행·경조사·부모 부양 같은 비정기 지출도 포함하세요. 남는 돈은 전부 저축된다고 가정합니다." />
+              <Slider label="근로기" value={i.workingLivingCost} {...UI_RANGES.workingLivingCost} fieldKey="workingLivingCost" onChange={setInputField("workingLivingCost")} format={v => `${v}만/월`} changed={changedFrom("workingLivingCost")} showAnnual hint="대출·주거·양육비 제외. 50세 전 의료비는 여기에 포함하세요. 차량·여행·경조사·부모 부양 같은 비정기 지출도 포함하세요. 남는 돈은 전부 저축된다고 가정합니다." />
               <Slider label="브릿지 기간 (퇴직~연금 개시)" value={i.bridgeLivingCost} {...UI_RANGES.bridgeLivingCost} fieldKey="bridgeLivingCost" onChange={setInputField("bridgeLivingCost")} format={v => `${v}만/월`} changed={changedFrom("bridgeLivingCost")} showAnnual />
-              <Slider label="연금 수령기 (기준액)" value={i.retirementLivingCost} {...UI_RANGES.retirementLivingCost} fieldKey="retirementLivingCost" onChange={setInputField("retirementLivingCost")} format={v => `${v}만/월`} changed={changedFrom("retirementLivingCost")} showAnnual hint={retireLivingHint} />
+              <Slider label="연금 수령기 (기준액)" value={i.retirementLivingCost} {...UI_RANGES.retirementLivingCost} fieldKey="retirementLivingCost" onChange={setInputField("retirementLivingCost")} format={v => `${v}만/월`} changed={changedFrom("retirementLivingCost")} showAnnual hint="입력한 금액을 그대로 씁니다. 주거비·의료비·간병비는 따로 더합니다. 부부 중 한 사람만 남으면 70%로 계산합니다." />
+              <LateLifeCutField input={i} onChange={setInputField("lateLifeSpendingCut")} />
               <p className="text-[11px] text-slate-500 leading-snug">
                 참고: 국민연금연구원 노후보장패널(50세 이상 응답) — 부부 최소 216.6만 · 적정 298.1만/월, 개인 최소 139.2만 · 적정 197.6만/월.
               </p>
               <div className="mt-2 pt-2 border-t border-slate-100">
-                <Slider label="노년기 의료비 ×배율" value={i.medicalCostMultiplier} {...UI_RANGES.medicalCostMultiplier} fieldKey="medicalCostMultiplier" onChange={setInputField("medicalCostMultiplier")} format={v => `${v.toFixed(1)}×`} hint="1.0 = 기본 (50대 15만→65세 30만→75세 60만→85세 100만/월, 1인). 민영보험 두텁 ↓ · 중증질환 대비 ↑" />
+                <Slider label="노년기 의료비 ×배율" value={i.medicalCostMultiplier} {...UI_RANGES.medicalCostMultiplier} fieldKey="medicalCostMultiplier" onChange={setInputField("medicalCostMultiplier")} format={v => `${v.toFixed(1)}×`} hint={`1.0 = 평균 본인부담 (1인 월 ${medicalScaleText}). 간병비는 넣지 않았습니다. 큰 병에 대비하려면 높이세요.`} />
+                <CareFields input={i} onChange={setInputField} />
               </div>
             </Section>
 
@@ -750,26 +754,7 @@ function App() {
               {advancedMode && <>
                 <Slider label="수익률 밴드 ±" value={i.scenarioBandSpread} {...UI_RANGES.scenarioBandSpread} fieldKey="scenarioBandSpread" onChange={setInputField("scenarioBandSpread")} format={v => `±${v.toFixed(1)}%p`} />
                 <Slider label="수익률 변동성 (몬테카를로)" value={i.returnVolatility ?? 12} {...UI_RANGES.returnVolatility} fieldKey="returnVolatility" onChange={setInputField("returnVolatility")} format={v => `±${v.toFixed(1)}%`} hint="연 수익률 표준편차. 주식 위주 15~20 / 혼합 10~12 / 채권 위주 5~8" />
-                {i.housingMode === "own" && <Slider label="주택 상승률" value={i.houseInflationRate} {...UI_RANGES.houseInflationRate} fieldKey="houseInflationRate" onChange={setInputField("houseInflationRate")} format={v => `${v.toFixed(1)}%`} />}
-                {i.housingMode !== "own" && (
-                  <div className="mb-3">
-                    <span className="text-xs text-slate-600 font-medium">주거비 인플레이션 시나리오</span>
-                    <div className="flex gap-1 mt-1" role="group" aria-label="주거비 인플레이션 시나리오">
-                      {[["stable","안정"],["realistic","현실"],["stress","스트레스"]].map(([s,l]) => (
-                        <button key={s} type="button"
-                          aria-pressed={(i.housingInflationScenario ?? "realistic") === s}
-                          onClick={() => setInputPatch({ housingInflationScenario: s })}
-                          className={`flex-1 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${(i.housingInflationScenario ?? "realistic") === s ? "border-slate-800 bg-slate-900 text-white" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}
-                        >{l}</button>
-                      ))}
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      {(i.housingInflationScenario ?? "realistic") === "stable" ? "월세 +3.5%/년, 전세 갱신 +6.5%" :
-                       (i.housingInflationScenario ?? "realistic") === "realistic" ? "월세 +4%/년, 전세 갱신 +8.5%+10년충격" :
-                       "월세 +6%/년, 전세 갱신 +12%+8년충격"}. 75세+ 추가 +1.5%p.
-                    </p>
-                  </div>
-                )}
+                {i.housingMode !== "monthly_rent" && <Slider label={i.housingMode === "own" ? "주택 상승률" : "집값 상승률 (전세 보증금에 적용)"} value={i.houseInflationRate} {...UI_RANGES.houseInflationRate} fieldKey="houseInflationRate" onChange={setInputField("houseInflationRate")} format={v => `${v.toFixed(1)}%`} />}
                 {/* C1: 시퀀스 리스크 스트레스 테스트 */}
                 <div className="mt-3 pt-3 border-t border-slate-100">
                   <div className="flex items-center justify-between mb-2">
@@ -818,8 +803,11 @@ function App() {
                     lump: "퇴직할 때 퇴직금을 저축성 자산에 한 번 더합니다. DC 적립은 더하지 않습니다.",
                     none: "퇴직급여를 더하지 않습니다.",
                   }[severanceMode(i)]}</p>
+                  {severanceMode(i) === "lump" && !alreadyRetired && <div className="mt-2">
+                    <Slider label="지금 직장 근속연수" value={i.serviceYears} {...UI_RANGES.serviceYears} fieldKey="serviceYears" onChange={setInputField("serviceYears")} format={v => `${v}년`} hint={`퇴직할 때 ${serviceYearsAtRetirement(i)}년치를 받습니다. 이전 직장에서 받은 퇴직금은 금융자산에 넣어 주세요.`} />
+                  </div>}
                 </div>
-                <Toggle label="노년기 의료비 반영" value={i.applyMedicalCost !== false} onChange={v => setInputField("applyMedicalCost")(v)} hint="생활비 섹션 배율 슬라이더와 연동" />
+                <Toggle label="노년기 의료비 반영" value={i.applyMedicalCost !== false} onChange={v => setInputField("applyMedicalCost")(v)} hint="50세부터 평균 본인부담을 생활비와 따로 더합니다. 배율은 생활비 칸에서 바꿉니다." />
               </Section>
 
               </>
@@ -1185,6 +1173,7 @@ function App() {
                   <Bar dataKey="대출 상환"      stackId="a" fill="#64748b" />
                   <Bar dataKey="건강보험료"     stackId="a" fill="#ef4444" />
                   <Bar dataKey="의료비"        stackId="a" fill="#dc2626" />
+                  <Bar dataKey="간병비"        stackId="a" fill="#be185d" />
                   <Bar dataKey="관리비·주거"    stackId="a" fill="#78716c" />
                   <Bar dataKey="추가저축"      stackId="a" fill="#0ea5e9" />
                   <Line type="monotone" dataKey="순현금흐름" stroke="#0f172a" strokeWidth={2} dot={false} />

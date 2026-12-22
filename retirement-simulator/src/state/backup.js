@@ -37,7 +37,7 @@ export function parseBackup(text, year) {
       // Accept existing ages and zero living costs from legacy versions, but bound imported work.
       if(v < (['workingLivingCost','bridgeLivingCost','retirementLivingCost'].includes(key)?0:range.min) || v > hi) throw new Error(`${key}: 허용 범위를 벗어났습니다.`);
     }
-    const enums={housingMode:['own','jeonse','monthly_rent'],stressTest:['none','mild','severe','2008'],housingInflationScenario:['stable','realistic','stress'],selfNpInputMode:['auto','manual'],spouseNpInputMode:['auto','manual'],selfSalaryBasis:['gross','net'],spouseSalaryBasis:['gross','net']};
+    const enums={housingMode:['own','jeonse','monthly_rent'],stressTest:['none','mild','severe','2008'],selfNpInputMode:['auto','manual'],spouseNpInputMode:['auto','manual'],selfSalaryBasis:['gross','net'],spouseSalaryBasis:['gross','net']};
     for(const [k,values] of Object.entries(enums)) if(!values.includes(input[k])) throw new Error(`${k}: 지원하지 않는 선택값입니다.`);
     if(input.selfLifeExpectancy<=input.currentAge || (input.spouseEnabled && input.spouseLifeExpectancy<=input.spouseCurrentAge)) throw new Error('계획 수명은 현재 나이보다 커야 합니다.');
     const invalid=validateInput(input).find(w=>w.level==='error');

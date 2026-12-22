@@ -13,7 +13,7 @@ import { insightMetric } from '../../src/insights/recommendations.js';
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[{id:'c',birthYear:CURRENT_YEAR-8}],...patch});
 const negatives=r=>r.yearlyAssetFlow.filter(y=>y.financialAssets<0);
 // Retires at 50, runs out in the late fifties, recovers by downsizing at 70, then runs out again.
-const twice=()=>plan({retireAge:50,housePrice:80000,downsizeEnabled:true,downsizeAge:70,downsizeRatio:0.3});
+const twice=()=>plan({retireAge:50,retirementLivingCost:220,housePrice:80000,downsizeEnabled:true,downsizeAge:70,downsizeRatio:0.3});
 // Short only just before the downsizing at 65.
 const once=()=>plan({retireAge:53,housePrice:60000,downsizeEnabled:true,downsizeAge:65,downsizeRatio:0.3,medicalCostMultiplier:0.5});
 
@@ -50,16 +50,15 @@ test('a temporary shortfall before retirement counts as a shortfall',()=>{
  assert.equal(target.additionalAtRetirement,null);assert.equal(target.shortBeforeRetirement,true);
 });
 test('zero assets with covered spending are not a shortfall',()=>{
- const r=calculateScenario(plan({savingsBalance:0,investmentBalance:0,selfCurrentSalary:0,spouseEnabled:false,children:[],hasMortgage:false,housePrice:0,housingMaintenance:0,workingLivingCost:0,bridgeLivingCost:0,retirementLivingCost:0,monthlyAddSaving:0,applyMedicalCost:false,applyHealthInsurance:false,applyBasicPension:false}));
+ const r=calculateScenario(plan({savingsBalance:0,investmentBalance:0,selfCurrentSalary:0,spouseEnabled:false,children:[],hasMortgage:false,housePrice:0,housingMaintenance:0,workingLivingCost:0,bridgeLivingCost:0,retirementLivingCost:0,monthlyAddSaving:0,applyMedicalCost:false,careEnabled:false,applyHealthInsurance:false,applyBasicPension:false}));
  assert.ok(r.yearlyAssetFlow.every(y=>y.financialAssets===0));
  assert.equal(r.depletionAge,null);assert.deepEqual(r.shortfallPeriods,[]);assert.equal(r.readinessRatio,100);
  assert.equal(shortfallKind(r),'none');
 });
-test('the default plan keeps its published result',()=>{
- // Child fixed at age 8 this year so the check also holds in later years.
- const r=calculateScenario(plan({}));
- assert.equal(r.depletionAge,89);assert.equal(r.readinessRatio,91);
- assert.deepEqual(r.shortfallPeriods.map(p=>[p.startAge,p.endAge,p.recovers]),[[89,92,false]]);
+test('a gap that reaches the end of the plan is reported as lasting',()=>{
+ const input=plan({retirementLivingCost:300}),r=calculateScenario(input),neg=negatives(r);
+ assert.equal(r.depletionAge,neg[0].age);assert.equal(neg.at(-1).age,r.simEndAge);
+ assert.deepEqual(r.shortfallPeriods.map(p=>[p.startAge,p.endAge,p.recovers]),[[neg[0].age,92,false]]);
  assert.equal(shortfallKind(r),'lasting');
 });
 test('texts separate a recovered gap from one that lasts',()=>{

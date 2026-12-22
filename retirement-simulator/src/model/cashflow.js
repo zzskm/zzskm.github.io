@@ -1,13 +1,12 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
-import { effectiveHousing, isAlreadyRetired, retirementStartAge, severanceMode } from "./effectiveInput.js";
-import { netToGrossAnnual } from "./taxation.js";
+import { effectiveHousing, isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode } from "./effectiveInput.js";
+import { netToGrossAnnual, npEmployeeRate, takeHomeFactor } from "./taxation.js";
 import { autoPensionStartAge, pensionClaimFactor, simEndAgeFor, estimatedPensionMonthlyFor } from "./pension.js";
 
-function ageFactor(age, assumptions = ASSUMPTIONS) {
-  return assumptions.lifeCycle.spendingFactors
-    .filter(row => age >= row.fromAge)
-    .sort((a, b) => b.fromAge - a.fromAge)[0]?.factor ?? 1.0;
+// 생활비를 줄이기로 한 나이부터의 배율. 입력한 금액에서 줄이는 유일한 나이별 조정이다
+function lateLifeFactor(input, age, assumptions = ASSUMPTIONS) {
+  return age >= assumptions.lifeCycle.lateLifeAge ? 1 - (input.lateLifeSpendingCut ?? 0) / 100 : 1;
 }
 
 function childCostAt(age, assumptions = ASSUMPTIONS) {
@@ -45,7 +44,7 @@ function childEvents(input) {
   return events.filter(e => e.age >= input.currentAge && e.age <= endAge);
 }
 
-// 연령별 의료비 1인 기준 (만원/월), 의료물가 초과 상승 반영
+// 연령별 의료비 본인부담 1인 기준 (만원/월). 간병비는 careCostMonthly가 따로 계산한다
 function medicalCostMonthly(age, yearsFromNow, assumptions = ASSUMPTIONS) {
   const lc = assumptions.lifeCycle;
   const base = [...(lc.medicalMonthlyByAge ?? [])]
@@ -53,6 +52,12 @@ function medicalCostMonthly(age, yearsFromNow, assumptions = ASSUMPTIONS) {
     .sort((a, b) => b.fromAge - a.fromAge)[0]?.amount ?? 0;
   const premium = (lc.medicalInflationRealPremium ?? 0) / 100;
   return base * Math.pow(1 + premium, yearsFromNow);
+}
+
+// 생애 마지막 N년의 간병비 1인 기준 (만원/월)
+function careCostMonthly(input, age, lifeExpectancy, yearsFromNow, assumptions = ASSUMPTIONS) {
+  if (!input.careEnabled || age > lifeExpectancy || age <= lifeExpectancy - input.careYears) return 0;
+  return input.careMonthlyCost * Math.pow(1 + (assumptions.lifeCycle.careInflationRealPremium ?? 0) / 100, yearsFromNow);
 }
 
 // 지역가입자 건강보험료 단순 추정 (만원/년). 실제 부과 체계의 근사이며 공단 산정과 다를 수 있음.
@@ -124,6 +129,19 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
   // ── 세전 연봉 (DC 적립·퇴직금은 세전 기준) ──
   const selfGrossAnnual0 = netToGrossAnnual(input.selfCurrentSalary);
+  // 입력한 실수령액은 올해 보험료율 기준이다. 이후에는 법에 정해진 인상만큼 줄고, 60세부터는 보험료를 내지 않는다
+  const startYear = opts.year ?? CURRENT_YEAR;
+  const takeHome = (gross0, ageNow) => {
+    const baseNpRate = ageNow < policy.npMandatoryUntilAge ? npEmployeeRate(startYear, policy) : 0;
+    const cache = new Map();
+    return (personAge, year) => {
+      const rate = personAge < policy.npMandatoryUntilAge ? npEmployeeRate(year, policy) : 0;
+      if (!cache.has(rate)) cache.set(rate, takeHomeFactor(gross0, rate, baseNpRate, assumptions.taxModel));
+      return cache.get(rate);
+    };
+  };
+  const selfTakeHome = takeHome(selfGrossAnnual0, input.currentAge);
+  const spouseTakeHome = takeHome(netToGrossAnnual(input.spouseCurrentSalary ?? 0), input.spouseCurrentAge ?? input.currentAge);
 
   // ── 시뮬레이션 종료 나이 (self 기준) ──────────────────────
   const selfLE   = input.selfLifeExpectancy;
@@ -152,18 +170,11 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let curMonthlyRent = housing.monthlyRent;         // 만/월
   let curDeposit     = housing.deposit;           // 만원 (보증금)
 
-  // 주거비 인플레이션 파라미터
-  const hInfl    = assumptions.housingInflation;
-  const hScen    = hInfl.scenarios[input.housingInflationScenario ?? hInfl.defaultScenario] ?? hInfl.scenarios.realistic;
-  const hRentReal  = (1 + hScen.rentAnnual)  / (1 + inflRate) - 1;
-  const hMaintReal = (1 + hScen.maintAnnual) / (1 + inflRate) - 1;
-  const jeonseBumpMid  = (hScen.jeonseBumpRange[0] + hScen.jeonseBumpRange[1]) / 2;
-  const jeonseShockMid = hScen.jeonseShockRange ? (hScen.jeonseShockRange[0] + hScen.jeonseShockRange[1]) / 2 : 0;
-  // real 2-year equivalent bump
-  const jeonseBumpReal  = (1 + jeonseBumpMid)  / Math.pow(1 + inflRate, hInfl.jeonseRenewalYears) - 1;
-  const jeonseShockReal = (1 + jeonseShockMid) / (1 + inflRate) - 1;
+  // 관리비·월세는 물가보다 조금 빨리, 전세 보증금은 집값과 같은 속도로 오른다. 나이와는 관계없다
+  const hInfl      = assumptions.housingInflation;
+  const hRentReal  = hInfl.rentRealAnnual;
+  const hMaintReal = hInfl.maintenanceRealAnnual;
   let jeonseYearsSinceRenewal = 0;
-  let yearsSinceShock = 0;
 
   let bridgeShortfall = 0;
   let totalAssetsAtRetirement = 0;
@@ -185,7 +196,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
   for (let age = input.currentAge; age <= simEndAge; age++) {
     const t = age - input.currentAge;
-    const year = CURRENT_YEAR + t;
+    const year = startYear + t;
 
     // ── 생존 여부 ──
     const selfAlive   = age <= selfLE;
@@ -207,8 +218,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const selfIsWorking   = selfAlive && age < input.retireAge;
     const spouseIsWorking = spouseAlive && spouseAge < (input.spouseRetireAge ?? 75);
 
-    const selfSalaryAnnual   = selfIsWorking   ? input.selfCurrentSalary   * Math.pow(1 + sg, t) : 0;
-    const spouseSalaryAnnual = spouseIsWorking ? (input.spouseCurrentSalary ?? 0) * Math.pow(1 + sg, t) : 0;
+    const selfSalaryAnnual   = selfIsWorking   ? input.selfCurrentSalary   * Math.pow(1 + sg, t) * selfTakeHome(age, year) : 0;
+    const spouseSalaryAnnual = spouseIsWorking ? (input.spouseCurrentSalary ?? 0) * Math.pow(1 + sg, t) * spouseTakeHome(spouseAge, year) : 0;
 
     // ── DC 적립 (본인 근로기만, 세전 연봉 기준. 퇴직금을 고르면 이중으로 더하지 않는다) ──
     const dcContribAnnual = selfIsWorking && severance === "dc"
@@ -240,10 +251,11 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
       : selfIsBridge
         ? input.bridgeLivingCost
         : input.retirementLivingCost;
-    // 부부로 시작한 가구에서 한 사람만 남으면 누구든 생활비를 0.7배로 단순화
-    const livingScale = (input.spouseEnabled && selfAlive !== spouseAlive) ? 0.7 : 1.0;
-    const livingAnnual = isAnyoneAlive
-      ? baseLivingMonthly * 12 * ageFactor(age, assumptions) * livingScale : 0;
+    // 부부로 시작한 가구에서 한 사람만 남으면 누구든 같은 비율로 줄인다
+    const livingScale = (input.spouseEnabled && selfAlive !== spouseAlive) ? assumptions.lifeCycle.survivorSpendingRatio : 1.0;
+    // 줄이는 시점은 본인 나이로 보고, 본인이 없으면 배우자 나이로 본다
+    const cutScale = selfIsWorking ? 1 : lateLifeFactor(input, selfAlive ? age : spouseAge, assumptions);
+    const livingAnnual = isAnyoneAlive ? baseLivingMonthly * 12 * cutScale * livingScale : 0;
 
     const childAnnual = isAnyoneAlive ? childCostYearly(input, year, assumptions) : 0;
 
@@ -258,33 +270,21 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     // ── 추가저축 (본인 근로기만) ──
     const extraSavingAnnual = selfIsWorking ? input.monthlyAddSaving * 12 : 0;
 
-    // ── 주거비 인플레이션 동학 ──
-    const elderlyBonus = (age >= hInfl.elderlyAge) ? hInfl.elderlyExtraRate : 0;
+    // ── 주거비 상승 (오늘 돈 기준) ──
+    curMaintenance *= 1 + hMaintReal;
+    if (isRent()) curMonthlyRent *= 1 + hRentReal;
 
-    // 관리비: 모든 모드, 실질 성장
-    curMaintenance *= (1 + hMaintReal + elderlyBonus);
-
-    // 월세: 실질 성장
-    if (isRent()) {
-      curMonthlyRent *= (1 + hRentReal + elderlyBonus);
-    }
-
-    // 전세: 2년 주기 보증금 점프 + 충격
+    // 전세: 갱신할 때마다 그동안 오른 집값만큼 보증금을 올리고, 실제로 더 내는 돈을 지출로 잡는다.
+    // 보증금은 명목 금액으로 묶여 있어 갱신 전에는 실질 가치가 물가만큼 줄어든다
     let jeonseTopUpAnnual = 0;
     if (isJeonse()) {
+      curDeposit /= 1 + inflRate;
       jeonseYearsSinceRenewal++;
       if (jeonseYearsSinceRenewal >= hInfl.jeonseRenewalYears) {
-        const bump = curDeposit * (jeonseBumpReal + elderlyBonus * hInfl.jeonseRenewalYears);
-        curDeposit += bump;
-        jeonseTopUpAnnual += bump;
+        const target = curDeposit * Math.pow((1 + hg) * (1 + inflRate), jeonseYearsSinceRenewal);
+        jeonseTopUpAnnual = target - curDeposit;
+        curDeposit = target;
         jeonseYearsSinceRenewal = 0;
-      }
-      yearsSinceShock++;
-      if (hScen.jeonseShockYears && yearsSinceShock >= hScen.jeonseShockYears) {
-        const shock = curDeposit * jeonseShockReal;
-        curDeposit += shock;
-        jeonseTopUpAnnual += shock;
-        yearsSinceShock = 0;
       }
     }
 
@@ -312,11 +312,12 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const spouseMedical = spouseAlive ? medicalCostMonthly(spouseAge, t, assumptions) * 12 : 0;
     const medicalAnnual = (input.applyMedicalCost !== false)
       ? (selfMedical + spouseMedical) * (input.medicalCostMultiplier ?? 1.0) : 0;
+    const careAnnual = (selfAlive ? careCostMonthly(input, age, selfLE, t, assumptions) * 12 : 0)
+      + (spouseAlive ? careCostMonthly(input, spouseAge, input.spouseLifeExpectancy, t, assumptions) * 12 : 0);
 
     // ── 퇴직금 일시금 (퇴직 시점 세전 월급 기준) ──
     if (!severancePaid && age === input.retireAge && selfAlive) {
-      const yearsWorked = Math.max(0, input.retireAge - policy.contributionStartAge);
-      const grossSeverance = (selfGrossAnnual0 * Math.pow(1 + sg, t) / 12) * yearsWorked;
+      const grossSeverance = (selfGrossAnnual0 * Math.pow(1 + sg, t) / 12) * serviceYearsAtRetirement(input);
       // 퇴직소득세 단순 적용 (근속연수공제 후 6.6% 단순 가정)
       const severanceTax = grossSeverance * 0.066;
       financialSavings += grossSeverance - severanceTax;
@@ -368,7 +369,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     // ── 현금흐름 집계 ──
     const income = selfSalaryAnnual + spouseSalaryAnnual + selfPensionAnnual + spousePensionAnnual
                  + bridgeSideAnnual + basicPensionAnnual;
-    const outflow = livingAnnual + childAnnual + mortgagePaid + healthInsAnnual + medicalAnnual
+    const outflow = livingAnnual + childAnnual + mortgagePaid + healthInsAnnual + medicalAnnual + careAnnual
                   + maintAnnual + rentAnnual + jeonseTopUpAnnual;
     const cashflowExclSaving = income - outflow;
     const retired = age >= input.retireAge;
@@ -435,7 +436,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
         financialSavings += cashOut;
         house = 0; mortgage = 0; mortgageNom = 0;
         simHousingMode = "jeonse";
-        jeonseYearsSinceRenewal = 0; yearsSinceShock = 0;
+        jeonseYearsSinceRenewal = 0;
         downsizeEvents.push({ age, label: "자가→전세 전환 (자동)", liquidated: cashOut, deposit: newDeposit });
       }
       // Step 2: 전세 → 월세
@@ -486,7 +487,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
       mortgageMonthly:      Math.round((mortgagePaid + mortgagePrepaidReal) / 12),
       ...(mortgagePriority === 'scheduled' ? {} : { mortgageExtraMonthly: Math.round(mortgagePrepaidReal / 12) }),
       healthInsMonthly:     Math.round(healthInsAnnual    / 12),
-      medicalMonthly:       Math.round(medicalAnnual      / 12),
+      medicalMonthly:       Math.round((medicalAnnual + careAnnual) / 12),   // 간병비 포함
+      careMonthly:          Math.round(careAnnual         / 12),
       maintMonthlyOut:      Math.round(maintAnnual        / 12),
       rentMonthlyOut:       Math.round((rentAnnual + jeonseTopUpAnnual) / 12),
       extraSavingMonthly:   Math.round(extraSavingAnnual / 12),
@@ -538,4 +540,4 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 }
 
 
-export { ageFactor, childCostAt, childrenOf, childCostYearly, childEvents, medicalCostMonthly, healthInsuranceYearly, calculateScenario };
+export { lateLifeFactor, careCostMonthly, childCostAt, childrenOf, childCostYearly, childEvents, medicalCostMonthly, healthInsuranceYearly, calculateScenario };

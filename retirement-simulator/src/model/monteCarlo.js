@@ -32,7 +32,7 @@ function runMonteCarlo(input, assumptions = ASSUMPTIONS, opts = {}) {
       return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
     };
     const rateFn = () => Math.exp(mu + sigma * normal()) / (1 + inflRate) - 1;
-    const res = calculateScenario(input, rateFn, assumptions, { lite: true });
+    const res = calculateScenario(input, rateFn, assumptions, { lite: true, year: opts.year });
     if (res.depletionAge === null) success++;
     else depletionAges.push(res.depletionAge);
     finalAssets.push(res.yearlyAssetFlow[res.yearlyAssetFlow.length - 1]?.financialAssets ?? 0);

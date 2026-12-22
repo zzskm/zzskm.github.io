@@ -62,7 +62,6 @@ function normalizeInput(raw = {}) {
     // PR4: housingMode (hasHouse 레거시 마이그레이션)
     housingMode:         raw.housingMode          ?? (raw.hasHouse === false ? "monthly_rent" : "own"),
     housingMaintenance:  raw.housingMaintenance   ?? KR_DEFAULTS.housingMaintenance,
-    housingInflationScenario: raw.housingInflationScenario ?? KR_DEFAULTS.housingInflationScenario,
     mortgagePriority:       ["scheduled", "surplus", "buffered"].includes(raw.mortgagePriority)
       ? raw.mortgagePriority : KR_DEFAULTS.mortgagePriority,
     allowAutoHousingConversion: raw.allowAutoHousingConversion ?? KR_DEFAULTS.allowAutoHousingConversion,
@@ -72,6 +71,8 @@ function normalizeInput(raw = {}) {
     includeSeveranceLumpSum:   raw.includeSeveranceLumpSum   ?? ASSUMPTIONS.assetRules.includeSeveranceLumpSumDefault,
     medicalCostMultiplier:     raw.medicalCostMultiplier     ?? 1.0,
     applyMedicalCost:          raw.applyMedicalCost          ?? true,
+    // v6까지 간병비는 의료비에 들어 있었다. 의료비를 꺼 둔 계획은 간병비도 꺼진 채로 연다
+    careEnabled:               raw.careEnabled               ?? raw.applyMedicalCost !== false,
     // C1: 시퀀스 리스크 스트레스 테스트
     stressTest:                raw.stressTest                ?? "severe",
     // PR3: 소득 입력 표시 모드 (net annual은 selfCurrentSalary에 저장, 이건 UI 전용)

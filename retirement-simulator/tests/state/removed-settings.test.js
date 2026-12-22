@@ -7,7 +7,7 @@ import { parseBackup, serializeBackup } from '../../src/state/backup.js';
 import * as v6 from '../../src/model/archive/v6.js';
 
 // Settings that v7 removed stay in older plans and backups. They must open, change nothing and stay readable by older screens.
-const REMOVED={withdrawalStrategy:['bucket','4pct','vpw','unified','whatever']};
+const REMOVED={withdrawalStrategy:['bucket','4pct','vpw','unified','whatever'],housingInflationScenario:['stable','realistic','stress']};
 for(const [key,values] of Object.entries(REMOVED)){
  test(`a stored ${key} opens and no longer changes the result`,()=>{
   assert.equal(key in KR_DEFAULTS,false);

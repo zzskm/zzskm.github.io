@@ -26,6 +26,11 @@ export function severancePatch(mode) {
   return { includeSeveranceLumpSum: mode === "lump", dcContributionEnabled: mode === "dc" };
 }
 
+// Years at the present job when it ends. Severance from earlier jobs was paid out and belongs to the balances.
+export function serviceYearsAtRetirement(input) {
+  return Math.max(0, input.serviceYears ?? 0) + Math.max(0, input.retireAge - input.currentAge);
+}
+
 // A retirement age at or below the current age means the planner has already retired:
 // retirement-time events are over, and everything that would start at retirement starts now.
 export function isAlreadyRetired(input) { return input.retireAge <= input.currentAge; }

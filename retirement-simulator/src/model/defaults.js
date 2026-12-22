@@ -37,9 +37,13 @@ const UI_RANGES = {
   workingLivingCost:        { min: 50, max: 800, step: 10, unit: "만/월", typedMax: 3000 },
   bridgeLivingCost:         { min: 50, max: 800, step: 10, unit: "만/월", typedMax: 3000 },
   retirementLivingCost:     { min: 50, max: 600, step: 10, unit: "만/월", typedMax: 3000 },
+  lateLifeSpendingCut:      { min: 0, max: 50, step: 1, unit: "%" },
   childCostMultiplier:      { min: 0.5, max: 2.0, step: 0.1, unit: "×" },
   downsizeAge:              { min: 40, max: 105, step: 1, unit: "세" },
   downsizeRatio:            { min: 0, max: 1, step: 0.05, unit: "" },
+  careYears:                { min: 0, max: 15, step: 1, unit: "년" },
+  careMonthlyCost:          { min: 0, max: 600, step: 10, unit: "만/월", typedMax: 2000 },
+  serviceYears:             { min: 0, max: 45, step: 1, unit: "년" },
   medicalCostMultiplier:    { min: 0.5, max: 3.0, step: 0.1, unit: "×" },
 };
 
@@ -79,7 +83,6 @@ const PRESETS = {
     // 주거: 주택 3억 + 금융 6천만 − 대출 1.2억 = 순자산 2.4억인 예시
     housingMode: "own",
     housingMaintenance: 25,          // 만/월 관리비 (모든 모드 공통)
-    housingInflationScenario: "realistic",
     // 자가 모드 전용
     housePrice: 30000,
     houseInflationRate: 3.0,         // 명목 %
@@ -102,6 +105,7 @@ const PRESETS = {
     workingLivingCost: 200,
     bridgeLivingCost: 220,
     retirementLivingCost: 200,
+    lateLifeSpendingCut: ASSUMPTIONS.lifeCycle.lateLifeSpendingCutDefault,   // % — 75세부터 생활비를 줄이는 비율. 0이면 입력한 금액 그대로
     // 자녀 1명은 시작용 예시. 가구 상황에 따라 직접 조정
     children: [
       { id: "child-1", birthYear: 2018 },
@@ -114,9 +118,13 @@ const PRESETS = {
     // 의료비
     medicalCostMultiplier: 1.0,    // ×배율 (0.5 = 민영보험 보장 두텁게, 2.0 = 중증질환 대비)
     applyMedicalCost: true,
+    careEnabled: true,             // 간병비: 각자 생애 마지막 careYears년 동안 매달 careMonthlyCost
+    careYears: ASSUMPTIONS.lifeCycle.careYearsDefault,
+    careMonthlyCost: ASSUMPTIONS.lifeCycle.careMonthlyCostDefault,
     // 세제
     dcContributionEnabled: true,   // 퇴직급여: DC 적립 / 퇴직금 / 없음 — effectiveInput.js의 severanceMode
     includeSeveranceLumpSum: ASSUMPTIONS.assetRules.includeSeveranceLumpSumDefault,
+    serviceYears: ASSUMPTIONS.assetRules.serviceYearsDefault,   // 지금 직장에서 일한 햇수. 퇴직금은 여기에 퇴직까지 남은 햇수를 더해 계산
     applyHealthInsurance: true,
     applyBasicPension: true,
     // C1: 시퀀스 리스크 스트레스 테스트

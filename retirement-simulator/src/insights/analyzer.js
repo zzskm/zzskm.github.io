@@ -5,7 +5,7 @@ export function analyzeRisk(input, result) {
  const deficits=retired.filter(y=>y.cashflowMonthly<0);
  const sums={living:0,housing:0,medical:0,children:0};
  for(const y of retired){sums.living+=y.livingMonthly??0;sums.housing+=(y.mortgageMonthly??0)+(y.maintMonthlyOut??0)+(y.rentMonthlyOut??0);sums.medical+=(y.medicalMonthly??0)+(y.healthInsMonthly??0);sums.children+=y.childMonthly??0;}
- const labels={living:'생활비',housing:'주거비·대출',medical:'의료비·건강보험',children:'자녀 비용'};
+ const labels={living:'생활비',housing:'주거비·대출',medical:'의료비·간병비·건강보험',children:'자녀 비용'};
  const largest=Object.keys(sums).sort((a,b)=>sums[b]-sums[a])[0];
  const worst=deficits.reduce((min,y)=>!min||y.cashflowMonthly<min.cashflowMonthly?y:min,null);
  const bridgeDominates=result.bridgeYears>0&&result.bridgeShortfall>Math.max(0,result.totalAssetsAtRetirement)*0.3;
