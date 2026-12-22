@@ -85,7 +85,7 @@ GARMIN_REQUIRE_LIBRARY_TESTS=1 python -m unittest tests.test_garmin_library
 
 Garmin 호출을 바꿨으면 로컬 성공만 믿지 말고 probe 브랜치로 러너에서 확인한다. 결과는 `git fetch`로 읽고 브랜치를 지운다.
 
-CI의 테스트 스텝은 `tests/garmin_weight_ci.sh`로 돈다. 실패하면 실패한 테스트의 이름이 실행 주석으로 남는다. 실행 로그는 로그인해야 볼 수 있지만 주석은 공개 API로 읽을 수 있다.
+CI의 테스트 스텝은 `tests/garmin_weight_ci.sh`로 돈다. 실패하면 테스트의 이름, 실패한 줄, 오류의 첫 줄(비교한 값)이 실행 주석으로 남는다. 실행 로그는 로그인해야 볼 수 있지만 주석은 공개 API로 읽을 수 있다.
 
 ## `config.json`
 

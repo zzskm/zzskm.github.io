@@ -450,6 +450,52 @@ CANVAS_TEXT_JS = """() => {
            outside: boxes.filter((b) => b.left < -1 || b.right > chart.width + 1 || b.top < -1 || b.bottom > chart.height + 1).map((b) => b.text) };
 }"""
 
+# 일별 차트의 "인바디" 상자와 세로선이 목표·중간 목표 글자, 측정점, 추세선, 예상 선과 겹치는 곳. 다 그린 뒤의 자리로 잰다.
+INBODY_BOX_JS = """() => {
+  const chart = Chart.getChart('weightChart');
+  const ctx = chart.ctx;
+  const proto = CanvasRenderingContext2D.prototype;
+  const goals = [], boxes = [], lines = [];
+  let from = null;
+  ctx.fillText = function (text, x, y, ...rest) {
+    if (/^(목표|중간) /.test(text)) {
+      const width = ctx.measureText(text).width;
+      const top = ctx.textBaseline === 'top' ? y : y - 11;
+      goals.push({ name: String(text), left: x - width, right: x, top, bottom: top + 11 });
+    }
+    return proto.fillText.call(ctx, text, x, y, ...rest);
+  };
+  ctx.strokeRect = function (x, y, w, h) { boxes.push({ left: x, right: x + w, top: y, bottom: y + h }); return proto.strokeRect.call(ctx, x, y, w, h); };
+  ctx.moveTo = function (x, y) { from = [x, y]; return proto.moveTo.call(ctx, x, y); };
+  ctx.lineTo = function (x, y) {
+    if (from && from[0] === x && ctx.getLineDash().join() === '4,3') lines.push({ left: x, right: x, top: from[1], bottom: y });
+    return proto.lineTo.call(ctx, x, y);
+  };
+  chart.stop();
+  try { chart.draw(); } finally { for (const name of ['fillText', 'strokeRect', 'moveTo', 'lineTo']) delete ctx[name]; }
+  const meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const hits = [];
+  for (const goal of goals) {
+    if (boxes.some((box) => meets(box, goal))) hits.push(`상자 × ${goal.name}`);
+    if (lines.some((line) => meets(line, goal))) hits.push(`세로선 × ${goal.name}`);
+  }
+  chart.data.datasets.forEach((dataset, i) => {
+    if (dataset.borderWidth === 0) return;
+    const points = chart.getDatasetMeta(i).data;
+    points.forEach((p, k) => {
+      const next = points[k + 1];
+      const steps = dataset.showLine === false || !next ? 1 : 8;
+      for (let s = 0; s < steps; s += 1) {
+        const x = p.x + (next ? (next.x - p.x) * s / steps : 0);
+        const y = p.y + (next ? (next.y - p.y) * s / steps : 0);
+        if (boxes.some((box) => meets(box, { left: x - 1, right: x + 1, top: y - 1, bottom: y + 1 }))) hits.push(`상자 × ${dataset.label}`);
+      }
+    });
+  });
+  return { goals: goals.map((goal) => goal.name), hits: [...new Set(hits)],
+           lifted: boxes.map((box) => Math.round(chart.chartArea.bottom - box.bottom - 2)) };
+}"""
+
 # 휴대폰에서 실제로 보이는 동기화 문구와 시각의 줄 수. 낭독기용으로 1px로 잘라 둔 앞말은 보이는 글자가 아니다.
 SYNC_SEEN_JS = """() => {
   const host = document.querySelector('#lastSync .sync-text');
@@ -2485,6 +2531,42 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.click("#privateLogLock")
         self.assertTrue(page.locator("#inbodyPanel").is_hidden())
         self.assertEqual("", page.text_content("#inbodyBody"))
+
+    def test_inbody_marker_keeps_clear_of_the_goal_labels_on_a_narrow_phone(self) -> None:
+        summary = json.loads(json.dumps(self.summaries["rich"]))
+        summary["goal"]["checkpointWeightKg"] = 81.0  # 전체 기간에서 "중간" 글자가 "목표" 글자 바로 위에 온다
+        self.summaries["checkpoint_near_goal"] = summary
+        last = date.fromisoformat(summary["series"]["daily"][-1]["date"])
+        # recent: 마지막 인바디가 기록 끝에서 며칠 전인지. 390px에서는 겹치지 않는 날을 써서 상자가 그대로 있는지 본다.
+        for width, fixture, recent in ((320, "rich", 3), (320, "checkpoint_near_goal", 3), (390, "rich", 14), (1280, "rich", 3)):
+            notes = [{"id": i, "date": (last - timedelta(days=ago)).isoformat(), "title": "인바디", "content": "골격근 30.2kg\n체지방률 35.9%"}
+                     for i, ago in enumerate((45, recent), 1)]
+            page = self.open_notes_page(fixture, notes, width=width, reduced_motion="reduce")
+            page.locator("#privateLog summary").click()
+            self.unlock_notes(page)
+            page.wait_for_selector("#privateLogView:not([hidden])", timeout=20000)
+            seen = []
+            for days in ("30", "90", "all"):
+                # 탭을 바꿨다가 돌아와도 같아야 한다.
+                page.click(".seg-btn[data-chart-mode='weekly']")
+                self.wait_for_chart(page, "weekly")
+                page.click(".seg-btn[data-chart-mode='daily']")
+                self.wait_for_chart(page, "daily")
+                page.click(f".pill-btn[data-range='{days}']")
+                page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+                drawn = page.evaluate(INBODY_BOX_JS)
+                seen.append(drawn)
+                with self.subTest(width=width, fixture=fixture, days=days):
+                    self.assertTrue(any(name.startswith("목표") for name in drawn["goals"]), drawn)
+                    self.assertTrue(drawn["lifted"], drawn)
+                    self.assertEqual([], drawn["hits"], drawn)
+                    if width > 320:
+                        self.assertEqual({0}, set(drawn["lifted"]), "the marker stays at the bottom where nothing overlaps")
+            with self.subTest(width=width, fixture=fixture):
+                if width == 320:
+                    self.assertTrue(any(max(drawn["lifted"]) > 0 for drawn in seen), "the case must need the lift")
+                if fixture == "checkpoint_near_goal":
+                    self.assertTrue(any(name.startswith("중간") for drawn in seen for name in drawn["goals"]), seen)
 
     def test_inbody_file_merges_with_notes_after_vault_unlock(self) -> None:
         fixture = json.loads((ROOT / "tests" / "fixtures" / "vault" / "fixture.json").read_text(encoding="utf-8"))

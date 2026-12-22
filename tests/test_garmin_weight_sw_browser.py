@@ -111,23 +111,27 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
 
     # --- 사이트 -----------------------------------------------------------------
 
-    def write_summary(self, level: float) -> None:
-        path = self.data / "summary.json"
-        # 바뀌었는지는 초 단위 시각(Last-Modified)으로 본다. 같은 초에 두 번 써도 새 파일로 보이게 시각을 앞당겨 둔다.
+    @staticmethod
+    def publish(path: Path, text: str) -> None:
+        """파일을 새로 낸다. 서버는 바뀌었는지를 초 단위 시각(Last-Modified)으로 본다. 같은 초에 두 번 써도 304가 아니라
+        새 파일로 답하게, 처음 낸 때는 한 시간 전으로 두고 다시 낼 때마다 5초씩 늘린다."""
         stamp = path.stat().st_mtime + 5 if path.exists() else time.time() - 3600
-        path.write_text(json.dumps(synthetic_summary(level)), encoding="utf-8")
+        path.write_text(text, encoding="utf-8")
         os.utime(path, (stamp, stamp))
+
+    def write_summary(self, level: float) -> None:
+        self.publish(self.data / "summary.json", json.dumps(synthetic_summary(level)))
 
     def deploy_new_version(self, version: str) -> None:
         """자산 버전을 올린 배포를 흉내 낸다. index.html에는 새 배포임을 알아볼 표식을 넣는다."""
         sw = (self.app / "sw.js").read_text(encoding="utf-8")
         old = re.search(r"const ASSET_VERSION = '([0-9a-z]+)';", sw).group(1)
-        (self.app / "sw.js").write_text(sw.replace(f"'{old}'", f"'{version}'"), encoding="utf-8")
+        self.publish(self.app / "sw.js", sw.replace(f"'{old}'", f"'{version}'"))
         for name in ("index.html", "manifest.webmanifest"):
             text = (self.app / name).read_text(encoding="utf-8").replace(f"?v={old}", f"?v={version}")
             if name == "index.html":
                 text = text.replace("<body>", f'<body data-deploy="{version}">')
-            (self.app / name).write_text(text, encoding="utf-8")
+            self.publish(self.app / name, text)
 
     def start_server(self) -> None:
         handler = functools.partial(PagesLikeHandler, directory=str(self.site))
@@ -174,11 +178,13 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         return page
 
     def wait_for_worker(self, page, version: str | None = None) -> dict:
-        """워커가 이 페이지를 맡고 설치 때의 미리 받기가 끝날 때까지 기다린 뒤 캐시 내용을 돌려준다."""
+        """워커가 이 페이지를 맡고 설치 때의 미리 받기가 끝날 때까지 기다린 뒤 캐시 내용을 돌려준다.
+
+        wait_for_function은 async 함수의 결과를 기다리지 않는다. Promise를 참으로 보고 바로 끝난다. 그래서 evaluate로 되풀이해 묻는다.
+        """
         page.evaluate("navigator.serviceWorker.ready.then(() => true)")
         expected_shell = f"gw-shell-{version}" if version else None
-        page.wait_for_function(
-            """async ([expected, shellCount]) => {
+        installed = """async ([expected, shellCount]) => {
               const names = await caches.keys();
               const shell = names.find((n) => n.startsWith('gw-shell-') && (!expected || n === expected));
               if (!shell || !names.includes('gw-data-v2') || !names.includes('gw-runtime-v1')) return false;
@@ -189,10 +195,16 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
               const runtime = await urls('gw-runtime-v1');
               const precached = ['chart.umd.js', 'pretendardvariable'].every((part) => runtime.some((url) => url.includes(part)));
               return (await urls(shell)).length >= shellCount && (await urls('gw-data-v2')).length >= 2 && precached;
-            }""", arg=[expected_shell, SHELL_COUNT], timeout=30000)
-        return page.evaluate(
-            """async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (name) =>
-              [name, (await (await caches.open(name)).keys()).map((r) => r.url)])))""")
+            }"""
+        contents = """async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (name) =>
+              [name, (await (await caches.open(name)).keys()).map((r) => r.url)])))"""
+        deadline = time.monotonic() + 30
+        while not page.evaluate(installed, [expected_shell, SHELL_COUNT]):
+            if time.monotonic() > deadline:
+                stored = {name: len(urls) for name, urls in page.evaluate(contents).items()}
+                self.fail(f"the worker {version or ''} did not finish installing in 30 s: {stored}")
+            page.wait_for_timeout(50)
+        return page.evaluate(contents)
 
     def facts(self, page) -> dict:
         return page.evaluate("""() => ({
