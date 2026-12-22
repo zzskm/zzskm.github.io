@@ -868,6 +868,7 @@ body {
 }
 
 .dose-status dt {
+  word-break: keep-all;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
@@ -1440,6 +1441,10 @@ body {
   flex: 1 1 5em;
 }
 
+.forecast-metric .metric-value {
+  white-space: nowrap;
+}
+
 .scenario-compare {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1863,6 +1868,11 @@ body {
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+}
+
+/* 비교 표가 넓어도 칸은 카드 안에 있고 표만 옆으로 민다. */
+.model-strip {
+  min-width: 0;
 }
 
 .model-strip-body {

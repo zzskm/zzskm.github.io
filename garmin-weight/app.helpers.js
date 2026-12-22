@@ -78,16 +78,16 @@
 
   // 백테스트 모델의 화면용 이름(modelDiagnostics.modelAudit의 키).
   const MODEL_LABELS = {
-    current: '운영 · 비율 감쇠',
-    legacy_target_decay: '이전 모델 · 목표 수렴',
-    ewma_flat: '변화 없음',
+    current: '적용 중',
+    legacy_target_decay: '이전 계산법',
+    ewma_flat: '변화 없음 가정',
     ma7: '최근 7회 평균',
-    linreg_28d: '28일 회귀',
-    linreg_56d: '56일 회귀',
-    linreg_84d: '84일 회귀',
-    weighted_linreg_56d: '56일 가중 회귀',
-    robust_56d: '56일 강건 회귀',
-    kalman: 'Kalman',
+    linreg_28d: '최근 28일 추세선',
+    linreg_56d: '최근 56일 추세선',
+    linreg_84d: '최근 84일 추세선',
+    weighted_linreg_56d: '최근 56일 추세선(최근 비중 높임)',
+    robust_56d: '최근 56일 추세선(튀는 값 영향 줄임)',
+    kalman: '칼만 필터',
   };
   const modelLabel = (name) => MODEL_LABELS[name] || String(name);
 
@@ -381,37 +381,37 @@
     {
       pct: 20,
       next: null,
-      headline: '시작 대비 20% 이상 감량을 달성했어요',
+      headline: '시작 대비 20% 이상 감량했습니다',
       detail: '체중 변화가 큰 구간입니다. 골격근과 영양 균형을 꾸준히 점검하세요.',
     },
     {
       pct: 15,
       next: 20,
-      headline: '시작 대비 15% 감량 구간에 들어섰어요',
-      detail: '지방 위주 감량이 이어지도록 단백질과 근력 운동을 챙겨주세요.',
+      headline: '시작 대비 15% 이상 감량했습니다',
+      detail: '지방 위주 감량이 이어지도록 단백질과 근력 운동을 챙겨 주세요.',
     },
     {
       pct: 10,
       next: 15,
-      headline: '시작 대비 10% 이상 감량했어요',
-      detail: '대사와 심혈관 지표 전반의 긍정적 변화가 기대되는 구간입니다.',
+      headline: '시작 대비 10% 이상 감량했습니다',
+      detail: '대사 건강과 심장·혈관 지표가 두루 좋아질 것으로 기대되는 구간입니다.',
     },
     {
       pct: 5,
       next: 10,
-      headline: '시작 대비 5% 감량 마일스톤을 넘었어요',
+      headline: '시작 대비 5% 이상 감량했습니다',
       detail: '혈당·혈압 등 대사 건강에 의미 있는 변화가 나타나는 구간입니다.',
     },
     {
       pct: 3,
       next: 5,
-      headline: '시작 대비 3% 감량을 넘어섰어요',
-      detail: '초기 감량 리듬이 자리 잡았습니다. 현재 페이스를 안정적으로 이어가세요.',
+      headline: '시작 대비 3% 이상 감량했습니다',
+      detail: '초기 감량 흐름이 자리 잡았습니다. 지금 속도를 꾸준히 이어 가세요.',
     },
   ];
 
-  // 시작 체중·1차 목표·BMI 25 미만·메인 목표를 결합한 자동 마일스톤 사다리 생성.
-  // 예: 171cm / 시작 85kg / 1차 78kg / 메인 72kg → 80.8(-5%) → 78.0(1차) → 76.5(-10%) → 73.0(BMI<25) → 72.0(목표)
+  // 시작 체중·중간 목표·BMI 25 아래·목표를 결합한 자동 단계 목표 생성.
+  // 예: 171cm / 시작 85kg / 중간 78kg / 목표 72kg → 80.8(-5%) → 78.0(중간) → 76.5(-10%) → 73.0(BMI<25) → 72.0(목표)
   function milestoneLadder(startKg, targetKg, opts = {}) {
     if (!Number.isFinite(startKg) || !Number.isFinite(targetKg) || startKg <= targetKg) return [];
     const checkpointKg = finiteNumber(opts.checkpointKg);
@@ -430,7 +430,7 @@
         label: '−5%',
         shortLabel: `${pct5.toFixed(1)}kg`,
         tag: '5% 달성',
-        headline: `시작 대비 5% 감량(${pct5.toFixed(1)} kg)을 넘었어요`,
+        headline: `시작 대비 5% 감량(${pct5.toFixed(1)} kg)을 넘었습니다`,
         detail: '혈당·혈압 등 대사 건강에 의미 있는 변화가 나타나는 구간입니다.',
       });
     }
@@ -442,11 +442,11 @@
         priority: 4,
         pct: Math.round(((startKg - checkpointKg) / startKg) * 1000) / 10,
         weightKg: Math.round(checkpointKg * 10) / 10,
-        label: '1차 목표',
+        label: '중간 목표',
         shortLabel: `${checkpointKg.toFixed(1)}kg`,
-        tag: '1차 목표 달성',
-        headline: `1차 목표(${checkpointKg.toFixed(1)} kg)에 도달했어요`,
-        detail: '초기 감량 구간을 안정적으로 통과했습니다. 메인 목표까지 리듬을 이어가세요.',
+        tag: '중간 목표 달성',
+        headline: `중간 목표(${checkpointKg.toFixed(1)} kg)에 도달했습니다`,
+        detail: '초기 감량 구간을 안정적으로 통과했습니다. 목표까지 지금 흐름을 이어 가세요.',
       });
     }
 
@@ -461,8 +461,8 @@
         label: '−10%',
         shortLabel: `${pct10.toFixed(1)}kg`,
         tag: '10% 달성',
-        headline: `시작 대비 10% 감량(${pct10.toFixed(1)} kg)을 넘었어요`,
-        detail: '대사와 심혈관 지표 전반의 긍정적 변화가 기대되는 구간입니다.',
+        headline: `시작 대비 10% 감량(${pct10.toFixed(1)} kg)을 넘었습니다`,
+        detail: '대사 건강과 심장·혈관 지표가 두루 좋아질 것으로 기대되는 구간입니다.',
       });
     }
 
@@ -478,29 +478,29 @@
             priority: 3,
             pct: Math.round(((startKg - bmi25Kg) / startKg) * 1000) / 10,
             weightKg: Math.round(bmi25Kg * 10) / 10,
-            label: 'BMI < 25',
+            label: 'BMI 25 아래',
             shortLabel: `${bmi25Kg.toFixed(1)}kg`,
-            tag: '비만 탈출',
-            headline: `BMI 25 미만(${bmi25Kg.toFixed(1)} kg) 비만 탈출 분기점을 넘었어요`,
-            detail: '대한비만학회 기준 과체중 구간에 진입했습니다. 메인 목표까지 버퍼를 확보해 보세요.',
+            tag: 'BMI 25 아래',
+            headline: `BMI 25 아래(${bmi25Kg.toFixed(1)} kg)로 내려왔습니다`,
+            detail: '대한비만학회 기준으로 비만이 아닌 과체중 구간입니다. 목표까지 이어 가며 여유를 만들어 보세요.',
           });
         }
       }
     }
 
     const mainDetail = extendedTargetKg !== null && extendedTargetKg < targetKg
-      ? `비만 구간을 안정적으로 벗어났어요. 인바디로 골격근 유지 상태를 확인한 뒤 2차 확장 목표(${extendedTargetKg.toFixed(1)} kg) 또는 유지 전환을 결정해 보세요.`
-      : '메인 목표 체중에 도달했어요. 골격근과 영양 균형을 보며 유지 전략으로 이어가세요.';
+      ? `비만 구간을 안정적으로 벗어났습니다. 인바디로 골격근이 유지되는지 확인한 뒤 다음 목표(${extendedTargetKg.toFixed(1)} kg)로 갈지, 지금 체중을 유지할지 정해 보세요.`
+      : '목표 체중에 도달했습니다. 골격근과 영양 균형을 보며 유지 단계로 이어 가세요.';
     candidates.push({
       id: 'target',
       kind: 'goal',
       priority: 5,
       pct: Math.round(((startKg - targetKg) / startKg) * 1000) / 10,
       weightKg: Math.round(targetKg * 10) / 10,
-      label: '메인 목표',
+      label: '목표',
       shortLabel: `${targetKg.toFixed(1)}kg`,
       tag: '목표 달성',
-      headline: `메인 목표(${targetKg.toFixed(1)} kg)를 달성했어요`,
+      headline: `목표(${targetKg.toFixed(1)} kg)를 달성했습니다`,
       detail: mainDetail,
     });
 
@@ -572,9 +572,9 @@
           nextMilestonePct: nextStep.pct,
           lostKg,
           lossPct,
-          tag: '다음 마일스톤',
-          headline: `시작 대비 ${lossPct.toFixed(1)}% 감량 중이에요`,
-          detail: `첫 마일스톤(${nextStep.label} · ${nextStep.weightKg.toFixed(1)} kg)까지 ${nextStep.remainKg.toFixed(1)} kg 남았습니다.`,
+          tag: '다음 단계 목표',
+          headline: `시작 대비 ${lossPct.toFixed(1)}% 감량 중입니다`,
+          detail: `첫 단계 목표(${nextStep.label} · ${nextStep.weightKg.toFixed(1)} kg)까지 ${nextStep.remainKg.toFixed(1)} kg 남았습니다.`,
           latestStep: null,
           nextStep,
           steps,
@@ -587,10 +587,10 @@
         nextMilestonePct: nextStep ? nextStep.pct : null,
         lostKg,
         lossPct,
-        tag: '목표 로드맵',
-        headline: '시작 체중 근처에서 흐름을 기록 중이에요',
+        tag: '목표 안내',
+        headline: '시작 체중과 비슷합니다',
         detail: nextStep
-          ? `첫 마일스톤(${nextStep.label} · ${nextStep.weightKg.toFixed(1)} kg)까지 ${nextStep.remainKg.toFixed(1)} kg 남았습니다.`
+          ? `첫 단계 목표(${nextStep.label} · ${nextStep.weightKg.toFixed(1)} kg)까지 ${nextStep.remainKg.toFixed(1)} kg 남았습니다.`
           : '꾸준히 기록하면 주간 추세와 체성분 변화를 더 정확히 볼 수 있습니다.',
         latestStep: null,
         nextStep,
@@ -623,9 +623,9 @@
         nextMilestonePct: 3,
         lostKg,
         lossPct,
-        tag: '감량 인사이트',
-        headline: `시작 대비 ${lossPct.toFixed(1)}% 감량 중이에요`,
-        detail: `첫 마일스톤(3%)까지 ${remainTo3.toFixed(1)} kg 남았습니다.`,
+        tag: '감량 요약',
+        headline: `시작 대비 ${lossPct.toFixed(1)}% 감량 중입니다`,
+        detail: `첫 단계 목표(3%)까지 ${remainTo3.toFixed(1)} kg 남았습니다.`,
         latestStep: null,
         nextStep: null,
         steps: [],
@@ -637,8 +637,8 @@
       nextMilestonePct: 3,
       lostKg,
       lossPct,
-      tag: '감량 인사이트',
-      headline: '시작 체중 근처에서 흐름을 기록 중이에요',
+      tag: '감량 요약',
+      headline: '시작 체중과 비슷합니다',
       detail: '꾸준히 기록하면 주간 추세와 체성분 변화를 더 정확히 볼 수 있습니다.',
       latestStep: null,
       nextStep: null,
@@ -650,7 +650,7 @@
 
   // 골격근 감소 경고(2026-12-22 사용자 결정): 28일 간격으로 두 번 이어서 0.2 kg 넘게 줄면 울린다.
   const MUSCLE_DROP = { stepDays: 28, minKg: 0.2, lookbackDays: 7 };
-  const MUSCLE_SHARE_VERDICT = '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.';
+  const MUSCLE_SHARE_VERDICT = '빠진 체중에서 근육이 차지하는 비중이 높습니다. 최근 활동량과 단백질 섭취를 점검해 보세요.';
   const MUSCLE_DROP_VERDICT = '최근 8주 동안 골격근이 계속 줄었습니다. 활동량과 단백질 섭취를 점검해 보세요.';
 
   // series는 기간으로 자르지 않은 전체 체성분이다. 추정일은 체중에 비율을 곱한 값이라 판정에 쓰지 않는다.
@@ -714,7 +714,7 @@
         tone: consecutiveMuscleDrop ? 'warn' : 'neutral',
         verdict: consecutiveMuscleDrop
           ? MUSCLE_DROP_VERDICT
-          : '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.',
+          : '0.5 kg 이상 빠지면 구성을 나눠 보여 드립니다.',
       };
     }
 
@@ -758,7 +758,7 @@
         tone: consecutiveMuscleDrop ? 'warn' : 'neutral',
         verdict: consecutiveMuscleDrop
           ? MUSCLE_DROP_VERDICT
-          : '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.',
+          : '0.5 kg 이상 빠지면 구성을 나눠 보여 드립니다.',
       };
     }
 
@@ -778,7 +778,7 @@
     };
 
     let tone = 'ok';
-    let verdict = '체수분·글리코겐 변동이 함께 섞여 있어요. 2주 이상 추세로 지켜보세요.';
+    let verdict = '몸속 수분 변화가 함께 섞여 있습니다. 2주 이상 추세를 지켜보세요.';
     let muscleGuard = false;
     if (muscleSharePct > 25 || consecutiveMuscleDrop) {
       tone = 'warn';
@@ -786,10 +786,10 @@
       muscleGuard = true;
     } else if (fatSharePct >= 75) {
       tone = 'good';
-      verdict = '지방 위주로 잘 빠지고 있어요.';
+      verdict = '지방 위주로 잘 빠지고 있습니다.';
     } else if (fatSharePct >= 60) {
       tone = 'ok';
-      verdict = '전반적으로 양호해요. 단백질·근력 운동을 챙겨주세요.';
+      verdict = '전반적으로 좋습니다. 단백질과 근력 운동을 챙겨 주세요.';
     }
 
     return {

@@ -204,9 +204,9 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         })""")
 
     def offline_facts(self, page) -> dict:
-        """화면은 저장된 사본을 먼저 그리고, 네트워크가 안 되는 것을 안 뒤에 "오프라인 사본"을 붙인다. 붙을 때까지 기다려 읽는다."""
+        """화면은 저장된 사본을 먼저 그리고, 네트워크가 안 되는 것을 안 뒤에 "저장된 기록 표시 중"을 붙인다. 붙을 때까지 기다려 읽는다."""
         page.wait_for_function(
-            "document.querySelector('#lastSync .sync-text')?.textContent.includes('오프라인 사본')", timeout=20000)
+            "document.querySelector('#lastSync .sync-text')?.textContent.includes('저장된 기록 표시 중')", timeout=20000)
         return self.facts(page)
 
     # --- 시나리오 ---------------------------------------------------------------
@@ -219,7 +219,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.assertEqual({self.summary_url, f"{self.url}config.json"}, set(caches["gw-data-v2"]))
         self.assertTrue(any("chart.umd.js" in url for url in caches["gw-runtime-v1"]))
         online = self.facts(page)
-        self.assertNotIn("오프라인 사본", online["sync"])
+        self.assertNotIn("저장된 기록 표시 중", online["sync"])
 
         self.start_browser(offline=True)
         for path in ("", "?utm_source=homescreen", "index.html?x=1"):
@@ -269,7 +269,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         page.wait_for_function("(old) => document.getElementById('currentWeight').textContent.trim() !== old", arg=before, timeout=10000)
         facts = self.facts(page)
         self.assertTrue(facts["weight"].startswith("8"), facts)
-        self.assertNotIn("오프라인 사본", facts["sync"])
+        self.assertNotIn("저장된 기록 표시 중", facts["sync"])
         self.assertIn((data[0], 200), self.seen)
         stored = page.evaluate("async (url) => (await (await (await caches.open('gw-data-v2')).match(url)).json()).current.weightKg", self.summary_url)
         self.assertEqual(facts["weight"], f"{stored:.1f}")

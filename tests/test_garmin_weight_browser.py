@@ -264,7 +264,7 @@ def year_end_summary(every: int = 1) -> dict:
             "sync": {"status": "ok", "lastAttemptAt": stamp, "lastSuccessAt": stamp, "failedEndpoints": []}}
 
 
-WEEK_STATES = {"fast": "빠름", "ok": "적정", "flat": "정체 수준", "gain": "증가", "unknown": "측정 부족"}
+WEEK_STATES = {"fast": "빠름", "ok": "적정", "flat": "변화 적음", "gain": "증가", "unknown": "측정 부족"}
 
 
 def weekly_expectation(summary: dict) -> dict:
@@ -878,7 +878,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         """투약 상태 카드. 이름표 → 굵은 글자 → 작은 글자 순서만 보고 태그는 가리지 않는다."""
         card = page.evaluate("document.getElementById('privateBrief').innerText.replace(/\\s+/g, ' ')")
         self.assertIn("투약 상태", card)
-        self.assertEqual("기록 · 증량 점검", page.locator("#privateBrief button").text_content().strip())
+        self.assertEqual("기록 · 용량 점검", page.locator("#privateBrief button").text_content().strip())
         at = card.index("투약 상태") + len("투약 상태")
         for label, strong, notes in rows:
             for part in (label, strong):
@@ -906,14 +906,17 @@ class GarminWeightBrowserTests(unittest.TestCase):
 
         page = self.open_page("warming")
         self.assertTrue(page.locator("#predictionGuard").is_visible())
-        self.assertEqual("참고용 예측", page.locator("#predictionGuardTitle").text_content())
-        self.assertIn("추세 판단 중", page.locator("#predictionGuardText").text_content())
-        self.assertEqual("추세 판단 중", page.locator("#statusBadge").text_content().strip())
+        self.assertEqual("참고용 예상", page.locator("#predictionGuardTitle").text_content())
+        self.assertIn("추세 파악 중", page.locator("#predictionGuardText").text_content())
+        self.assertEqual("추세 파악 중", page.locator("#statusBadge").text_content().strip())
 
         page = self.open_page("longworse")
         self.assertTrue(page.locator("#predictionGuard").is_visible())
-        self.assertEqual("장기 추정", page.locator("#predictionGuardTitle").text_content())
-        self.assertIn("84일 검증 오차 1.49 kg", page.locator("#predictionGuardText").text_content())
+        self.assertEqual("장기 참고용", page.locator("#predictionGuardTitle").text_content())
+        # 겉에는 짧은 안내만 두고, 두 오차와 까닭은 상세 정보에 있다.
+        self.assertEqual("3개월 뒤 예상은 참고로만 보세요.", page.locator("#predictionGuardText").text_content())
+        self.assertIn("변화 없음 가정 1.19 kg", page.locator("#detailMae").text_content())
+        self.assertIn("변화 없음 가정)보다 오차가 컸습니다", page.locator("#detailMae").text_content())
 
     def test_weight_chart_weekly_default_and_daily_toggle(self) -> None:
         page = self.open_page("steady")
@@ -944,7 +947,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertTrue(weekly["dailyLegendHidden"])
         self.assertEqual("주간 평균", weekly["datasetLabel"])
         self.assertIn("kg", weekly["readout"])
-        self.assertEqual(["용량별", "주간", "일별 · 예측"], page.locator(".seg-btn[data-chart-mode]").all_text_contents())
+        self.assertEqual(["용량별", "주간", "일별 · 예상"], page.locator(".seg-btn[data-chart-mode]").all_text_contents())
         self.assertFalse(page.locator("#doseTab").is_visible(), "the dose tab stays hidden until the notes are open")
         self.assertEqual(["weekly"], page.evaluate(ACTIVE_TABS_JS))
         self.assertEqual(["weightRangeSlot", True], page.evaluate(RANGE_HOME_JS))
@@ -979,7 +982,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertTrue(daily["plugin"])
         self.assertFalse(daily["dailyLegendHidden"])
         self.assertEqual(daily["ds"]["추세"], daily["trendSwatch"])
-        self.assertEqual(daily["ds"]["예측"], daily["forecastSwatch"])
+        self.assertEqual(daily["ds"]["예상"], daily["forecastSwatch"])
         self.assertEqual(["rgba(0, 0, 0, 0)"] * 3, daily["lineSwatches"])
         self.assertRegex(daily["firstTick"], r"^\d{1,2}/\d{1,2}$")
 
@@ -1012,7 +1015,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertEqual(("left", "right"), (facts["yMusclePos"], facts["yFatPos"]))
         self.assertFalse(facts["estHidden"], "interpolated body comp days show estimated badge")
         self.assertRegex(facts["title"], r"^빠진 \d+\.\d kg의 구성$")
-        self.assertEqual("지방 위주로 잘 빠지고 있어요.", facts["verdict"])
+        self.assertEqual("지방 위주로 잘 빠지고 있습니다.", facts["verdict"])
         self.assertEqual("good", facts["tone"])
         self.assertTrue(facts["guardHidden"])
         self.assertFalse(facts["calcOpen"])
@@ -1056,7 +1059,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         # 일별·예측 모드에서도 선택한 시나리오가 체중 차트 예측선에 반영된다.
         page.click(".seg-btn[data-chart-mode='daily']")
         page.click(".pill-btn[data-range='all']")
-        w_end = "() => { const d = Chart.getChart(document.getElementById('weightChart')).data.datasets.find(d => d.label === '예측').data; return d[d.length - 1].y; }"
+        w_end = "() => { const d = Chart.getChart(document.getElementById('weightChart')).data.datasets.find(d => d.label === '예상').data; return d[d.length - 1].y; }"
         w_upper = "() => { const d = Chart.getChart(document.getElementById('weightChart')).data.datasets.find(d => d.label === 'ciUpper').data; return d[d.length - 1].y; }"
         self.assertAlmostEqual(scenarios["conservative"]["threeMonthWeightKg"], page.evaluate(w_end), delta=0.01)
         page.click(".pill-btn[data-range='90']")
@@ -1145,20 +1148,20 @@ class GarminWeightBrowserTests(unittest.TestCase):
 
     def test_sync_time_follows_last_successful_collection(self) -> None:
         fresh = self.sync_pill(self.open_page("steady"))
-        self.assertNotIn("수집 없음", fresh["text"])
+        self.assertNotIn("동기화 안 됨", fresh["text"])
         self.assertNotEqual(fresh["guardrail"], fresh["dot"])
         self.assertIsNone(fresh["title"])
 
         late = self.sync_pill(self.open_page("late"))
-        self.assertIn("30시간째 수집 없음", late["text"])
+        self.assertIn("30시간째 동기화 안 됨", late["text"])
         self.assertEqual(late["guardrail"], late["dot"])
-        self.assertIn("마지막 수집 성공 후 30시간", late["title"])
+        self.assertIn("마지막 동기화 뒤 30시간", late["title"])
 
     def test_partial_collection_is_marked(self) -> None:
         pill = self.sync_pill(self.open_page("partial"))
         self.assertEqual(pill["guardrail"], pill["dot"])
         self.assertIn("get_body_composition", pill["title"])
-        self.assertNotIn("수집 없음", pill["text"])
+        self.assertNotIn("동기화 안 됨", pill["text"])
         self.assertIn("일부 실패(체성분)", pill["text"])
         self.assertNotIn("get_body_composition", pill["text"])
         self.assertNotIn("일부 실패", self.sync_pill(self.open_page("steady"))["text"])
@@ -1178,17 +1181,17 @@ class GarminWeightBrowserTests(unittest.TestCase):
                            text: document.getElementById('modelAudit').textContent,
                            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
                 }""")
-                self.assertEqual(["모델", *(f"{h}일n={diag['backtestSampleCounts'][f'{h}d']}" for h in (7, 14, 28, 84))], table["head"])
+                self.assertEqual(["계산법", *(f"{h}일{diag['backtestSampleCounts'][f'{h}d']}번" for h in (7, 14, 28, 84))], table["head"])
                 labels = [row[0] for row in table["rows"]]
-                self.assertEqual("운영 · 비율 감쇠", labels[0])
-                self.assertEqual("이전 모델 · 목표 수렴", labels[1])
-                self.assertEqual(["Kalman", "변화 없음"], labels[-2:])
+                self.assertEqual("적용 중", labels[0])
+                self.assertEqual("이전 계산법", labels[1])
+                self.assertEqual(["칼만 필터", "변화 없음 가정"], labels[-2:])
                 current = [f"{diag['backtest'][h]['maeKg']:.2f}" for h in ("7d", "14d", "28d", "84d")]
                 self.assertEqual(current, table["rows"][0][1:])
                 flat = [f"{diag['modelAudit']['ewma_flat'][h]['maeKg']:.2f}" for h in ("7d", "14d", "28d", "84d")]
                 self.assertEqual(flat, table["rows"][-1][1:])
                 self.assertNotIn("우세", table["text"])
-                self.assertIn("예측은 운영 모델로 계산합니다", table["text"])
+                self.assertIn("지금 계산법으로 예상합니다", table["text"])
                 self.assertLessEqual(table["overflow"], 0)
 
     def test_short_history_shows_dashes_not_numbers(self) -> None:
@@ -1218,8 +1221,8 @@ class GarminWeightBrowserTests(unittest.TestCase):
         facts = page.evaluate("""() => {
           const chart = Chart.getChart(document.getElementById('weightChart'));
           const x = chart.scales.x;
-          const pred = chart.data.datasets.find(d => d.label === '예측').data;
-          const daily = chart.data.datasets.find(d => d.label === '실측').data;
+          const pred = chart.data.datasets.find(d => d.label === '예상').data;
+          const daily = chart.data.datasets.find(d => d.label === '측정').data;
           const perDay = (a, b) => (x.getPixelForValue(b.x) - x.getPixelForValue(a.x)) / (b.x - a.x);
           return { type: x.type, past: perDay(daily[0], daily[daily.length - 1]), future: perDay(pred[0], pred[pred.length - 1]),
                    predStep: pred[1].x - pred[0].x, span: x.max - x.min };
@@ -1269,7 +1272,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
           reloadDisabled: document.getElementById('reloadBtn').disabled,
         })""")
         self.assertEqual("1", facts["opacity"])
-        self.assertIn("차트 라이브러리를 불러오지 못했습니다", facts["notice"])
+        self.assertIn("차트를 불러오지 못했습니다", facts["notice"])
         self.assertNotEqual("–", facts["weight"])
         self.assertIs(False, facts["reloadDisabled"])
 
@@ -1285,11 +1288,11 @@ class GarminWeightBrowserTests(unittest.TestCase):
 
     def test_long_range_marker_sits_next_to_the_eta(self) -> None:
         marked = self.open_page("longworse")
-        self.assertEqual("2031/7/5 · 장기 추정", marked.text_content("#etaSub"))
+        self.assertEqual("2031/7/5 · 장기 참고용", marked.text_content("#etaSub"))
         marked.evaluate("document.getElementById('detailsPanel').open = true")
-        self.assertIn("84일 예측 오차", marked.text_content("#detailMae"))
+        self.assertIn("84일 예상 오차", marked.text_content("#detailMae"))
         plain = self.open_page("long")
-        self.assertNotIn("장기 추정", plain.text_content("#etaSub"))
+        self.assertNotIn("장기 참고용", plain.text_content("#etaSub"))
 
     def test_l3_details_and_filled_bars(self) -> None:
         page = self.open_page("long")
@@ -1370,8 +1373,8 @@ class GarminWeightBrowserTests(unittest.TestCase):
         })""")
         self.assertEqual("불러오지 못함", facts["badge"])
         self.assertEqual("서버 응답 503 · 다시 불러오기를 눌러 주세요", facts["reason"])
-        self.assertEqual("데이터를 불러오지 못했습니다(서버 응답 503).", facts["foot"])
-        self.assertEqual("로드 실패", facts["pill"])
+        self.assertEqual("기록을 불러오지 못했습니다(서버 응답 503).", facts["foot"])
+        self.assertEqual("불러오기 실패", facts["pill"])
 
         page.server["status"] = 200
         page.evaluate("window.dispatchEvent(new Event('online'))")
@@ -1384,7 +1387,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.server["status"] = 500
         page.click("#reloadBtn")
         page.wait_for_function("document.querySelector('#lastSync .sync-text').textContent.includes('새로고침 실패')", timeout=10000)
-        self.assertEqual("새로고침 실패(서버 응답 500) · 이전 자료 표시 중", page.text_content("#lastSync .sync-text"))
+        self.assertEqual("새로고침 실패(서버 응답 500) · 이전 기록 표시 중", page.text_content("#lastSync .sync-text"))
         self.assertEqual(("ready", weight), (page.evaluate("document.querySelector('.app').dataset.state"), page.text_content("#currentWeight")))
 
     def test_measurement_age_uses_the_real_date(self) -> None:
@@ -1421,12 +1424,12 @@ class GarminWeightBrowserTests(unittest.TestCase):
         facts = page.evaluate(f"""async () => {{
           const norm = {NORMALIZE_COLOR_JS};
           const chart = Chart.getChart(document.getElementById('weightChart'));
-          const index = chart.data.datasets.findIndex((d) => d.label === '실측');
+          const index = chart.data.datasets.findIndex((d) => d.label === '측정');
           const points = chart.data.datasets[index].data;
           const elements = chart.getDatasetMeta(index).data;
           const marked = points.map((p, i) => (p.limited ? i : -1)).filter((i) => i >= 0);
           const style = (i) => {{ const o = elements[i].options; return [norm(o.backgroundColor), norm(o.borderColor), o.radius]; }};
-          // 이상치 날짜로 포인터 이동 -> 상단 Readout에 '일부 반영' 표기 확인
+          // 이상치 날짜로 포인터 이동 -> 상단 Readout에 '크게 벗어난 날' 표기 확인
           const rect = chart.canvas.getBoundingClientRect();
           const px = chart.scales.x.getPixelForValue(points[marked[0]].x);
           const py = (chart.chartArea.top + chart.chartArea.bottom) / 2;
@@ -1439,7 +1442,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
             white: norm('#FFFFFF'), guardrail: norm('#D97706'),
             legend: [...document.querySelectorAll('[data-legend="limited"]')].map((n) => n.hidden),
             readout,
-            help: document.querySelector('#detailQuality .quality-row-label').title,
+            help: document.querySelector('#detailQuality .detail-note').textContent,
             count: document.querySelector('#detailQuality .quality-val').textContent,
           }};
         }}""")
@@ -1447,13 +1450,74 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertEqual([facts["white"], facts["guardrail"], 3.5], facts["markedStyle"])
         self.assertNotEqual(facts["markedStyle"], facts["plainStyle"])
         self.assertEqual([False], facts["legend"])
-        self.assertIn("일부 반영", facts["readout"])
-        self.assertIn("일부만 반영", facts["help"])
-        self.assertEqual("낮음 1", facts["count"])
+        self.assertIn("크게 벗어난 날", facts["readout"])
+        self.assertIn("0.8 kg 넘게 차이 난 날", facts["help"])
+        self.assertEqual("적음 1", facts["count"])
 
         clean = self.open_page("steady")
         clean.click(".seg-btn[data-chart-mode='daily']")
         self.assertEqual([True], clean.evaluate("[...document.querySelectorAll('[data-legend=limited]')].map((n) => n.hidden)"))
+
+    def test_stray_measurement_help_opens_by_keyboard_and_follows_the_legend(self) -> None:
+        seen = """() => { const help = document.getElementById('limitedHelp');
+          return [document.querySelector('[data-legend="limited"]').checkVisibility(), help.checkVisibility(), help.open]; }"""
+        page = self.open_page("stray", width=390)
+        self.assertEqual([False, False, False], page.evaluate(seen), "주간 탭에는 범례도 설명도 없다")
+        page.click(".seg-btn[data-chart-mode='daily']")
+        self.assertEqual([True, True, False], page.evaluate(seen))
+        summary = page.locator("#limitedHelp summary")
+        summary.focus()
+        page.keyboard.press("Enter")
+        self.assertEqual([True, True, True], page.evaluate(seen))
+        text = page.locator("#limitedHelp .calc-basis-body").inner_text()
+        for part in ("0.8 kg 넘게 차이 난 날", "0.8 kg 차이까지만 계산", "세 번 이상 이어지면", "표시하지 않고"):
+            self.assertIn(part, text)
+        page.keyboard.press("Space")
+        self.assertEqual([True, True, False], page.evaluate(seen))
+        page.keyboard.press("Enter")
+        page.click(".seg-btn[data-chart-mode='weekly']")
+        self.assertEqual([False, False], page.evaluate(seen)[:2])
+
+        # 표시된 날이 없는 자료에는 범례도 설명도 없다.
+        clean = self.open_page("steady")
+        clean.click(".seg-btn[data-chart-mode='daily']")
+        self.assertEqual([False, False, False], clean.evaluate(seen))
+
+    def test_locking_closes_the_stray_measurement_help(self) -> None:
+        case = {"summary": with_sync(stray_summary(), 2), "today": "2030-03-01",
+                "notes": [{"id": 1, "date": "2030-02-01", "title": "기록", "content": "산책"}]}
+        page = self.open_vault_page(case)
+        self.wait_for_chart(page, "weekly")
+        page.click(".seg-btn[data-chart-mode='daily']")
+        page.click("#limitedHelp summary")
+        self.assertTrue(page.evaluate("document.getElementById('limitedHelp').open"))
+        self.lock(page)
+        self.assertEqual([True, False], page.evaluate("(() => { const h = document.getElementById('limitedHelp'); return [h.hidden, h.open]; })()"))
+
+    def test_new_words_fit_a_phone_and_old_summary_texts_still_show(self) -> None:
+        """속도 값은 한 줄이다. 다음 수집 전에는 요약의 문장이 예전 것이지만 그대로 보인다."""
+        page = self.open_page("rich", width=390)
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            pace = page.evaluate("""() => { const el = document.getElementById('forecastPace'); const range = document.createRange();
+              range.selectNodeContents(el); return [el.textContent, new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size]; }""")
+            self.assertRegex(pace[0], r"^−\d\.\d\d%$")
+            self.assertEqual(1, pace[1])
+            # 목표까지 칸의 작은 글씨도 한 줄이고, 어떤 글도 카드 밖으로 나가지 않는다.
+            self.assertEqual([1, 1, 1], page.evaluate("""() => ['중간까지 11.5', '중간 목표 달성', '다음 목표 검토'].map((text) => {
+              const el = document.getElementById('toTargetSub'); const range = document.createRange(); el.textContent = text; range.selectNodeContents(el);
+              return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size; })"""))
+            self.assertLessEqual(page.evaluate("""() => { const card = document.querySelector('.forecast-card').getBoundingClientRect();
+              const range = document.createRange(); range.selectNodeContents(document.querySelector('.forecast-metrics'));
+              return range.getBoundingClientRect().right - card.right; }"""), 0)
+            self.assertEqual(0, page.evaluate("""() => { document.getElementById('modelDiagnosticsPanel').open = true;
+              const body = document.querySelector('#modelDiagnosticsPanel .accordion-body'); return body.scrollWidth - body.clientWidth; }"""))
+        old = "최근 가중 감량률 유지 (주 0.44% · 감쇠 γ=0.97)"
+        summary = json.loads(json.dumps(self.summaries["rich"]))
+        for scenario in summary["predictions"]["scenarios"].values():
+            scenario.update({"assumptionText": old, "description": old})
+        self.summaries["oldtexts"] = summary
+        self.assertEqual(old, self.open_page("oldtexts").text_content("#scenarioAssumption"))
 
     def test_band_has_no_step_between_neighbouring_weeks(self) -> None:
         page = self.open_page("years")
@@ -1462,7 +1526,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         half = page.evaluate("""() => {
           const chart = Chart.getChart(document.getElementById('weightChart'));
           const pick = (label) => chart.data.datasets.find((d) => d.label === label).data;
-          const upper = pick('ciUpper'), line = pick('예측');
+          const upper = pick('ciUpper'), line = pick('예상');
           return upper.map((p, i) => p.y - line[i].y);
         }""")
         self.assertEqual(13, len(half))
@@ -1478,7 +1542,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
       const past = pick('추세');
       return {
         min: x.min, max: x.max, width: x.width,
-        forecast: pick('예측'), band: pick('ciUpper'),
+        forecast: pick('예상'), band: pick('ciUpper'),
         firstPast: Math.min(...past), lastPast: Math.max(...past),
         ticks: x.ticks.map((t) => ({ day: window.GWAppHelpers.dayIso(t.value), label: t.label })),
         legend: [...document.querySelectorAll('[data-legend=forecast]')].map((n) => n.textContent),
@@ -1497,7 +1561,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 self.assertEqual(facts["lastPast"] + 7 * weeks, facts["max"])
                 share = (facts["max"] - facts["lastPast"]) / (facts["max"] - facts["min"])
                 self.assertLessEqual(share, 1 / 3 + 1e-9)
-                self.assertEqual([f"예측 · {weeks}주"], facts["legend"])
+                self.assertEqual([f"예상 · {weeks}주"], facts["legend"])
 
     def test_ticks_sit_on_calendar_boundaries_and_carry_the_year(self) -> None:
         for width in (1440, 390):
@@ -1589,7 +1653,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         unavailable = "document.querySelector('.app').dataset.chart === 'unavailable'"
         page = self.open_page("steady", intercept=[("https://cdn.jsdelivr.net/npm/**", chart_library)], expect_chart=False)
         page.wait_for_function(unavailable, timeout=10000)
-        self.assertIn("차트 라이브러리를 불러오지 못했습니다", page.text_content("#chartNotice"))
+        self.assertIn("차트를 불러오지 못했습니다", page.text_content("#chartNotice"))
         first = cdn["requests"]
         self.assertGreaterEqual(first, 1)
 
@@ -1658,7 +1722,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.click(".pill-btn[data-range='all']")
         self.assertIn("전체 기간", page.evaluate(label))
         page.click(".seg-btn[data-chart-mode='daily']")
-        self.assertIn("일별 체중 추이 및 예측 차트", page.evaluate(label))
+        self.assertIn("일별 체중 추이와 예상 차트", page.evaluate(label))
 
         still = self.open_page("rich", reduced_motion="reduce")
         anims = still.evaluate("""() => ['weightChart', 'bodyCompChart', 'forecastChart']
@@ -1673,9 +1737,9 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.server["payload"] = applied
         page.click("#reloadBtn")
         page.wait_for_function("document.getElementById('etaSub').textContent.includes('추세 기준')", timeout=10000)
-        self.assertEqual(("감량 추세 아님", "장기 추세 기준"), (page.text_content("#etaValue"), page.text_content("#etaSub")))
+        self.assertEqual(("감량 추세 아님", "4~8주 추세 기준"), (page.text_content("#etaValue"), page.text_content("#etaSub")))
 
-        for blended, expected in ((-0.12, "6/29 · 장기 추세 기준"), (0.2, "6/29")):
+        for blended, expected in ((-0.12, "6/29 · 4~8주 추세 기준"), (0.2, "6/29")):
             against = patched(applied, eta=(120, "2030-06-29"), long_range="ok", blended=blended)
             page.server["payload"] = against
             page.click("#reloadBtn")
@@ -1805,7 +1869,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertIn("20mg 펜 30클릭", now)
         self.assertEqual(4, page.locator(".private-log-checks li").count())
         self.assertEqual(2, page.locator(".private-log-periods tr").count(), "header and one period")
-        self.assertEqual(["용량", "시작", "증량 폭", "메모"], page.locator(".private-log-periods th").all_text_contents())
+        self.assertEqual(["용량", "시작", "용량 변화", "메모"], page.locator(".private-log-periods th").all_text_contents())
         self.assertEqual(10, page.locator(".private-log-item").count())
         self.assertNotIn("단계:", page.text_content(".private-log-periods"))
 
@@ -1886,7 +1950,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertEqual("마지막 측정 5일 전", facts["last"])
         self.assertEqual([facts["guardBg"], facts["guardText"]], facts["tag"])
         self.assertEqual(facts["secondary"], facts["number"])
-        self.assertEqual("마지막 체중 측정(2/24) 뒤 5일이 지났습니다. 새 측정이 들어올 때까지 추세는 그날 값에 머뭅니다.", facts["headline"])
+        self.assertEqual("마지막 측정(2/24) 뒤 5일이 지났습니다. 새로 재기 전까지 추세는 그날 값에 머뭅니다.", facts["headline"])
         fresh = self.open_page("steady").evaluate(f"""() => {{
           const norm = {NORMALIZE_COLOR_JS};
           return [document.querySelector('.hero').dataset.stale, norm(getComputedStyle(document.querySelector('.hero-weight-num')).color),
@@ -1921,7 +1985,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.wait_for_selector("#privateBrief:not([hidden])", timeout=20000)
         self.assert_status_card(page, [
             ("다음 투약", "3월 5일(화) · 4일 뒤", ["2.5mg · 30클릭"]),
-            ("증량 조건", "증량을 고려할 때입니다", ["3mg", "36클릭"]),
+            ("용량 올릴 조건", "용량 올리기를 고려할 때입니다", ["3mg", "36클릭"]),
             ("펜", "7회분 남음", ["3월 28일(목)까지 사용 · 210클릭 남음"]),
         ])
         # PC에서는 체중 추이 카드의 오른쪽에 있다.
@@ -2275,7 +2339,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.wait_for_chart(page, "dose")
         self.assertEqual("84.4", page.text_content("#currentWeight").strip())
         self.assertTrue(page.text_content("#doseTotal").strip().endswith("→ 84.4 kg"))
-        for mode, label in (("daily", "실측"), ("weekly", "이번 주 평균")):
+        for mode, label in (("daily", "측정"), ("weekly", "이번 주 평균")):
             with self.subTest(mode=mode):
                 page.click(f".seg-btn[data-chart-mode='{mode}']")
                 self.wait_for_chart(page, mode)
@@ -2308,7 +2372,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assert_dose_texts(page, expected)
         self.assert_status_card(page, [
             ("다음 투약", "3월 16일(토) · 5일 뒤", ["2.5mg · 20클릭"]),
-            ("증량 조건", "4개 중 2개 충족", ["남은 조건: 정체 3주, 현재 용량 4주 이상(3월 23일부터)"]),
+            ("용량 올릴 조건", "4개 중 2개 충족", ["남은 조건: 정체 3주, 현재 용량 4주 이상(3월 23일부터)"]),
             ("펜", "9회분 남음", ["3월 25일(월)까지 사용 · 180클릭 남음"]),
         ])
         for width, height in ((390, 844), (1280, 900)):
@@ -2317,7 +2381,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 self.assert_chart_in_first_screen(page)
                 canvas = page.evaluate(CANVAS_TEXT_JS)
                 self.assertEqual(([], []), (canvas["overlaps"], canvas["outside"]))
-        self.assertEqual({"다음 투약": [False, False], "증량 조건": [False, False], "펜": [False, False]}, self.status_tones(page))
+        self.assertEqual({"다음 투약": [False, False], "용량 올릴 조건": [False, False], "펜": [False, False]}, self.status_tones(page))
 
         # 투약일과 펜 기한이 지나면 그 두 줄만 경고색이다.
         self.lock(page)
@@ -2326,10 +2390,10 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.wait_for_selector("#privateBrief:not([hidden])", timeout=10000)
         self.assert_status_card(page, [
             ("다음 투약", "3월 16일(토) · 16일 지남", ["2.5mg · 20클릭"]),
-            ("증량 조건", "4개 중", []),
+            ("용량 올릴 조건", "4개 중", []),
             ("펜", "사용 기한 지남", ["기한 3월 25일(월) · 9회분(180클릭) 남음"]),
         ])
-        self.assertEqual({"다음 투약": [True, True], "증량 조건": [False, False], "펜": [True, True]}, self.status_tones(page))
+        self.assertEqual({"다음 투약": [True, True], "용량 올릴 조건": [False, False], "펜": [True, True]}, self.status_tones(page))
 
     def test_eight_dose_periods_fit_every_width(self) -> None:
         expected = dose_expectation(self.late_case())
@@ -2380,15 +2444,15 @@ class GarminWeightBrowserTests(unittest.TestCase):
     def test_phone_sync_line_hides_only_the_extras(self) -> None:
         page = self.open_page("late", width=390)
         phone = page.evaluate(SYNC_SEEN_JS)
-        self.assertNotIn("동기화", phone["text"])
+        self.assertNotIn("동기화", phone["text"].replace("동기화 안 됨", ""))
         self.assertNotRegex(phone["text"], r"측정 \d+/\d+일")
-        self.assertIn("30시간째 수집 없음", phone["text"])
+        self.assertIn("30시간째 동기화 안 됨", phone["text"])
         self.assertLessEqual(phone["overflow"], 0)
         page.set_viewport_size({"width": 1280, "height": 900})
         desktop = page.evaluate("document.querySelector('#lastSync .sync-text').innerText")
         self.assertIn("동기화", desktop)
         self.assertRegex(desktop, r"측정 \d+/\d+일")
-        self.assertIn("30시간째 수집 없음", desktop)
+        self.assertIn("30시간째 동기화 안 됨", desktop)
 
     def test_phone_sync_line_keeps_the_time_on_one_line_and_names_low_coverage(self) -> None:
         for fixture, low in (("yearend", None), ("sparse", "측정 15/30일")):
@@ -2557,9 +2621,9 @@ class GarminWeightBrowserTests(unittest.TestCase):
             ],
         )
         self.assertFalse(page.locator("#heroCheckpointPin").is_hidden())
-        self.assertEqual("1차 78.0kg", page.text_content("#heroCheckpointLabel").strip())
+        self.assertEqual("중간 목표 78.0kg", page.text_content("#heroCheckpointLabel").strip())
         self.assertEqual("false", page.locator("#heroCheckpointPin").get_attribute("data-reached"))
-        self.assertIn("1차까지", page.text_content("#toTargetSub"))
+        self.assertIn("중간까지", page.text_content("#toTargetSub"))
         self.assertEqual("5% 달성", page.text_content("#insightTag").strip())
         steps = page.locator("#milestoneSteps .milestone-step")
         self.assertEqual(5, steps.count())
@@ -2578,7 +2642,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
                 ("**/garmin-weight/config.json*", lambda r: r.fulfill(json=cfg)),
             ],
         )
-        self.assertEqual("증량 주의", page2.text_content("#insightTag").strip())
+        self.assertEqual("체중 증가 주의", page2.text_content("#insightTag").strip())
         self.assertIn("늘고 있어", page2.text_content("#insightHeadline") + " " + page2.text_content("#insightLines"))
         self.assertFalse(page2.locator("#milestoneSteps").is_hidden())
 
@@ -2605,7 +2669,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         )
         expected_rem = stale_summary["current"]["weightEwmaKg"] - 72.0
         self.assertEqual(f"{expected_rem:.1f} kg", page.text_content("#toTarget").strip())
-        self.assertIn("1차까지", page.text_content("#toTargetSub"))
+        self.assertIn("중간까지", page.text_content("#toTargetSub"))
         self.assertNotEqual("–", page.text_content("#bmiValue").strip())
         self.assertNotEqual("", page.text_content("#bmiLabel").strip())
         self.assertEqual("목표 72.0 kg", page.text_content("#heroProgressTarget").strip())
@@ -2722,7 +2786,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertEqual(3, facts["anchors"])
         self.assertEqual("12", facts["visceral"], "옛 기록의 내장지방을 지금 값으로 쓰지 않는다")
         self.assertRegex(facts["title"], r"^빠진 \d+\.\d kg의 구성$")
-        self.assertEqual("지방 위주로 잘 빠지고 있어요.", facts["verdict"])
+        self.assertEqual("지방 위주로 잘 빠지고 있습니다.", facts["verdict"])
         self.assertFalse(facts["guard"])
 
         # 원본과 총감량이 같다(둘 다 추세 체중). 인바디 카드의 이전 측정 표는 그대로다.

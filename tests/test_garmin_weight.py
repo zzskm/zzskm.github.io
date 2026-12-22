@@ -64,7 +64,7 @@ class GarminWeightTests(unittest.TestCase):
 
         confidence = summary["modelDiagnostics"]["confidence"]
         self.assertEqual("low", confidence["level"])
-        self.assertEqual("추세 판단 중 (10/14일)", confidence["reasons"][0])
+        self.assertEqual("추세 파악 중 (10/14일)", confidence["reasons"][0])
 
     def test_build_summary_uses_blend_once_history_is_long_enough(self) -> None:
         rows = [
@@ -82,7 +82,7 @@ class GarminWeightTests(unittest.TestCase):
         trend = summary["modelDiagnostics"]["trend"]
         self.assertEqual("losing", trend["direction"])
         self.assertEqual("recency_weighted_ratio", trend["rateSource"])
-        self.assertFalse(any(r.startswith("추세 판단 중") for r in summary["modelDiagnostics"]["confidence"]["reasons"]))
+        self.assertFalse(any(r.startswith("추세 파악 중") for r in summary["modelDiagnostics"]["confidence"]["reasons"]))
 
         legacy = sync_garmin.build_summary(rows, {"targetWeightKg": 75, "features": {"ratioDampingForecast": False}})
         self.assertEqual("multi_window_blend", legacy["rolling"]["lossRateDetail"]["rateSource"])
@@ -678,15 +678,15 @@ class ForecastCurveTests(unittest.TestCase):
         """M9(legacy 모드): 활동 기록이 있으면 회당 kcal로, 일일 요약만 있으면 하루 활동량 비율로 시나리오를 만든다."""
         legacy_cfg = {"targetWeightKg": 80, "features": {"ratioDampingForecast": False}}
         summary = sync_garmin.build_summary(_m5_rows(), legacy_cfg)
-        self.assertIn("회당 ~350kcal", summary["predictions"]["scenarios"]["optimistic"]["description"])
+        self.assertIn("1회 약 350kcal", summary["predictions"]["scenarios"]["optimistic"]["description"])
         self.assertEqual(700.0, summary["predictions"]["scenarios"]["optimistic"]["weeklyKcalDelta"])
 
         intensity_only = [{**row, "activity_count": 0, "exercise_source": "intensity", "exercise_calories": 300}
                           for row in _m5_rows()]
         summary = sync_garmin.build_summary(intensity_only, legacy_cfg)
         description = summary["predictions"]["scenarios"]["optimistic"]["description"]
-        self.assertIn("하루 활동량 +30%", description)
-        self.assertNotIn("회당", description)
+        self.assertIn("하루 활동량이 지금보다 +30%", description)
+        self.assertNotIn("1회", description)
 
     def test_body_fat_tier_has_hysteresis(self) -> None:
         """M9: 30% 경계 근처의 측정이 7,700/8,000을 오가지 않는다(±0.5%p)."""
@@ -777,7 +777,7 @@ class DisplayConsistencyTests(unittest.TestCase):
         self.assertEqual([2, 2, 3, 3, 4, 4, 5, 5], scores)
         self.assertEqual("high", classify(80.0, 24, 0.3, backtest)["level"])
         self.assertEqual("medium", classify(77.0, 23, 0.3, backtest)["level"])
-        self.assertIn("최근 측정일 수 부족", classify(77.0, 23, 0.3, backtest)["reasons"])
+        self.assertIn("최근 30일 중 잰 날이 24일 미만", classify(77.0, 23, 0.3, backtest)["reasons"])
         self.assertEqual([], classify(80.0, 24, 0.3, backtest)["reasons"])
 
     def test_long_range_marker_compares_the_84_day_error_with_no_change(self) -> None:
@@ -1657,7 +1657,7 @@ class MeasurementGapTests(unittest.TestCase):
         # 예전에는 15일의 평평한 꼬리가 14일 창을 채워 정체로 나왔다.
         self.assertFalse(summary["plateau"]["detected"])
         self.assertNotIn(summary["insight"]["state"], ("plateau_after_loss", "plateau_no_loss"))
-        self.assertNotIn("평평", " ".join(summary["insight"]["lines"]))
+        self.assertNotIn("변화가 거의 없", " ".join(summary["insight"]["lines"]))
 
     def test_plateau_length_stops_at_the_last_measurement(self) -> None:
         measured = sync_garmin.build_summary(_series_rows([84.0] * 40 + [None]), self.CONFIG)
@@ -1665,7 +1665,7 @@ class MeasurementGapTests(unittest.TestCase):
         self.assertTrue(gap["plateau"]["detected"])
         self.assertEqual(measured["plateau"]["durationDays"], gap["plateau"]["durationDays"])
         self.assertEqual(measured["plateau"]["startDate"], gap["plateau"]["startDate"])
-        self.assertIn(f"마지막 측정까지 {gap['plateau']['durationDays']}일 동안 체중 추세가 평평했습니다", " ".join(gap["insight"]["lines"]))
+        self.assertIn(f"마지막 측정까지 {gap['plateau']['durationDays']}일 동안 체중 추세에 변화가 거의 없었습니다", " ".join(gap["insight"]["lines"]))
 
     def test_stale_measurement_is_the_headline(self) -> None:
         base = [84.0] * 40
@@ -1673,7 +1673,7 @@ class MeasurementGapTests(unittest.TestCase):
         self.assertFalse(two["stale"])
         three = sync_garmin.build_summary(_series_rows(base + [84.6, None, None, None]), self.CONFIG)["insight"]
         self.assertTrue(three["stale"])
-        self.assertTrue(three["headline"].startswith("마지막 체중 측정(2/10) 뒤 3일이 지났습니다"), three["headline"])
+        self.assertTrue(three["headline"].startswith("마지막 측정(2/10) 뒤 3일이 지났습니다"), three["headline"])
         self.assertEqual(three["headline"], three["lines"][0])
         self.assertTrue(any(line.startswith("최근 측정(2/10) 84.6kg이지만") for line in three["lines"][1:]))
 
@@ -1773,7 +1773,7 @@ class RatioDampingAndBodyCompTests(unittest.TestCase):
             normal["base"]["weekly_loss_pct"],
             normal["conservative"]["weekly_loss_pct"],
         ))
-        self.assertEqual(("낙관", "기준", "보수"), (
+        self.assertEqual(("낙관", "기본", "신중"), (
             normal["optimistic"]["label"],
             normal["base"]["label"],
             normal["conservative"]["label"],

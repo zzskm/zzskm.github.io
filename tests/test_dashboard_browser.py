@@ -350,7 +350,7 @@ class DashboardBrowserTests(unittest.TestCase):
     def test_weight_chart_forecast_window_is_two_weeks(self):
         from playwright.sync_api import expect
         page,errors=self.open_page()
-        expect(page.locator('#chart-caption')).to_have_text('과거 30일 · 향후 2주 예측')
+        expect(page.locator('#chart-caption')).to_have_text('과거 30일 · 앞으로 2주 예상')
         expect(page.locator('#weight-quarter')).to_have_text('85.1 kg')
         # The published three-month summary remains; only the visualized points are trimmed.
         self.assertIn('2026-11-11',page.locator('#weight-chart').get_attribute('aria-label'))
@@ -358,7 +358,7 @@ class DashboardBrowserTests(unittest.TestCase):
         self.assertNotIn('2027-01-21',page.locator('#weight-chart').get_attribute('aria-label'))
         expect(page.locator('.chart-band')).to_have_count(1)
         page.locator('[data-days="60"]').click()
-        expect(page.locator('#chart-caption')).to_have_text('과거 60일 · 향후 2주 예측')
+        expect(page.locator('#chart-caption')).to_have_text('과거 60일 · 앞으로 2주 예상')
         self.assertEqual(errors,[])
 
     def test_entire_dashboard_stays_light_under_dark_os(self):
@@ -462,14 +462,14 @@ class DashboardBrowserTests(unittest.TestCase):
         expect(page.locator('.chart-prediction')).to_have_count(1)
         page.route('**/garmin-weight/data/summary.json',lambda r:r.fulfill(status=503))
         page.locator('#weight-refresh').click()
-        expect(page.locator('#weight-status')).to_contain_text('마지막으로 받은 자료')
+        expect(page.locator('#weight-status')).to_contain_text('이전 기록 표시 중')
         expect(page.locator('.chart-prediction')).to_have_count(1)
         page.route('**/garmin-weight/data/summary.json',lambda r:r.fulfill(json={
             'current':{'weightKg':84},'series':{'daily':[{'date':'2026-10-28','valueKg':84}]},
             'predictions':{'oneMonthWeightKg':80},'modelDiagnostics':{'trend':{'predictionEnabled':False,'disabledReason':'측정일 부족'}}}))
         page.locator('#weight-refresh').click()
-        expect(page.locator('#weight-prediction-note')).to_have_text('예측 보류 · 측정일 부족')
-        expect(page.locator('#weight-month')).to_have_text('예측 보류')
+        expect(page.locator('#weight-prediction-note')).to_have_text('예상 보류 · 측정일 부족')
+        expect(page.locator('#weight-month')).to_have_text('예상 보류')
         expect(page.locator('.chart-prediction')).to_have_count(0)
         expect(page.locator('.chart-dot')).to_have_count(1)
         self.assertEqual(errors,[])
@@ -479,8 +479,8 @@ class DashboardBrowserTests(unittest.TestCase):
         from playwright.sync_api import expect
         page,errors=self.open_page()
         note=page.locator('#weight-prediction-note')
-        expect(note).to_contain_text('최근 측정과 2주 예측 신뢰도 낮음')
-        expect(note).not_to_contain_text('장기 추정')  # longRange가 없는 예전 요약
+        expect(note).to_contain_text('2주 예상 신뢰도 낮음')
+        expect(note).not_to_contain_text('3개월 뒤 예상')  # longRange가 없는 예전 요약
 
         def summary(status):
             return {'generatedAt':T.isoformat(),'current':{'weightKg':84,'weightDate':'2026-10-28'},
@@ -494,16 +494,16 @@ class DashboardBrowserTests(unittest.TestCase):
             page.route('**/garmin-weight/data/summary.json',lambda r:r.fulfill(json=payload))
             page.locator('#weight-refresh').click()
 
-        for status,phrase in (('worse_than_flat',"84일 검증에서 '변화 없음' 가정보다 오차가 큼"),('unverified','84일 검증 표본 부족')):
+        for status,phrase in (('worse_than_flat',"84일 비교에서 '변화 없음' 가정보다 오차가 큼"),('unverified','84일 비교 기록 부족')):
             with self.subTest(status=status):
                 serve(status)
                 expect(note).to_contain_text('신뢰도 높음')
-                expect(note).to_contain_text(f'3개월 값은 장기 추정입니다({phrase})')
+                expect(note).to_contain_text(f'3개월 뒤 예상은 참고로만 보세요({phrase})')
                 expect(note).to_have_class(re.compile(r'\bis-caution\b'))
                 expect(page.locator('#weight-quarter')).to_have_text('82.0 kg')
         serve('ok')
         expect(note).to_contain_text('신뢰도 높음')
-        expect(note).not_to_contain_text('장기 추정')
+        expect(note).not_to_contain_text('3개월 뒤 예상')
         expect(note).not_to_have_class(re.compile(r'\bis-caution\b'))
         self.assertEqual(errors,[])
 
@@ -512,7 +512,7 @@ class DashboardBrowserTests(unittest.TestCase):
         from playwright.sync_api import expect
         page,errors=self.open_page()
         expect(page.locator('meta[name="robots"]')).to_have_attribute('content','noindex')
-        expect(page.locator('#weight-status')).to_contain_text('자료 생성')  # sync 블록이 없는 예전 요약
+        expect(page.locator('#weight-status')).to_contain_text('기록 정리')  # sync 블록이 없는 예전 요약
 
         def serve(**changes):
             payload={'generatedAt':T.isoformat(),'current':{'weightKg':84.26,'weightDate':'2026-10-28'},
@@ -556,18 +556,18 @@ class DashboardBrowserTests(unittest.TestCase):
 
         # 보류 사유는 내부 코드가 아니라 문장으로 나온다.
         serve(modelDiagnostics={'trend':{'predictionEnabled':False,'disabledReason':'insufficient_data'}})
-        expect(page.locator('#weight-prediction-note')).to_have_text('예측 보류 · 예측에 필요한 자료가 부족합니다.')
+        expect(page.locator('#weight-prediction-note')).to_have_text('예상 보류 · 예상에 필요한 기록이 부족합니다.')
         serve(modelDiagnostics={'trend':{'predictionEnabled':False,'disabledReason':'some_new_code'}})
-        expect(page.locator('#weight-prediction-note')).to_have_text('예측 보류 · 예측에 필요한 자료가 부족합니다.')
+        expect(page.locator('#weight-prediction-note')).to_have_text('예상 보류 · 예상에 필요한 기록이 부족합니다.')
 
         # 마지막 수집 성공이 24시간을 넘으면 알린다. 요약을 만든 시각이 아니라 수집 시각을 본다.
         status=page.locator('#weight-status')
         serve(sync={'lastSuccessAt':(T-dt.timedelta(hours=2)).isoformat()})
         expect(status).to_contain_text('동기화')
-        expect(status).not_to_contain_text('수집 없음')
+        expect(status).not_to_contain_text('동기화 안 됨')
         expect(status).not_to_have_class(re.compile(r'\bis-caution\b'))
         serve(sync={'lastSuccessAt':(T-dt.timedelta(hours=30)).isoformat()})
-        expect(status).to_contain_text('30시간째 수집 없음')
+        expect(status).to_contain_text('30시간째 동기화 안 됨')
         expect(status).to_have_class(re.compile(r'\bis-caution\b'))
         self.assertEqual(errors,[])
 
@@ -736,7 +736,7 @@ class DashboardBrowserTests(unittest.TestCase):
         expect(page.locator('#weight-month')).to_have_text('80.9 kg')
         expect(page.locator('#weight-quarter')).to_have_text('78.8 kg')
         expect(page.locator('#weight-forecast-caveat')).to_be_visible()
-        expect(page.locator('#weight-forecast-caveat')).to_have_text('2주 예측 신뢰도 높음 · 3개월 값은 장기 추정')
+        expect(page.locator('#weight-forecast-caveat')).to_have_text('2주 예상 신뢰도 높음 · 3개월 뒤는 참고용')
 
         # 구간이 3개 이하면 "앞의 n개 구간" 줄이 없다. 투약 전은 구간 수에 넣지 않는다.
         server['private'] = self.seal_notes(dose_notes(DOSE_PLAN[:1]))
@@ -754,9 +754,9 @@ class DashboardBrowserTests(unittest.TestCase):
             with self.subTest(days=days):
                 page.locator(f'[data-days="{days}"]').click()
                 self.assert_range_view(page, days)
-                expect(page.locator('#chart-caption')).to_have_text(f'과거 {days}일 · 향후 2주 예측')
+                expect(page.locator('#chart-caption')).to_have_text(f'과거 {days}일 · 앞으로 2주 예상')
                 expect(page.locator('#weight-period')).to_be_visible()
-                expect(page.locator('#weight-prediction-note')).to_contain_text('3개월 값은 장기 추정입니다(84일 검증 표본 부족)')
+                expect(page.locator('#weight-prediction-note')).to_contain_text('3개월 뒤 예상은 참고로만 보세요(84일 비교 기록 부족)')
         page.locator('[data-view="dose"]').click()
         self.assert_dose_view(page)
         expect(page.locator('#weight-dose-now')).to_have_text(DOSE_NOW)
@@ -864,12 +864,12 @@ class DashboardBrowserTests(unittest.TestCase):
                 expect(page.locator('[data-view="dose"]')).to_be_hidden()
                 if touched:
                     page.locator('#weight-prediction-toggle').click()
-                    expect(page.locator('#weight-prediction-toggle')).to_have_text('예측 꺼짐')
+                    expect(page.locator('#weight-prediction-toggle')).to_have_text('예상 꺼짐')
                 held[0].fulfill(json=self.seal_notes(dose_notes()))
                 expect(page.locator('[data-view="dose"]')).to_be_visible()
                 if touched:
                     self.assert_range_view(page, 30)
-                    expect(page.locator('#weight-prediction-toggle')).to_have_text('예측 꺼짐')
+                    expect(page.locator('#weight-prediction-toggle')).to_have_text('예상 꺼짐')
                 else:
                     self.assert_dose_view(page)
                 self.assertEqual(errors, [])
@@ -943,7 +943,7 @@ class DashboardBrowserTests(unittest.TestCase):
                 expect(page.locator('#weight-goal-pct')).to_contain_text(f'{round(ratio * 100)}%')
                 page.wait_for_function(f'bars => Math.abs(({BAR_RATIO})(bars) - {ratio}) < .01', arg=['#weight-goal-bar', '#weight-goal-fill'], timeout=5000)
                 if ewma == 91.4:
-                    expect(page.locator('#weight-goal-note')).to_have_text('1차까지 5.4 kg · −5%(91.2 kg)까지 0.2 kg')
+                    expect(page.locator('#weight-goal-note')).to_have_text('중간 목표까지 5.4 kg · −5%(91.2 kg)까지 0.2 kg')
                 elif ewma == 84.0:
                     expect(page.locator('#weight-goal-note')).to_contain_text('목표까지 6.0 kg')
         # 같은 .progress를 쓰는 근무 막대는 그대로다. 08:37–18:30 가운데 18:00.
@@ -1091,8 +1091,8 @@ class DashboardBrowserTests(unittest.TestCase):
         expect(page.locator('#weight-goal-start')).to_have_text('시작 85.0 kg')
         expect(page.locator('#weight-goal-end')).to_have_text('목표 72.0 kg')
         expect(page.locator('#weight-goal-pin')).to_be_visible()
-        expect(page.locator('#weight-goal-pin-label')).to_have_text(re.compile(r'^1차 78\.0 ?kg$'))
-        expect(page.locator('#weight-goal-note')).to_contain_text('1차까지 2.0 kg')
+        expect(page.locator('#weight-goal-pin-label')).to_have_text(re.compile(r'^중간 목표 78\.0 ?kg$'))
+        expect(page.locator('#weight-goal-note')).to_contain_text('중간 목표까지 2.0 kg')
         expect(page.locator('#weight-goal')).to_be_hidden()  # 목표는 진행 막대에 이미 있다
         self.assert_range_view(page, 30)
         expect(page.locator('[data-view="dose"]')).to_be_hidden()

@@ -274,7 +274,7 @@ test('인바디 체크포인트 분석: 1회차 기준, 감량 품질 판정, 3�
   assert.equal(one.latest.weightKg, 84);
   assert.equal(one.latest.bodyFatKg, 30.2);
   assert.equal(one.sinceFirst, null);
-  assert.equal(one.verdict.label, '1회차 기준');
+  assert.equal(one.verdict.label, '첫 측정');
 
   // 2회차: 체중 -3.0kg, 체지방 -3.0kg, 골격근 +0.1kg → 근육 유지 · 지방 감량
   const secondNote = { id: 2, date: iso(28), title: '인바디', content: '체중 81.0kg / 골격근 30.3kg / 체지방 27.2kg / 내장지방 12' };
@@ -296,7 +296,7 @@ test('인바디 체크포인트 분석: 1회차 기준, 감량 품질 판정, 3�
   assert.equal(three.sinceFirst.weightDeltaKg, -5);
   assert.equal(three.sinceFirst.muscleDeltaKg, -1.7);
   assert.ok(three.sinceFirst.muscleSharePct > 25);
-  assert.equal(three.verdict.label, '근손실 주의');
+  assert.equal(three.verdict.label, '근육 감소 주의');
   assert.equal(three.verdict.tone, 'warn');
   assert.equal(three.sincePrev.weightDeltaKg, -2);
   assert.equal(three.sincePrev.muscleDeltaKg, -1.8);

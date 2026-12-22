@@ -6,19 +6,19 @@
   <title>체중 대시보드</title>
   <!-- 공개 저장소·Pages라 누구나 볼 수 있다. 검색 노출만 막는다(2026-11-25 사용자 결정). -->
   <meta name="robots" content="noindex" />
-  <link rel="icon" href="./icons/icon.svg?v=b588789ad9" type="image/svg+xml" />
-  <link rel="icon" href="./icons/icon-192.png?v=b588789ad9" type="image/png" sizes="192x192" />
+  <link rel="icon" href="./icons/icon.svg?v=230646215d" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png?v=230646215d" type="image/png" sizes="192x192" />
   <!-- iOS 홈 화면 아이콘은 PNG만 쓴다. -->
-  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=b588789ad9" sizes="180x180" />
-  <link rel="manifest" href="./manifest.webmanifest?v=b588789ad9" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png?v=230646215d" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest?v=230646215d" />
   <meta name="theme-color" content="#F7F8FA" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="체중" />
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" rel="stylesheet" media="print" onload="this.media='all'" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous" />
   <link rel="stylesheet" href="../vault/vault.css?v=910eb28802" />
-  <link rel="stylesheet" href="./tokens.css?v=b588789ad9" />
-  <link rel="stylesheet" href="./style.css?v=b588789ad9" />
+  <link rel="stylesheet" href="./tokens.css?v=230646215d" />
+  <link rel="stylesheet" href="./style.css?v=230646215d" />
 </head>
 <body>
   <div class="app" data-state="loading">
@@ -112,14 +112,14 @@
       <div class="l2-grid">
         <div class="l2-col-trend">
           <!-- 용량별 보기 시작 -->
-          <!-- L2 좌 1: 체중 추이 (용량별 / 주간 / 일별·예측). 용량별 탭은 비공개 기록을 연 뒤에만 보인다. -->
+          <!-- L2 좌 1: 체중 추이 (용량별 / 주간 / 일별·예상). 용량별 탭은 비공개 기록을 연 뒤에만 보인다. -->
           <section class="card weight-trend-card" id="weightTrendCard" data-dose="off">
             <div class="card-head">
               <h2 class="card-title">체중 추이</h2>
               <div class="seg" role="group" aria-label="체중 차트 보기">
                 <button class="seg-btn" id="doseTab" data-chart-mode="dose" type="button" aria-pressed="false" hidden>용량별</button>
                 <button class="seg-btn is-active" data-chart-mode="weekly" type="button" aria-pressed="true">주간</button>
-                <button class="seg-btn" data-chart-mode="daily" type="button" aria-pressed="false">일별 · 예측</button>
+                <button class="seg-btn" data-chart-mode="daily" type="button" aria-pressed="false">일별 · 예상</button>
               </div>
             </div>
 
@@ -139,11 +139,11 @@
                 </div>
               </div>
               <div class="inline-legend" id="weightDailyLegend" hidden>
-                <span class="legend-item"><span class="legend-swatch legend-swatch--actual"></span>실측</span>
+                <span class="legend-item"><span class="legend-swatch legend-swatch--actual"></span>측정</span>
                 <span class="legend-item"><span class="legend-swatch legend-swatch--trend"></span>추세</span>
-                <span class="legend-item"><span class="legend-swatch legend-swatch--forecast"></span><span data-legend="forecast">예측</span></span>
+                <span class="legend-item"><span class="legend-swatch legend-swatch--forecast"></span><span data-legend="forecast">예상</span></span>
                 <span class="legend-item"><span class="legend-swatch legend-swatch--target"></span>목표</span>
-                <span class="legend-item" data-legend="limited" hidden title="추세에서 0.8 kg 넘게 벗어난 측정은 추세에 일부만 반영합니다"><span class="legend-swatch legend-swatch--limited"></span>일부 반영</span>
+                <span class="legend-item" data-legend="limited" hidden><span class="legend-swatch legend-swatch--limited"></span>크게 벗어난 날</span>
               </div>
             </div>
 
@@ -152,6 +152,14 @@
               <canvas id="weightChart" aria-label="체중 추이 차트" role="img"></canvas>
               <p class="chart-notice" id="chartNotice" role="status" hidden></p>
             </div>
+            <!-- 일별 차트에 이 점이 있을 때만 app.js가 보인다. -->
+            <details class="calc-basis" id="limitedHelp" hidden>
+              <summary class="calc-basis-summary">‘크게 벗어난 날’이란?</summary>
+              <div class="calc-basis-body">
+                <p>추세와 0.8 kg 넘게 차이 난 날입니다. 하루 값에 추세가 크게 흔들리지 않도록 0.8 kg 차이까지만 계산에 넣습니다.</p>
+                <p>같은 방향으로 세 번 이상 이어지면 실제 변화로 봅니다. 세 번째부터는 표시하지 않고 잰 값을 그대로 계산에 넣습니다.</p>
+              </div>
+            </details>
             <ul class="dose-list" id="doseList" role="list" aria-label="용량 구간별 체중 변화" hidden></ul>
           </section>
           <!-- 용량별 보기 끝 -->
@@ -161,13 +169,13 @@
           <!-- L2 우 1: 투약 상태 (잠금을 푼 동안에만 private-log.js가 채운다) -->
           <section class="card private-brief" id="privateBrief" hidden aria-label="투약 상태"></section>
 
-          <!-- L2 우 2: 마일스톤 & 측정 공백 인사이트 -->
-          <section class="card insight-card" id="insightCard" hidden aria-label="감량 인사이트">
-            <span class="status-badge status-badge--primary" id="insightTag">마일스톤</span>
+          <!-- L2 우 2: 단계 목표 & 측정 공백 안내 -->
+          <section class="card insight-card" id="insightCard" hidden aria-label="감량 안내">
+            <span class="status-badge status-badge--primary" id="insightTag">단계 목표</span>
             <div class="insight-body">
               <p class="insight-headline" id="insightHeadline"></p>
               <p class="insight-lines" id="insightLines"></p>
-              <div class="milestone-steps" id="milestoneSteps" hidden aria-label="목표 마일스톤 단계"></div>
+              <div class="milestone-steps" id="milestoneSteps" hidden aria-label="단계 목표 목록"></div>
             </div>
           </section>
 
@@ -181,7 +189,7 @@
               </div>
               <div class="seg bodycomp-mode-seg" id="bodyCompModeToggle" role="group" aria-label="체성분 기준 선택" hidden>
                 <button class="seg-btn is-active" data-bodycomp-mode="calibrated" type="button" aria-pressed="true">인바디 보정</button>
-                <button class="seg-btn" data-bodycomp-mode="raw" type="button" aria-pressed="false">Garmin 원본</button>
+                <button class="seg-btn" data-bodycomp-mode="raw" type="button" aria-pressed="false">Garmin 그대로</button>
               </div>
             </div>
 
@@ -214,7 +222,7 @@
               <div class="inline-legend">
                 <span class="legend-item"><span class="legend-swatch legend-swatch--muscle"></span>골격근</span>
                 <span class="legend-item"><span class="legend-swatch legend-swatch--fat"></span>체지방</span>
-                <span class="legend-item" id="bodyCompAnchorLegend" hidden><span class="legend-swatch legend-swatch--inbody"></span>인바디 실측</span>
+                <span class="legend-item" id="bodyCompAnchorLegend" hidden><span class="legend-swatch legend-swatch--inbody"></span>인바디 측정</span>
               </div>
             </div>
 
@@ -244,10 +252,10 @@
             <details class="calc-basis" id="calcBasisDetails">
               <summary class="calc-basis-summary">계산 기준</summary>
               <div class="calc-basis-body">
-                <p>선택한 기간의 시작 시점과 최근 시점 사이의 추세 체중(EWMA) 감량분을 체지방량 변화, 골격근량 변화, 그 밖(체수분·글리코겐 등)으로 분해합니다.</p>
-                <p id="calcBasisCalibrationNote" hidden>인바디 보정 모드에서는 Garmin 체성분의 일별 체수분 노이즈를 완화한 뒤 인바디 실측일을 앵커로 구간별 오프셋을 보정한 수치를 기준으로 계산합니다.</p>
-                <p>체성분 측정이 비어 있는 날은 해당 시점 체중 추세에 최근 5회 체성분 비율 이동평균을 곱해 보간하며, 보간일이 포함되면 상단에 추정 안내를 표시합니다.</p>
-                <p>지방 감량 비중이 75% 이상이면 양호, 60~74%면 단백질·근력 보강 권장입니다. 근육 감량 비중이 25%를 넘거나 골격근이 28일 간격으로 두 번 이어서 0.2 kg 넘게 줄면 주의로 판정합니다.</p>
+                <p>선택한 기간의 처음과 최근 추세 체중 차이를 체지방 변화, 골격근 변화, 기타(몸속 수분 변화 등)로 나눕니다.</p>
+                <p id="calcBasisCalibrationNote" hidden>인바디 보정을 고르면 Garmin 체성분이 수분 때문에 날마다 출렁이는 것을 먼저 줄입니다. 그다음 인바디로 잰 날의 값에 맞추고, 그 사이의 날도 앞뒤 인바디와의 차이만큼 고쳐 계산합니다.</p>
+                <p>체성분을 재지 않은 날은 그날의 추세 체중에 최근 5회 체성분 비율의 평균을 곱해 추정합니다. 이런 날이 있으면 체성분 변화 카드에 ‘체지방 일부 추정’이라고 표시합니다.</p>
+                <p>빠진 체중에서 지방이 75% 이상이면 양호, 60~74%면 단백질·근력 운동 권장으로 봅니다. 근육이 25%를 넘거나 골격근이 28일 간격으로 두 번 이어서 0.2 kg 넘게 줄면 주의로 봅니다.</p>
                 <p>골격근 감소는 고른 기간과 상관없이 최근 8주로 봅니다. 잰 기록이 56일 이상 쌓여야 판정합니다.</p>
               </div>
             </details>
@@ -257,7 +265,7 @@
           <section class="card activity-card">
             <div class="card-head">
               <h2 class="card-title">최근 7일 활동</h2>
-              <span class="status-badge status-badge--guardrail" id="activityGuardBadge" hidden>근손실 주의 · 활동량 점검</span>
+              <span class="status-badge status-badge--guardrail" id="activityGuardBadge" hidden>근육 감소 주의 · 활동량 점검</span>
             </div>
             <div class="activity-metrics">
               <div class="activity-metric">
@@ -276,11 +284,11 @@
             </div>
           </section>
 
-          <!-- L2 우 6: 인바디 체크포인트 (잠금 해제 & 기록 있을 때만 표시) -->
+          <!-- L2 우 6: 인바디 비교 기록 (잠금 해제 & 기록 있을 때만 표시) -->
           <section class="card inbody-card" id="inbodyPanel" hidden>
             <div class="card-head">
               <div>
-                <h2 class="card-title">인바디 체크포인트</h2>
+                <h2 class="card-title">인바디 비교 기록</h2>
                 <p class="card-subtext" id="inbodyEyebrow"></p>
               </div>
               <span class="status-badge status-badge--neutral" id="inbodyVerdict" role="status"></span>
@@ -294,22 +302,22 @@
           <section class="card forecast-card">
             <div class="card-head">
               <h2 class="card-title">예상 체중</h2>
-              <div class="seg scenario-seg" role="group" aria-label="감량 페이스 시나리오">
+              <div class="seg scenario-seg" role="group" aria-label="감량 속도 가정">
                 <button class="seg-btn scenario" data-scenario="optimistic" type="button" aria-pressed="false">낙관</button>
-                <button class="seg-btn scenario is-active" data-scenario="base" type="button" aria-pressed="true">기준</button>
-                <button class="seg-btn scenario" data-scenario="conservative" type="button" aria-pressed="false">보수</button>
+                <button class="seg-btn scenario is-active" data-scenario="base" type="button" aria-pressed="true">기본</button>
+                <button class="seg-btn scenario" data-scenario="conservative" type="button" aria-pressed="false">신중</button>
               </div>
             </div>
 
-            <p class="card-subtext" id="scenarioAssumption">현재 페이스 유지</p>
-            <p class="card-subtext forecast-eta" id="etaSubRow" hidden>목표 도달 예상(기준) · <span id="etaSub"></span></p>
+            <p class="card-subtext" id="scenarioAssumption">최근 속도가 이어질 때</p>
+            <p class="card-subtext forecast-eta" id="etaSubRow" hidden>목표 도달 예상(기본) · <span id="etaSub"></span></p>
 
             <div id="predictionGuard" class="prediction-guard" hidden>
               <div class="prediction-guard-head">
-                <span class="status-badge status-badge--guardrail" id="predictionGuardTitle">참고용 예측</span>
+                <span class="status-badge status-badge--guardrail" id="predictionGuardTitle">참고용 예상</span>
                 <span class="prediction-guard-note" id="predictionGuardNote"></span>
               </div>
-              <p id="predictionGuardText" class="prediction-guard-sub">최근 측정률이 낮아 현재는 실제 체중과 추세를 먼저 봅니다.</p>
+              <p id="predictionGuardText" class="prediction-guard-sub">최근에 잰 날이 적습니다. 예상은 참고로만 보세요.</p>
             </div>
 
             <div class="forecast-metrics">
@@ -322,28 +330,28 @@
                 <span id="forecastThreeMonth" class="metric-value">–</span>
               </div>
               <div class="forecast-metric">
-                <span class="metric-label">적용 페이스</span>
+                <span class="metric-label">적용 속도(주)</span>
                 <span id="forecastPace" class="metric-value">–</span>
               </div>
             </div>
 
             <div class="chart-readout" id="forecastChartReadout" aria-live="polite"></div>
             <div class="chart-wrap chart-wrap--sm">
-              <canvas id="forecastChart" aria-label="예상 체중 시나리오 차트" role="img"></canvas>
+              <canvas id="forecastChart" aria-label="예상 체중 차트" role="img"></canvas>
               <p class="chart-notice" id="forecastChartNotice" role="status" hidden></p>
             </div>
 
-            <div class="scenario-compare" aria-label="3개월 시나리오 비교">
+            <div class="scenario-compare" aria-label="3개월 예상 비교">
               <div class="scenario-compare-item" data-compare="optimistic">
                 <span class="scenario-compare-label">낙관 3개월</span>
                 <span class="scenario-compare-val" id="scenarioOpt">–</span>
               </div>
               <div class="scenario-compare-item is-active" data-compare="base">
-                <span class="scenario-compare-label">기준 3개월</span>
+                <span class="scenario-compare-label">기본 3개월</span>
                 <span class="scenario-compare-val" id="scenarioBase">–</span>
               </div>
               <div class="scenario-compare-item" data-compare="conservative">
-                <span class="scenario-compare-label">보수 3개월</span>
+                <span class="scenario-compare-label">신중 3개월</span>
                 <span class="scenario-compare-val" id="scenarioCon">–</span>
               </div>
             </div>
@@ -355,8 +363,8 @@
       <section class="l3-accordions" aria-label="진단 및 상세 정보">
         <details class="card accordion-panel" id="modelDiagnosticsPanel">
           <summary class="accordion-summary">
-            <span class="accordion-title">모델 진단</span>
-            <span class="accordion-hint" id="modelDiagHint">측정률, 신뢰도, 백테스트 비교</span>
+            <span class="accordion-title">예상 진단</span>
+            <span class="accordion-hint" id="modelDiagHint">측정률, 신뢰도, 과거 비교</span>
             <span class="accordion-chevron" aria-hidden="true"></span>
           </summary>
           <div class="accordion-body">
@@ -373,7 +381,7 @@
 
             <div class="diag-metrics">
               <div class="diag-metric">
-                <span class="metric-label">7일 범위</span>
+                <span class="metric-label">7일 변동폭</span>
                 <span class="diag-value" id="summaryRangeBox">–</span>
               </div>
               <div class="diag-metric">
@@ -385,7 +393,7 @@
                 <span class="diag-value" id="summaryChange28d">–</span>
               </div>
               <div class="diag-metric">
-                <span class="metric-label">14일 오차</span>
+                <span class="metric-label">14일 예상 오차</span>
                 <span class="diag-value" id="summaryMae14d">–</span>
               </div>
             </div>
@@ -393,7 +401,7 @@
             <div class="model-strip" id="modelStrip">
               <div class="model-strip-body">
                 <div class="model-strip-cell">
-                  <span class="metric-label">모델 신뢰도</span>
+                  <span class="metric-label">예상 신뢰도</span>
                   <p id="modelConfidence" class="model-strip-main">–</p>
                 </div>
                 <div class="model-strip-cell">
@@ -401,7 +409,7 @@
                   <p id="modelTrend" class="model-strip-sub">–</p>
                 </div>
                 <div class="model-strip-cell">
-                  <span class="metric-label">검증</span>
+                  <span class="metric-label">과거 비교</span>
                   <p id="modelValidate" class="model-strip-sub">–</p>
                 </div>
               </div>
@@ -412,13 +420,13 @@
         <details class="card accordion-panel" id="detailsPanel">
           <summary class="accordion-summary">
             <span class="accordion-title">상세 정보</span>
-            <span class="accordion-hint">예측 오차, 감량 반응, 주간 감량률</span>
+            <span class="accordion-hint">예상 오차, 감량 반응, 주간 감량률</span>
             <span class="accordion-chevron" aria-hidden="true"></span>
           </summary>
           <div class="accordion-body">
             <div class="details-grid">
               <div class="detail-section">
-                <h3 class="detail-section-title">예측 오차</h3>
+                <h3 class="detail-section-title">예상 오차</h3>
                 <div id="detailMae"></div>
               </div>
               <div class="detail-section">
@@ -426,7 +434,7 @@
                 <div id="detailMetabolic"></div>
               </div>
               <div class="detail-section">
-                <h3 class="detail-section-title">데이터 품질</h3>
+                <h3 class="detail-section-title">기록 상태</h3>
                 <div id="detailQuality"></div>
               </div>
               <div class="detail-section">
@@ -449,7 +457,7 @@
         <details class="card accordion-panel private-log" id="privateLog">
           <summary class="accordion-summary">
             <span class="accordion-title">비공개 기록</span>
-            <span class="accordion-hint">투약 이력과 증량 점검 메모</span>
+            <span class="accordion-hint">투약 이력과 용량 점검</span>
             <span class="accordion-chevron" aria-hidden="true"></span>
           </summary>
           <div class="accordion-body">
@@ -474,7 +482,7 @@
     </main>
 
     <footer class="foot">
-      <span id="statusLine">데이터를 불러오는 중입니다.</span>
+      <span id="statusLine">기록을 불러오는 중입니다.</span>
       <span class="kbd-hint-shortcuts">단축키: <kbd>R</kbd> 새로고침 · <kbd>1</kbd> 1개월 · <kbd>2</kbd> 3개월 · <kbd>3</kbd> 6개월 · <kbd>4</kbd> 전체</span>
     </footer>
   </div>
@@ -482,11 +490,11 @@
   <script async id="chartLib" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.js" integrity="sha384-tgbB5AKnszdcfwcZtTfuhR3Ko1XZdlDfsLtkxiiAZiVkkXCkFmp+FQFh+V/UTo54" crossorigin="anonymous" onerror="this.dataset.failed='true'"></script>
   <script defer src="../vault/vault-core.js?v=910eb28802"></script>
   <script defer src="../vault/vault.js?v=910eb28802"></script>
-  <script defer src="./app.helpers.js?v=b588789ad9"></script>
-  <script defer src="./dose-trend.js?v=b588789ad9"></script>
-  <script defer src="./app.js?v=b588789ad9"></script>
-  <script defer src="./enhancements.js?v=b588789ad9"></script>
-  <script defer src="./private-log.js?v=b588789ad9"></script>
+  <script defer src="./app.helpers.js?v=230646215d"></script>
+  <script defer src="./dose-trend.js?v=230646215d"></script>
+  <script defer src="./app.js?v=230646215d"></script>
+  <script defer src="./enhancements.js?v=230646215d"></script>
+  <script defer src="./private-log.js?v=230646215d"></script>
   <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js'));}</script>
 </body>
 </html>

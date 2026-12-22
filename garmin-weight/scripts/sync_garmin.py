@@ -1435,7 +1435,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
         },
         "modelDiagnostics": {
             "model": MODEL_NAME if features["ratioDampingForecast"] else LEGACY_MODEL_NAME,
-            "confidence": {"level": "low", "label": "낮음", "score": 0, "reasons": ["데이터 없음"]},
+            "confidence": {"level": "low", "label": "낮음", "score": 0, "reasons": ["기록 없음"]},
             "coverage": {"measuredDays": 0, "totalDays": 0, "pct": 0},
             "dataQuality": data_quality,
             "trend": trend,

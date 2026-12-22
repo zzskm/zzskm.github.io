@@ -141,8 +141,8 @@
     return `${Number(text) === 0 ? '' : value > 0 ? plus : minus}${text}`;
   };
   // 요약이 주는 예측 보류 사유는 내부 코드(insufficient_data)다. 화면에는 문장으로 적는다.
-  const DISABLED_REASONS = {insufficient_data:'예측에 필요한 자료가 부족합니다.'};
-  const disabledReason = code => (typeof code === 'string' && code && !/^[a-z0-9_]+$/.test(code)) ? code : (DISABLED_REASONS[code] || '예측에 필요한 자료가 부족합니다.');
+  const DISABLED_REASONS = {insufficient_data:'예상에 필요한 기록이 부족합니다.'};
+  const disabledReason = code => (typeof code === 'string' && code && !/^[a-z0-9_]+$/.test(code)) ? code : (DISABLED_REASONS[code] || '예상에 필요한 기록이 부족합니다.');
   const SYNC_LATE_HOURS = 24; // 체중 페이지와 같은 기준이다
   // 30·60일 보기의 제목. 고른 기간의 첫 측정과 마지막 측정을 비교한다.
   function renderRangeSummary() {
@@ -155,7 +155,7 @@
     const {actual:points,trend,prediction,band} = M.weightChart(summary, range, showPrediction), host = $('weight-chart');
     document.querySelectorAll('[data-days]').forEach(b => b.setAttribute('aria-pressed', String(weightView === 'range' && Number(b.dataset.days) === range)));
     $('weight-prediction-toggle').setAttribute('aria-pressed', String(showPrediction));
-    set('weight-prediction-toggle', `예측 ${showPrediction ? '켜짐' : '꺼짐'}`);
+    set('weight-prediction-toggle', `예상 ${showPrediction ? '켜짐' : '꺼짐'}`);
     document.querySelector('.legend-trend').hidden = !trend.length;
     document.querySelector('.legend-prediction').hidden = !prediction.length;
     document.querySelector('.legend-band').hidden = !band.length;
@@ -176,7 +176,7 @@
     const y = value => height - 20 - (value - low) / (high - low) * (height - 40);
     const xy = list => list.map(p => `${x(p).toFixed(2)},${y(p.valueKg).toFixed(2)}`).join(' ');
     const chartDate = value => value.slice(5).replace('-', '.');
-    const label = `${points[0].date}부터 ${points.at(-1).date}까지 실측 ${points.length}건.${trend.length ? ' 추세선 포함.' : ''}${prediction.length ? ` ${prediction.at(-1).date} 예측 ${fmt(prediction.at(-1).valueKg)}kg.${band.length ? ' 80% 신뢰띠 포함.' : ''}` : ''}`;
+    const label = `${points[0].date}부터 ${points.at(-1).date}까지 측정 ${points.length}건.${trend.length ? ' 추세선 포함.' : ''}${prediction.length ? ` ${prediction.at(-1).date} 예상 ${fmt(prediction.at(-1).valueKg)}kg.${band.length ? ' 예상 범위(80%) 포함.' : ''}` : ''}`;
     const line = (list, cls) => list.length ? `<polyline class="${cls}" points="${xy(list)}"/>${list.length === 1 ? `<circle class="${cls}" cx="${x(list[0])}" cy="${y(list[0].valueKg)}" r="3"/>` : ''}` : '';
     const bandPoints = [...band.map(p => `${x(p)},${y(p.upper)}`),...band.slice().reverse().map(p => `${x(p)},${y(p.lower)}`)].join(' ');
     const ticks = [high,(high + low) / 2,low];
@@ -191,34 +191,34 @@
       </svg>`;
     host.setAttribute('aria-label', label);
     set('chart-start', chartDate(dates[0])); set('chart-end', chartDate(dates.at(-1)));
-    set('chart-caption', prediction.length ? `과거 ${range}일 · 향후 2주 예측` : `최근 ${range}일 기록`);
+    set('chart-caption', prediction.length ? `과거 ${range}일 · 앞으로 2주 예상` : `최근 ${range}일 기록`);
   }
   function renderPrediction() {
     const diag = summary.modelDiagnostics || {}, forecast = summary.predictions || {};
     const enabled = diag.trend?.predictionEnabled !== false;
     const loss = summary.rolling?.lossRateDetail?.blended;
-    set('weight-trend', Number.isFinite(loss) ? `${signed(loss, 2, '−', '+')} kg/주` : '자료 부족');
-    set('weight-month', enabled && Number.isFinite(forecast.oneMonthWeightKg) ? `${fmt(forecast.oneMonthWeightKg)} kg` : '예측 보류');
-    set('weight-quarter', enabled && Number.isFinite(forecast.threeMonthWeightKg) ? `${fmt(forecast.threeMonthWeightKg)} kg` : '예측 보류');
+    set('weight-trend', Number.isFinite(loss) ? `${signed(loss, 2, '−', '+')} kg/주` : '기록 부족');
+    set('weight-month', enabled && Number.isFinite(forecast.oneMonthWeightKg) ? `${fmt(forecast.oneMonthWeightKg)} kg` : '예상 보류');
+    set('weight-quarter', enabled && Number.isFinite(forecast.threeMonthWeightKg) ? `${fmt(forecast.threeMonthWeightKg)} kg` : '예상 보류');
     const available = enabled && (M.weightChart(summary).prediction.length > 0 || Number.isFinite(forecast.oneMonthWeightKg) || Number.isFinite(forecast.threeMonthWeightKg));
     const confidence = diag.confidence || {};
     const confidenceLabel = {low:'낮음',medium:'보통',high:'높음'}[confidence.level] || '미확인';
     const reasons = Array.isArray(confidence.reasons) ? confidence.reasons.filter(r => typeof r === 'string').join(' · ') : '';
     // 신뢰도 등급은 최근 측정과 2주 예측 오차로 매긴다. 3개월 값이 "변화 없음" 가정보다 나은지는 요약의 longRange가 따로 알려 준다.
     // 등급이 높아도 3개월 값이 장기 추정이면 그렇게 적고 주의 색을 유지한다(garmin-weight 재검토 MD5).
-    const longRange = {worse_than_flat:"3개월 값은 장기 추정입니다(84일 검증에서 '변화 없음' 가정보다 오차가 큼).", unverified:'3개월 값은 장기 추정입니다(84일 검증 표본 부족).'}[diag.longRange?.status] || '';
-    set('weight-prediction-note', available ? `현재 감량 페이스 기준 · 최근 측정과 2주 예측 신뢰도 ${confidenceLabel}${reasons ? ` — ${reasons}` : ''}.${longRange ? ` ${longRange}` : ''} 자료 생성 시점의 참고용 예측입니다.` : `예측 보류 · ${disabledReason(diag.trend?.disabledReason)}`);
+    const longRange = {worse_than_flat:"3개월 뒤 예상은 참고로만 보세요(84일 비교에서 '변화 없음' 가정보다 오차가 큼).", unverified:'3개월 뒤 예상은 참고로만 보세요(84일 비교 기록 부족).'}[diag.longRange?.status] || '';
+    set('weight-prediction-note', available ? `최근 속도가 이어질 때의 참고용 예상입니다. 2주 예상 신뢰도 ${confidenceLabel}${reasons ? `(${reasons})` : ''}.${longRange ? ` ${longRange}` : ''} 마지막으로 정리한 기록으로 계산했습니다.` : `예상 보류 · ${disabledReason(diag.trend?.disabledReason)}`);
     const caution = !available || confidence.level !== 'high' || Boolean(longRange);
     $('weight-prediction-note').classList.toggle('is-caution', caution);
     // 긴 설명은 30·60일 보기에만 있다. 예상 체중을 어디까지 믿을지는 보기와 상관없이 짧게 적는다.
     const caveat = $('weight-forecast-caveat');
     if (caveat) {
-      caveat.textContent = available ? `2주 예측 신뢰도 ${confidenceLabel}${longRange ? ' · 3개월 값은 장기 추정' : ''}` : `예측 보류 · ${disabledReason(diag.trend?.disabledReason)}`;
+      caveat.textContent = available ? `2주 예상 신뢰도 ${confidenceLabel}${longRange ? ' · 3개월 뒤는 참고용' : ''}` : `예상 보류 · ${disabledReason(diag.trend?.disabledReason)}`;
       caveat.classList.toggle('is-caution', caution);
       caveat.hidden = false;
     }
     const activity = summary.rolling?.exerciseTrend;
-    set('weight-activity-trend', Number.isFinite(activity?.deltaPct) ? `운동 칼로리 ${signed(activity.deltaPct * 100)}% · 최근 7일 평균 / 이전 21일 평균` : '운동량 비교 자료가 아직 없습니다.');
+    set('weight-activity-trend', Number.isFinite(activity?.deltaPct) ? `운동 칼로리 ${signed(activity.deltaPct * 100)}% · 최근 7일 평균 / 이전 21일 평균` : '운동량을 비교할 기록이 아직 없습니다.');
   }
   function renderWeight() {
     const c = summary.current || {}, r = summary.rolling || {};
@@ -266,20 +266,20 @@
         if (goal.hasCheckpoint) {
           pin.style.left = `${goal.checkpointPinPct.toFixed(2)}%`;
           pin.dataset.reached = goal.checkpointReached ? 'true' : 'false';
-          set('weight-goal-pin-label', `1차 ${fmt(goal.checkpointKg)} kg`);
+          set('weight-goal-pin-label', `중간 목표 ${fmt(goal.checkpointKg)} kg`);
         }
         const notes = [];
         if (goal.hasCheckpoint && !goal.checkpointReached && Number.isFinite(goal.checkpointRemainingKg)) {
-          notes.push(`1차까지 ${fmt(goal.checkpointRemainingKg)} kg`);
+          notes.push(`중간 목표까지 ${fmt(goal.checkpointRemainingKg)} kg`);
         } else if (goal.hasCheckpoint && goal.checkpointReached && Number.isFinite(goal.remainingKg) && goal.remainingKg > 0) {
-          notes.push(`1차 달성 · 목표까지 ${fmt(goal.remainingKg)} kg`);
+          notes.push(`중간 목표 달성 · 목표까지 ${fmt(goal.remainingKg)} kg`);
         } else if (Number.isFinite(goal.remainingKg) && goal.remainingKg <= 0) {
-          notes.push(Number.isFinite(goal.extendedTargetKg) ? `메인 목표 달성 · 2차 확장 ${fmt(goal.extendedTargetKg)} kg 검토` : '메인 목표 달성');
+          notes.push(Number.isFinite(goal.extendedTargetKg) ? `목표 달성 · 다음 목표 ${fmt(goal.extendedTargetKg)} kg 검토` : '목표 달성');
         }
         const next = goal.nextMilestone;
-        if (next?.label === '메인 목표') {
+        if (next?.kind === 'goal') {
           if (!notes.length || (goal.hasCheckpoint && !goal.checkpointReached)) notes.push(`목표까지 ${fmt(next.remainKg)} kg`);
-        } else if (next && next.label !== '1차 목표') {
+        } else if (next && next.kind !== 'checkpoint') {
           notes.push(`${next.label}(${fmt(next.weightKg)} kg)까지 ${fmt(next.remainKg)} kg`);
         }
         set('weight-goal-note', notes.join(' · '));
@@ -288,7 +288,7 @@
 
     set('weight-goal', Number.isFinite(goal.targetKg) ? `${fmt(goal.targetKg)} kg` : '—');
     const goalSub = goal.hasCheckpoint && !goal.checkpointReached && Number.isFinite(goal.checkpointRemainingKg)
-      ? `1차 ${fmt(goal.checkpointKg)} · −${fmt(goal.checkpointRemainingKg)}kg`
+      ? `중간 목표 ${fmt(goal.checkpointKg)} · −${fmt(goal.checkpointRemainingKg)}kg`
       : (Number.isFinite(goal.remainingKg) ? (goal.remainingKg <= 0 ? '목표 도달' : `남은 ${fmt(goal.remainingKg)} kg`) : '');
     set('weight-goal-sub', goalSub);
     set('weight-fat', `${fmt(c.bodyFatPercent)} %`);
@@ -302,7 +302,7 @@
     const lateHours = Number.isFinite(stamp) ? Math.floor((Date.now() - stamp) / 3600000) : 0;
     const generated = Number.isFinite(stamp) ? new Intl.DateTimeFormat('ko-KR', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'}).format(stamp) : '시각 미확인';
     const late = lateHours > SYNC_LATE_HOURS;
-    set('weight-status', `${Number.isFinite(syncStamp) ? '동기화' : '자료 생성'} ${generated}${late ? ` · ${lateHours}시간째 수집 없음` : ''}${config ? '' : ' · 목표 설정 조회 실패'}`);
+    set('weight-status', `${Number.isFinite(syncStamp) ? '동기화' : '기록 정리'} ${generated}${late ? ` · ${lateHours}시간째 동기화 안 됨` : ''}${config ? '' : ' · 목표 설정을 불러오지 못함'}`);
     $('weight-status').classList.toggle('is-caution', late);
     renderPrediction(); renderChart();
   }
@@ -587,8 +587,8 @@
       if (nextSummary && typeof nextSummary.current === 'object') {
         summary = nextSummary; renderWeight(); loadDose(isVaultEnvelope(s.value) ? s.value : null);
       } else {
-        set('weight-status', summary ? '새로고침 실패 · 마지막으로 받은 자료를 표시합니다.' : '체중 자료를 불러오지 못했습니다. 다시 시도해 주세요.');
-        if (!summary) { setDoseState('off'); $('weight-chart').textContent = '자료 연결을 기다리고 있습니다.'; set('weight-measured', '자료 조회 실패'); set('weight-prediction-note','추세·예측 자료를 불러오지 못했습니다. 새로고침해 주세요.'); }
+        set('weight-status', summary ? '새로고침 실패 · 이전 기록 표시 중' : '체중 기록을 불러오지 못했습니다. 다시 시도해 주세요.');
+        if (!summary) { setDoseState('off'); $('weight-chart').textContent = '체중 기록을 받으면 차트를 보여 줍니다.'; set('weight-measured', '불러오지 못함'); set('weight-prediction-note','추세와 예상을 불러오지 못했습니다. 새로고침해 주세요.'); }
       }
     })().finally(() => { if (ticket === weightTicket) { weightLoading = null; $('weight-refresh').disabled = false; } });
     return weightLoading;

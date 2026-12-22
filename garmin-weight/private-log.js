@@ -315,11 +315,11 @@
     if (fatDeltaKg !== null && fatDeltaKg < -0.1 && muscleDeltaKg !== null && muscleDeltaKg >= -0.05) {
       verdict = { label: '근육 유지 · 지방 감량', tone: 'good' };
     } else if (muscleSharePct !== null && muscleSharePct > 25) {
-      verdict = { label: '근손실 주의', tone: 'warn' };
+      verdict = { label: '근육 감소 주의', tone: 'warn' };
     } else if (fatDeltaKg !== null && fatDeltaKg < -0.1) {
       verdict = { label: '양호한 감량', tone: 'ok' };
     } else if (muscleDeltaKg !== null && muscleDeltaKg < -0.3 && (fatDeltaKg === null || fatDeltaKg >= -0.1)) {
-      verdict = { label: '근손실 주의', tone: 'warn' };
+      verdict = { label: '근육 감소 주의', tone: 'warn' };
     } else if (muscleDeltaKg !== null && muscleDeltaKg > 0.1 && (fatDeltaKg === null || fatDeltaKg <= 0.1)) {
       verdict = { label: '근육 증가', tone: 'good' };
     }
@@ -368,7 +368,7 @@
     const prev = items.length >= 2 ? items[items.length - 2] : null;
     const sinceFirst = items.length >= 2 ? compareInbody(first, latest) : null;
     const sincePrev = prev ? compareInbody(prev, latest) : null;
-    const verdict = items.length === 1 ? { label: '1회차 기준', tone: 'neutral' } : sinceFirst.verdict;
+    const verdict = items.length === 1 ? { label: '첫 측정', tone: 'neutral' } : sinceFirst.verdict;
     return { count: items.length, items, earlier, first, latest, prev, sinceFirst, sincePrev, verdict };
   }
 
@@ -657,12 +657,12 @@
     if (cmp.weightDeltaKg !== null) parts.push(`체중 ${signedKg(cmp.weightDeltaKg)}`);
     if (cmp.fatDeltaKg !== null) {
       let fat = `체지방 ${signedKg(cmp.fatDeltaKg)}`;
-      if (cmp.fatSharePct !== null) fat += ` (${cmp.fatSharePct.toFixed(0)}%)`;
+      if (cmp.fatSharePct !== null) fat += ` (감량의 ${cmp.fatSharePct.toFixed(0)}%)`;
       parts.push(fat);
     }
     if (cmp.muscleDeltaKg !== null) {
       let mus = `골격근 ${signedKg(cmp.muscleDeltaKg)}`;
-      if (cmp.muscleSharePct !== null) mus += ` (손실 ${cmp.muscleSharePct.toFixed(0)}%)`;
+      if (cmp.muscleSharePct !== null) mus += ` (감량의 ${cmp.muscleSharePct.toFixed(0)}%)`;
       parts.push(mus);
     }
     if (cmp.fatPctDelta !== null) parts.push(`체지방률 ${signedPct(cmp.fatPctDelta)}`);
@@ -688,7 +688,7 @@
     if (!data) return;
     const { latest, count, sinceFirst, sincePrev, items, earlier, verdict } = data;
     if (eyebrow) {
-      eyebrow.textContent = `인바디 체크포인트 · ${count}회 측정 · 최근 ${fmtNoteDate(latest.date)}`;
+      eyebrow.textContent = `${count}회 측정 · 최근 ${fmtNoteDate(latest.date)}`;
     }
     if (verdictEl && verdict) {
       verdictEl.textContent = verdict.label;
@@ -697,7 +697,7 @@
     }
 
     const delta = sinceFirst;
-    const deltaTag = count >= 2 ? '1회차 대비' : '기준 측정';
+    const deltaTag = count >= 2 ? '첫 측정 대비' : '첫 측정';
     const cards = node('div', 'inbody-metrics');
     const specs = [
       {
@@ -757,15 +757,15 @@
     const summaryBox = node('div', 'inbody-summary');
     if (count === 1) {
       summaryBox.append(node('p', 'inbody-note',
-        `${fmtNoteDate(latest.date)} 1회차 기준 기록입니다. 다음 인바디 측정 메모를 추가하면 골격근(근손실)과 체지방량 변화를 비교합니다.`));
+        `${fmtNoteDate(latest.date)} 첫 측정입니다. 다음 인바디 측정 메모를 추가하면 골격근량과 체지방량 변화를 비교합니다.`));
     } else {
-      const firstLine = formatComparisonLine('1회차 대비 누적 변화', sinceFirst);
+      const firstLine = formatComparisonLine('첫 측정 대비', sinceFirst);
       if (firstLine) {
         const p = node('p', verdict?.tone === 'warn' ? 'inbody-line is-warn' : 'inbody-line', firstLine);
         summaryBox.append(p);
       }
       if (count >= 3) {
-        const prevLine = formatComparisonLine('직전 측정 대비', sincePrev);
+        const prevLine = formatComparisonLine('직전 대비', sincePrev);
         if (prevLine) summaryBox.append(node('p', 'inbody-note', prevLine));
       }
     }
@@ -870,12 +870,12 @@
   }
 
   function stepUpRow(a) {
-    const term = '증량 조건';
+    const term = '용량 올릴 조건';
     if (a.consider) {
       let small = '설정 메모에 단계표가 없어 다음 용량을 표시하지 않습니다.';
-      if (a.next?.atTop) small = '현재 용량이 단계표의 마지막 칸입니다.';
-      else if (a.next) small = `단계표의 다음 용량 ${fmtDose(a.next.mg)}${shortClicks(a.next.pen)}`;
-      return { term, strong: '증량을 고려할 때입니다', small, tone: 'is-consider' };
+      if (a.next?.atTop) small = '단계표의 마지막 용량입니다.';
+      else if (a.next) small = `다음 단계 용량 ${fmtDose(a.next.mg)}${shortClicks(a.next.pen)}`;
+      return { term, strong: '용량 올리기를 고려할 때입니다', small, tone: 'is-consider' };
     }
     const unmet = a.checks.filter((check) => !check.ok).map((check) => {
       if (check.key === 'plateau') return `정체 ${RULES.plateauWeeks}주`;
@@ -909,7 +909,7 @@
     box.hidden = !a || a.empty || !a.current;
     if (box.hidden) return;
     const head = node('div', 'card-head');
-    const more = node('button', 'pill-btn private-brief-more', '기록 · 증량 점검');
+    const more = node('button', 'pill-btn private-brief-more', '기록 · 용량 점검');
     more.type = 'button';
     more.addEventListener('click', () => {
       const panel = $('privateLog');
@@ -974,11 +974,11 @@
 
     if (a.consider) {
       const card = node('div', 'private-log-consider');
-      card.append(node('p', 'private-log-consider-title', '증량을 고려할 때입니다'));
+      card.append(node('p', 'private-log-consider-title', '용량 올리기를 고려할 때입니다'));
       if (!a.next) card.append(node('p', '', '설정 메모에 단계표가 없어 다음 용량을 표시하지 않습니다.'));
-      else if (a.next.atTop) card.append(node('p', '', '현재 용량이 단계표의 마지막 칸입니다.'));
+      else if (a.next.atTop) card.append(node('p', '', '단계표의 마지막 용량입니다.'));
       else {
-        const line = `단계표의 다음 용량 ${fmtDose(a.next.mg)}`;
+        const line = `다음 단계 용량 ${fmtDose(a.next.mg)}`;
         const nextClicks = clickText(a.next.pen, a.pen);
         card.append(node('p', '', nextClicks ? `${line} · ${nextClicks}` : `${line} · 설정 메모에 펜 총량을 적으면 클릭 수가 나옵니다.`));
       }
@@ -989,7 +989,7 @@
     // 구간의 기간과 체중 변화는 체중 추이의 용량별 목록에 있다.
     const table = node('table', 'private-log-periods');
     const header = node('tr');
-    for (const title of ['용량', '시작', '증량 폭', '메모']) header.append(node('th', '', title));
+    for (const title of ['용량', '시작', '용량 변화', '메모']) header.append(node('th', '', title));
     table.append(header);
     for (const period of [...a.periods].reverse()) {
       const row = node('tr');
