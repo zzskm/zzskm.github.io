@@ -531,18 +531,23 @@ test('옛 비밀번호 형식의 기록은 화면이 잠겨도 그대로 열려 
   assert.equal(saved['gw-private-log-key'], FIXTURE.passphrase);
 });
 
-test('Chart.js가 뒤늦게 살아나면 chart-ready에서 표시를 한 번만 등록하고 다시 그린다', async () => {
+test('Chart.js가 뒤늦게 살아나면 chart-ready에서 표시를 한 번만 등록하고, 그리기는 app.js에 맡긴다', async () => {
   const page = openPage({ answer: serve(DOSED), summary: summary35 });
   await settle();
   const calls = { register: 0, update: 0 };
+  const marks = [];
+  page.win.addEventListener('garmin-weight:marks-changed', (event) => marks.push(event.detail.now));
   page.win.Chart = { register: () => { calls.register += 1; }, getChart: () => ({ update: () => { calls.update += 1; } }) };
   page.emit('garmin-weight:chart-ready');
-  page.run(0);
-  assert.equal(calls.register, 1);
-  assert.ok(calls.update >= 1);
+  assert.equal(calls.register, 1, '차트를 만들기 전에 등록이 끝난다');
   page.emit('garmin-weight:chart-ready');
-  page.run(0);
   assert.equal(calls.register, 1);
+  page.emit('garmin-weight:summary-ready', { summary: summary35 });
+  assert.deepEqual(marks, [false]);
+  page.nodes.privateLogLock.fire('click');
+  assert.equal(marks.at(-1), true, '잠그면 바로 지운다');
+  page.run(0);
+  assert.equal(calls.update, 0);
 });
 
 test('메모 요청이 멈추면 10초에 그만두고, 새로고침은 앞 요청을 버리고 새로 받는다', async () => {

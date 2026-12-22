@@ -566,9 +566,10 @@
     registered = true;
   }
 
-  function redrawChart() {
+  // 표시가 바뀌었다고 app.js에 알린다. 차트는 app.js가 다른 그리기와 모아 한 번에 그린다. now는 잠갔을 때 바로 지우라는 뜻이다.
+  function redrawChart({ now = false } = {}) {
     registerMarkers();
-    window.Chart?.getChart?.(CHART_ID)?.update('none');
+    window.dispatchEvent(new CustomEvent('garmin-weight:marks-changed', { detail: { now } }));
   }
 
   // 용량별 추세를 app.js에 알린다(dose-ready). reason을 주지 않으면 지금 메모와 요약으로 계산한다.
@@ -1099,7 +1100,7 @@
   async function getJson(url, controller = new AbortController()) {
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
-      const response = await fetch(`${url}?ts=${Date.now()}`, { cache: 'no-store', signal: controller.signal });
+      const response = await fetch(url, { cache: 'no-cache', signal: controller.signal });
       return { status: response.status, raw: response.ok ? await response.json() : null };
     } finally {
       clearTimeout(timer);
@@ -1280,7 +1281,7 @@
     if (vaultMode) showVaultGate({ code: 'locked' });
     sendDose('locked');
     sendInbody('locked');
-    redrawChart();
+    redrawChart({ now: true });
   }
 
   // 비밀번호로 연 옛 형식의 기록은 공용 잠금과 상관없다.
@@ -1325,21 +1326,16 @@
       summarySeen = false;
       if (state.notes !== null || (opening && !opening.typed)) clearOnLock();
     });
-    // 차트는 Chart.js가 늦게 오면 나중에 생긴다. 요약을 다시 그릴 때마다 표시도 다시 얹는다.
     window.addEventListener('garmin-weight:summary-ready', (event) => {
       state.summary = event.detail?.summary || null;
       renderAnalysis();
       sendDose();
       sendInbody();
       refetchNotes();
-      setTimeout(redrawChart, 0);
+      redrawChart();
     });
-    document.getElementById('chartLib')?.addEventListener('load', () => setTimeout(redrawChart, 0));
-    // Chart.js를 다시 받아 살아난 경우까지, 차트가 새로 생길 때마다 온다.
-    window.addEventListener('garmin-weight:chart-ready', () => {
-      registerMarkers();
-      setTimeout(redrawChart, 0);
-    });
+    // app.js가 체중 차트를 만들기 직전에 온다. Chart.js가 늦게 왔거나 다시 받아 살아난 때도 같다.
+    window.addEventListener('garmin-weight:chart-ready', registerMarkers);
     // 이 파일이 요약보다 늦게 왔으면 앞의 summary-ready를 놓쳤다. app.js가 가진 요약을 다시 받는다.
     window.dispatchEvent(new CustomEvent('garmin-weight:summary-request'));
     const openSaved = () => {

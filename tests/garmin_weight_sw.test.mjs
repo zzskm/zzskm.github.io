@@ -94,9 +94,9 @@ function loadWorker(fetchImpl, { storage = new Map(), source = SOURCE } = {}) {
   const lifecycle = (type) => new Promise((resolve, reject) => {
     listeners[type]({ waitUntil(promise) { promise.then(resolve, reject); } });
   });
-  const fetchThroughWorker = (url, { mode = 'cors' } = {}) => new Promise((resolve, reject) => {
+  const fetchThroughWorker = (url, { mode = 'cors', cache: cacheMode } = {}) => new Promise((resolve, reject) => {
     let handled = false;
-    const request = new FakeRequest(url, { mode });
+    const request = new FakeRequest(url, { mode, cache: cacheMode });
     listeners.fetch({
       request,
       respondWith(promise) { handled = true; promise.then(resolve, reject); },
@@ -165,7 +165,7 @@ test('install stores the shell past the HTTP cache and precaches the summary, th
   // 첫 방문의 요청은 워커가 맡기 전에 나간다. 미리 받아 두지 않으면 한 번 방문한 직후의 오프라인에는 요약도 차트도 없다.
   assert.deepEqual(keys(worker.dataCache()), [SUMMARY, `${SCOPE}config.json`]);
   assert.deepEqual(keys(worker.runtimeCache()), [...worker.read('CDN_ASSETS')].sort());
-  assert.equal(worker.requests.find((request) => request.url === SUMMARY).cache, 'no-store');
+  assert.equal(worker.requests.find((request) => request.url === SUMMARY).cache, 'no-cache');
   assert.equal(worker.requests.find((request) => request.url === CHART).mode, 'cors');
 });
 
@@ -236,7 +236,7 @@ test('a version bump keeps the offline summary, the CDN assets and the fonts', a
 
   after.net.fetch = offline;
   const summary = await after.fetchThroughWorker(`${SUMMARY}?ts=2`);
-  assert.deepEqual([summary.body, summary.ok, summary.headers.get('X-GW-From-Cache')], [`body of ${SUMMARY}?ts=1`, true, '1']);
+  assert.deepEqual([summary.body, summary.ok, summary.headers.get('X-GW-From-Cache')], [`body of ${SUMMARY}`, true, '1']);
   assert.equal((await after.fetchThroughWorker(CHART)).body, `body of ${CHART}`);
   assert.equal((await after.fetchThroughWorker(FONT)).body, `body of ${FONT}`);
 });
@@ -256,6 +256,16 @@ test('a 404 or 5xx for the summary is replaced by the stored copy, and passed th
   const passed = await empty.fetchThroughWorker(`${SUMMARY}?ts=1`);
   assert.deepEqual([passed.status, passed.ok, passed.headers.get('X-GW-From-Cache')], [404, false, null]);
   await assert.rejects(loadWorker(offline).fetchThroughWorker(`${SUMMARY}?ts=1`), /Failed to fetch/);
+});
+
+test('data is always revalidated at the plain address, whatever the page asked for', async () => {
+  // 배포 직후에는 예전 화면(?ts=…, no-store)이 새 워커를 거칠 수 있다. 주소마다 HTTP 캐시에 쌓이지 않아야 한다.
+  const worker = loadWorker(online);
+  await worker.fetchThroughWorker(`${SUMMARY}?ts=1`, { cache: 'no-store' });
+  await worker.fetchThroughWorker(SUMMARY, { cache: 'no-cache' });
+  await worker.fetchThroughWorker(`${SCOPE}config.json`);
+  assert.deepEqual(worker.requests.map((request) => [request.url, request.cache]),
+    [[SUMMARY, 'no-cache'], [SUMMARY, 'no-cache'], [`${SCOPE}config.json`, 'no-cache']]);
 });
 
 test('fresh summaries are not marked as cached', async () => {

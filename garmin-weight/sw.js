@@ -2,7 +2,7 @@
 
 // 자산 버전은 파일 내용에서 나온다. 손으로 고치지 않고 `node scripts/bump_assets.mjs`를 돌린다. index.html과 manifest의
 // ?v= 값도 함께 써진다(CI의 --check가 검사한다). 셸 캐시 이름만 이 값에서 나온다.
-const ASSET_VERSION = 'a9e33b0024';
+const ASSET_VERSION = 'b588789ad9';
 const CACHE_PREFIX = 'gw-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${ASSET_VERSION}`;
 // 요약·설정(data)과 CDN 자산(runtime)의 캐시는 버전을 올려도 남긴다. 버전과 함께 지우면 버전을 올린 직후의
@@ -35,6 +35,7 @@ const SHELL_ASSETS = [
 // 오프라인에서 요약도 차트도 없다. 받지 못해도 설치는 계속한다.
 // 수집 결과는 zzskm/feeds의 data 브랜치가 /feeds/garmin-weight/data/로 낸다(같은 출처). 설정은 이 폴더에 있다.
 const FEEDS_DATA = '../feeds/garmin-weight/data/';
+// 화면이 방금 받은 것과 같으면 다시 받지 않도록, 화면과 같은 방식(재검증)으로 받는다.
 const DATA_ASSETS = [`${FEEDS_DATA}summary.json`, './config.json'];
 // 이 폴더에 있는 데이터: 설정과, 인바디 앱에서 옮겨 둔 기록(잠긴 파일, 화면이 잠금을 푼 뒤에만 받는다).
 const LOCAL_DATA = ['config.json', 'inbody.enc.json'];
@@ -55,7 +56,7 @@ async function precacheOptional() {
   const jobs = [
     ...DATA_ASSETS.map(async (path) => {
       const url = scopeUrl(path);
-      const res = await fetch(new Request(url, { cache: 'no-store' }));
+      const res = await fetch(new Request(url, { cache: 'no-cache' }));
       if (res && res.ok) await data.put(url, res);
     }),
     ...CDN_ASSETS.map(async (url) => {
@@ -140,7 +141,7 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
-// W2: 앱은 summary.json?ts=…로 요청한다. 쿼리를 뗀 URL을 키로 써서 항목이 쌓이지 않게 하고,
+// W2: 쿼리를 뗀 URL을 키로 써서 항목이 쌓이지 않게 하고(예전 화면은 summary.json?ts=…로 요청한다),
 // 오프라인일 때는 마지막으로 받은 것을 돌려준다(예전에는 가장 처음 저장한 것이 나왔다).
 function cacheKey(req) {
   const url = new URL(req.url);
@@ -154,14 +155,16 @@ async function markFromCache(res) {
   return new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers });
 }
 
-// 요약과 설정: 네트워크 먼저. 네트워크가 안 되거나 응답이 정상이 아니면(404·5xx) 마지막으로 받은 사본을 준다.
+// 요약과 설정: 네트워크 먼저. HTTP 캐시에는 늘 재검증을 요구한다(no-cache). 그대로면 304라 본문을 받지 않고, 바뀌었으면
+// Pages의 max-age=600이 남아 있어도 새것을 받는다. 배포 직후의 예전 화면이 ?ts=를 붙여 와도 쿼리를 뗀 주소로 묻는다.
+// 네트워크가 안 되거나 응답이 정상이 아니면(404·5xx) 마지막으로 받은 사본을 준다.
 async function networkFirst(req) {
   const cache = await caches.open(DATA_CACHE);
   const key = cacheKey(req);
   let fresh = null;
   let failure = null;
   try {
-    fresh = await fetch(req);
+    fresh = await fetch(new Request(key, { cache: 'no-cache', signal: req.signal }));
   } catch (err) {
     failure = err;
   }
