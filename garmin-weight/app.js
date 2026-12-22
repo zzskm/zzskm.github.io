@@ -957,10 +957,9 @@
   }
 
   function renderWeightChart(updateMode) {
-    const before = state.charts.weight;
+    // 차트를 만들기 직전에 알린다. private-log.js가 이때 일별 차트의 표시를 등록하므로 만든 뒤에 다시 그리지 않아도 된다.
+    if (window.Chart && !state.charts.weight) window.dispatchEvent(new CustomEvent('garmin-weight:chart-ready'));
     drawWeightChart(updateMode);
-    // 차트를 새로 만들었으면 알린다. Chart.js가 늦게 왔어도 private-log.js가 이때 일별 차트의 표시를 얹는다.
-    if (state.charts.weight && state.charts.weight !== before) window.dispatchEvent(new CustomEvent('garmin-weight:chart-ready'));
   }
 
   function drawWeightChart(updateMode) {
@@ -1635,8 +1634,10 @@
       changed = syncDoseView();
       endDoseWait();
     }
-    // 첫 차트를 그리는 중이면 drawCharts가 이어서 그린다.
-    if (appRoot.dataset.chart === 'drawn' && (changed || state.chartMode === 'dose')) renderWeightChart('none');
+    // 첫 차트를 그리는 중이면 drawCharts가 이어서 그린다. 잠갔을 때는 용량이 한 화면이라도 남지 않게 바로 그린다.
+    if (appRoot.dataset.chart !== 'drawn' || !(changed || state.chartMode === 'dose')) return;
+    if (reason === 'locked') renderNow('weight', 'none');
+    else queueCharts(['weight'], { mode: 'none' });
   }
 
   // private-log.js가 먼저 보내도 놓치지 않게 스크립트를 읽는 즉시 듣는다.
@@ -1728,27 +1729,6 @@
     setText('visceralFat', Number.isFinite(metrics.visceralFat) ? String(metrics.visceralFat) : '–');
   }
 
-  // 잠그면 숨은 화면 안의 골격근·체지방 숫자도 지운다. 다시 열면 renderHero와 renderBodyCompChart가 새로 채운다.
-  function clearBodyCompView() {
-    state.readoutData.bodyComp = null;
-    ['muscleMass', 'bodyFatKg', 'bodyFat', 'visceralFat'].forEach((id) => setText(id, '–'));
-    ['muscleMassDelta', 'bodyFatKgDelta', 'bodyFatDelta', 'lossBreakdownVerdict'].forEach((id) => setText(id, ''));
-    ['bodyCompReadout', 'lossBreakdownLegend'].forEach((id) => el(id)?.replaceChildren());
-    ['bodyCompCalibratedBadge', 'bodyCompEstimatedBadge', 'activityGuardBadge'].forEach((id) => {
-      const badge = el(id);
-      if (badge) badge.hidden = true;
-    });
-    setText('bodyCompCalibratedBadge', '');
-    setText('lossBreakdownTitle', '빠진 체중의 구성');
-    delete el('lossBreakdownVerdict')?.dataset.tone;
-    el('lossBreakdownBar')?.setAttribute('aria-label', '감량 구성 비율');
-    ['breakdownFatBar', 'breakdownMuscleBar', 'breakdownOtherBar'].forEach((id) => {
-      const bar = el(id);
-      if (bar) { bar.hidden = true; bar.style.flexGrow = '0'; }
-    });
-    el('bodyCompChart')?.setAttribute('aria-label', '골격근량과 체지방량 변화 차트');
-  }
-
   function handleInbodyReady({ records = [], reason = '' } = {}) {
     if (reason === 'locked') {
       clearInbody();
@@ -1759,7 +1739,9 @@
     if (!state.summary) return;
     renderBodyCompMetrics(state.summary);
     renderLossBreakdown();
-    if (appRoot.dataset.chart === 'drawn') renderBodyCompChart('none');
+    if (appRoot.dataset.chart !== 'drawn') return;
+    if (reason === 'locked') renderNow('bodyComp', 'none');
+    else queueCharts(['bodyComp'], { mode: 'none' });
   }
 
   window.addEventListener('garmin-weight:inbody-ready', (event) => handleInbodyReady(event.detail || {}));
@@ -2080,11 +2062,68 @@
     chart.update(updateMode);
   }
 
-  function renderAllCharts(updateMode) {
-    renderWeightChart(updateMode);
-    renderBodyCompChart(updateMode);
-    renderForecastChart(updateMode);
+  const CHART_RENDERERS = { weight: renderWeightChart, bodyComp: renderBodyCompChart, forecast: renderForecastChart };
+
+  // 요약, 메모, 인바디, 글꼴이 잇달아 오면 그리기를 모아 다음 화면에서 차트마다 한 번만 그린다.
+  // 그릴 때의 state를 읽으므로 늘 최신이다. 사용자가 누른 것은 모으지 않고 renderNow로 바로 그린다.
+  const chartQueue = new Map(); // 차트 이름 → { redraw, mode }. redraw가 거짓이면 자료는 그대로 두고 다시 칠하기만 한다.
+  let chartFrame = 0;
+  let chartsDone = false; // 이번에 다 그리면 data-chart를 drawn으로 바꾼다.
+
+  function queueCharts(names, { redraw = true, mode, done = false } = {}) {
+    names.forEach((name) => {
+      const waiting = chartQueue.get(name);
+      // 움직이며 그리라는 요청(mode 없음)이 하나라도 있으면 그것을 따른다.
+      const keep = !waiting?.redraw || (redraw && mode === undefined);
+      chartQueue.set(name, redraw && keep ? { redraw, mode } : waiting || { redraw, mode });
+    });
+    if (done) chartsDone = true;
+    // 숨은 탭에서는 다음 화면이 오지 않으므로 바로 그린다.
+    if (document.visibilityState === 'hidden') flushCharts();
+    else if (!chartFrame) chartFrame = requestAnimationFrame(flushCharts);
   }
+
+  function dropQueuedCharts() {
+    cancelAnimationFrame(chartFrame);
+    chartFrame = 0;
+    chartQueue.clear();
+    chartsDone = false;
+  }
+
+  function flushCharts() {
+    const jobs = [...chartQueue];
+    const done = chartsDone;
+    dropQueuedCharts();
+    if (!state.summary) return;
+    try {
+      jobs.forEach(([name, { redraw, mode }]) => {
+        if (redraw) CHART_RENDERERS[name](mode);
+        else state.charts[name]?.update('none');
+      });
+      if (done) appRoot.dataset.chart = 'drawn';
+    } catch (err) {
+      chartFailed(err);
+    }
+  }
+
+  function renderNow(name, mode) {
+    chartQueue.delete(name);
+    CHART_RENDERERS[name](mode);
+  }
+
+  function chartFailed(err) {
+    setNotice('chartNotice', '차트를 그리지 못했습니다.');
+    console.error('[garmin-weight chart]', err);
+  }
+
+  document.addEventListener('visibilitychange', () => { if (chartQueue.size) flushCharts(); });
+
+  // private-log.js가 일별 차트 위의 표시(용량 띠, 인바디 선)를 바꿨다. 다른 보기에는 표시가 없다. 잠근 것이면 바로 지운다.
+  window.addEventListener('garmin-weight:marks-changed', (event) => {
+    if (!state.charts.weight || state.chartMode !== 'daily') return;
+    if (event.detail?.now) state.charts.weight.update('none');
+    else queueCharts(['weight'], { redraw: false });
+  });
 
   // ====================== CONTROLS & SHORTCUTS ======================
   function bindControls() {
@@ -2092,7 +2131,7 @@
     document.querySelectorAll('.seg-btn[data-chart-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.pickedMode = btn.dataset.chartMode;
-        if (syncDoseView()) renderWeightChart('none');
+        if (syncDoseView()) renderNow('weight', 'none');
       });
     });
 
@@ -2107,8 +2146,8 @@
           b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
         });
         renderLossBreakdown();
-        if (state.chartMode !== 'dose') renderWeightChart();
-        renderBodyCompChart();
+        if (state.chartMode !== 'dose') renderNow('weight');
+        renderNow('bodyComp');
       });
     });
 
@@ -2123,7 +2162,7 @@
           renderBodyCompMetrics(state.summary);
           renderLossBreakdown();
         }
-        renderBodyCompChart('none');
+        renderNow('bodyComp', 'none');
       });
     });
 
@@ -2136,8 +2175,8 @@
           b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
         });
         if (state.summary) renderScenarioSummary(state.summary);
-        renderForecastChart('none');
-        if (state.chartMode === 'daily') renderWeightChart('none');
+        renderNow('forecast', 'none');
+        if (state.chartMode === 'daily') renderNow('weight', 'none');
       });
     });
 
@@ -2249,6 +2288,7 @@
   let chartRequest = 0;
   async function drawCharts() {
     const request = ++chartRequest;
+    dropQueuedCharts(); // 아래에서 모두 다시 그린다.
     const hasWeights = (state.summary?.series?.daily || []).some((p) => Number.isFinite(p.valueKg));
     if (!hasWeights) {
       setNotice('chartNotice', '표시할 체중 기록이 아직 없습니다.');
@@ -2273,15 +2313,11 @@
         return;
       }
     }
-    renderAllCharts();
-    appRoot.dataset.chart = 'drawn';
+    queueCharts(Object.keys(CHART_RENDERERS), { done: true });
   }
 
   function requestCharts() {
-    drawCharts().catch((err) => {
-      setNotice('chartNotice', '차트를 그리지 못했습니다.');
-      console.error('[garmin-weight chart]', err);
-    });
+    drawCharts().catch(chartFailed);
   }
 
   // ====================== LOCK GATE & ENCRYPTED SWR ======================
@@ -2294,15 +2330,45 @@
     });
   }
 
+  // 잠그면 화면 안의 숫자를 모두 지운다. 숨은 곳과 aria-label, title, 진행 막대까지 자료를 넣기 전 모습으로 되돌린다.
+  // 지울 곳을 하나씩 적지 않으므로 새 숫자가 늘어도 빠지지 않는다. 다시 열면 그리는 함수들이 새로 채운다.
+  // 버튼(고른 기간·시나리오)은 그대로 둔다. 비공개 기록의 카드들은 private-log.js가 지운다.
+  const blankPage = (() => {
+    const skip = 'button, svg, #privateBrief, #inbodyPanel, #privateLog';
+    const nodes = [...appRoot.querySelectorAll('.topbar, .topbar *, main, main *, .foot, .foot *')].filter((node) => !node.closest(skip));
+    const isValue = (name) => /^(aria-|data-)|^(title|style|class|hidden)$/.test(name);
+    return nodes.map((node) => {
+      // 캔버스의 크기와 표식은 Chart.js와 bindChartScrub의 것이다. 설명만 되돌린다.
+      const owns = node.tagName === 'CANVAS' ? (name) => name === 'aria-label' : isValue;
+      return {
+        node,
+        owns,
+        attributes: new Map([...node.attributes].filter(({ name }) => owns(name)).map(({ name, value }) => [name, value])),
+        children: [...node.childNodes].map((child) => [child, child.nodeType === Node.TEXT_NODE ? child.data : null]),
+      };
+    });
+  })();
+
+  function clearPage() {
+    Object.keys(state.readoutData).forEach((key) => { state.readoutData[key] = null; });
+    blankPage.forEach(({ node, owns, attributes, children }) => {
+      [...node.attributes].forEach(({ name }) => { if (owns(name) && !attributes.has(name)) node.removeAttribute(name); });
+      attributes.forEach((value, name) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); });
+      children.forEach(([child, text]) => { if (text !== null && child.data !== text) child.data = text; });
+      const same = node.childNodes.length === children.length && children.every(([child], i) => node.childNodes[i] === child);
+      if (!same) node.replaceChildren(...children.map(([child]) => child));
+    });
+  }
+
   let lockTicket = 0; // 잠글 때마다 오른다. 받는 사이에 잠갔으면 그 결과를 버린다.
   function showLockedGate(error) {
     lockTicket += 1;
     chartRequest += 1; // 기다리던 그리기를 버린다.
+    dropQueuedCharts();
     destroyAllCharts();
-    clearDose();
+    clearDose(); // 옮겨 둔 기간 버튼을 제자리에 돌려놓은 뒤에 화면을 비운다.
     clearInbody();
-    clearBodyCompView();
-    clearWeightView();
+    clearPage();
     delete el('weightChart')?.dataset.chartMode;
     delete appRoot.dataset.chart;
     state.summary = null;
@@ -2432,8 +2498,9 @@
     }
     try {
       const [summaryRes, configRes] = await Promise.all([
-        fetch(`${SUMMARY_URL}?ts=${Date.now()}`, { cache: 'no-store' }),
-        fetch(`${CONFIG_URL}?ts=${Date.now()}`, { cache: 'no-store' }),
+        // 늘 같은 주소로, 바뀌었는지 서버에 묻는다(no-cache). 그대로면 304라 본문을 다시 받지 않고, 바뀌었으면 바로 새것이 온다.
+        fetch(SUMMARY_URL, { cache: 'no-cache' }),
+        fetch(CONFIG_URL, { cache: 'no-cache' }),
       ]);
       if (!summaryRes.ok) throw new Error(`summary.json (${summaryRes.status})`);
       if (!configRes.ok) throw new Error(`config.json (${configRes.status})`);
@@ -2529,7 +2596,7 @@
   });
 
   document.fonts?.addEventListener?.('loadingdone', () => {
-    Object.values(state.charts).forEach((chart) => { if (chart) chart.update('none'); });
+    queueCharts(Object.keys(state.charts).filter((name) => state.charts[name]), { redraw: false });
   });
 
   el('vaultLockBtn')?.addEventListener('click', () => {

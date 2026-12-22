@@ -19,6 +19,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import date, timedelta
 from math import sin
@@ -54,6 +55,9 @@ class PagesLikeHandler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "max-age=600")
         super().end_headers()
+
+    def log_request(self, code="-", size="-") -> None:
+        self.server.seen.append((self.path, int(code)))
 
     def log_message(self, *args) -> None:
         pass
@@ -100,6 +104,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.url = f"http://127.0.0.1:{self.port}/garmin-weight/"
         self.summary_url = f"http://127.0.0.1:{self.port}/feeds/garmin-weight/data/summary.json"
         self.server = None
+        self.seen: list[tuple[str, int]] = []  # 서버가 받은 (주소, 응답 번호)
         self.context = None
         self.addCleanup(self.stop_browser)
         self.addCleanup(self.stop_server)
@@ -107,7 +112,11 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
     # --- 사이트 -----------------------------------------------------------------
 
     def write_summary(self, level: float) -> None:
-        (self.data / "summary.json").write_text(json.dumps(synthetic_summary(level)), encoding="utf-8")
+        path = self.data / "summary.json"
+        # 바뀌었는지는 초 단위 시각(Last-Modified)으로 본다. 같은 초에 두 번 써도 새 파일로 보이게 시각을 앞당겨 둔다.
+        stamp = path.stat().st_mtime + 5 if path.exists() else time.time() - 3600
+        path.write_text(json.dumps(synthetic_summary(level)), encoding="utf-8")
+        os.utime(path, (stamp, stamp))
 
     def deploy_new_version(self, version: str) -> None:
         """자산 버전을 올린 배포를 흉내 낸다. index.html에는 새 배포임을 알아볼 표식을 넣는다."""
@@ -126,6 +135,7 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         # 대기열이 기본값(5)이면 브라우저 테스트를 여럿 함께 돌릴 때 Windows가 연결을 거부해서 페이지 파일이 빠진다.
         http.server.ThreadingHTTPServer.request_queue_size = 128
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), handler)
+        self.server.seen = self.seen
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
@@ -236,6 +246,33 @@ class ServiceWorkerBrowserTests(unittest.TestCase):
         self.start_browser(offline=True)
         offline = self.offline_facts(self.visit())
         self.assertEqual(("testbump1", second["weight"], True), (offline["deploy"], offline["weight"], offline["chart"]))
+
+    def test_unchanged_data_is_not_downloaded_again_and_new_data_shows_at_once(self) -> None:
+        data = ("/feeds/garmin-weight/data/summary.json", "/garmin-weight/config.json")
+        self.start_browser()
+        page = self.visit()
+        self.wait_for_worker(page)
+        # 첫 방문에서도 화면이 받은 것을 워커의 미리 받기가 다시 받지 않는다.
+        self.assertEqual({path: 1 for path in data}, {path: self.seen.count((path, 200)) for path in data})
+
+        self.seen.clear()
+        page = self.visit()
+        page.wait_for_load_state("networkidle")
+        self.assertTrue(self.facts(page)["controlled"])
+        self.assertEqual({(path, 304) for path in data}, {hit for hit in self.seen if ".json" in hit[0]})
+
+        # 새 자료: max-age=600이 남아 있어도 다음 요청에서 바로 보인다.
+        before = self.facts(page)["weight"]
+        self.write_summary(81.0)
+        self.seen.clear()
+        page.click("#reloadBtn")
+        page.wait_for_function("(old) => document.getElementById('currentWeight').textContent.trim() !== old", arg=before, timeout=10000)
+        facts = self.facts(page)
+        self.assertTrue(facts["weight"].startswith("8"), facts)
+        self.assertNotIn("오프라인 사본", facts["sync"])
+        self.assertIn((data[0], 200), self.seen)
+        stored = page.evaluate("async (url) => (await (await (await caches.open('gw-data-v2')).match(url)).json()).current.weightKg", self.summary_url)
+        self.assertEqual(facts["weight"], f"{stored:.1f}")
 
     def test_missing_summary_on_the_server_falls_back_to_the_stored_copy(self) -> None:
         self.start_browser()

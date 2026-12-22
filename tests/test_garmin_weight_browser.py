@@ -582,6 +582,62 @@ HOLD_DECRYPT_JS = """() => {
   };
 }"""
 
+# 차트를 다시 그린 기록. 자료 없이 만드는 첫 번째(생성자)는 세지 않는다. frame은 몇 번째 화면인지다.
+CHART_UPDATES_JS = """
+  window.__updates = [];
+  let frame = 0;
+  const tick = () => { frame += 1; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  let library;
+  Object.defineProperty(window, 'Chart', { configurable: true, get: () => library, set(value) {
+    if (library === value) return; // Chart.js는 window.Chart를 두 번 넣는다.
+    library = value;
+    const update = value.prototype.update;
+    value.prototype.update = function (...args) {
+      if (this.data.datasets.length) window.__updates.push({ id: this.canvas.id, frame });
+      return update.apply(this, args);
+    };
+  } });
+  window.__sent = {};
+  for (const name of ['dose-ready', 'inbody-ready']) window.addEventListener(`garmin-weight:${name}`, (event) => { window.__sent[name] = event.detail; });
+  window.__resend = () => {
+    for (const [name, detail] of Object.entries(window.__sent)) window.dispatchEvent(new CustomEvent(`garmin-weight:${name}`, { detail }));
+  };
+"""
+
+# 숨은 탭 흉내. 숨은 동안 requestAnimationFrame은 돌지 않고, 다시 보이면 밀린 것이 돈다.
+HIDDEN_TAB_JS = """
+  const realFrame = window.requestAnimationFrame.bind(window);
+  let hiddenTab = false;
+  const held = [];
+  window.requestAnimationFrame = (callback) => (hiddenTab ? -held.push(callback) : realFrame(callback));
+  Object.defineProperty(document, 'hidden', { get: () => hiddenTab });
+  Object.defineProperty(document, 'visibilityState', { get: () => (hiddenTab ? 'hidden' : 'visible') });
+  window.__setHidden = (value) => {
+    hiddenTab = value;
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (!value) held.splice(0).forEach((callback) => realFrame(callback));
+  };
+"""
+
+# 화면 전체(잠금 입력 칸은 빼고)의 글자와 읽히는 속성. 숨은 곳도 본다.
+PAGE_TEXTS_JS = """() => {
+  const found = [];
+  for (const el of document.querySelectorAll('title, .app, .app *')) {
+    if (el.closest('#vaultGateWrap, #privateLogVaultGate, svg')) continue;
+    const name = el.id || `${el.closest('[id]')?.id || ''} ${el.className}`;
+    for (const node of el.childNodes) if (node.nodeType === Node.TEXT_NODE && node.data.trim()) found.push([name, node.data.trim()]);
+    for (const attr of el.attributes) {
+      if (/^(aria-|data-)|^(title|alt|value|style)$/.test(attr.name)) {
+        // style은 적힌 순서가 달라도 같은 것이다.
+        found.push([`${name}@${attr.name}`, attr.name === 'style' ? attr.value.split(';').map((part) => part.trim()).sort().join(';') : attr.value]);
+      }
+    }
+    if ('value' in el && typeof el.value === 'string' && el.value) found.push([`${name}.value`, el.value]);
+  }
+  return found.sort((a, b) => (a.join() < b.join() ? -1 : 1));
+}"""
+
 TWO_FRAMES_JS = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
 
 ACTIVE_TABS_JS = """() => [...document.querySelectorAll('.seg-btn[data-chart-mode]')]
@@ -714,7 +770,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         return encrypt_vault_fixture(vault_env._unb64(me["key"], 32), scope="me", kid=me["kid"], name=name, payload=payload)
 
     def open_vault_page(self, case: dict, width: int = 390, height: int = 844, hold: bool = False, at: str = "12:00",
-                        inbody: dict | None = None, hold_script: bool = False):
+                        inbody: dict | None = None, hold_script: bool = False, init: str | None = None):
         """잠긴 요약·설정·메모로 열고 코드를 넣는다. page.private로 메모 응답을 바꾸고 요청 수를 센다.
 
         hold는 메모의 응답을, hold_script는 private-log.js의 응답을 release_* 를 부를 때까지 늦춘다. at은 여는 시각(KST)이다.
@@ -752,6 +808,8 @@ class GarminWeightBrowserTests(unittest.TestCase):
 
         page.release_private = release
         page.add_init_script(CHART_HISTORY_JS)
+        if init:
+            page.add_init_script(init)
         page.clock.set_fixed_time(f"{case['today']}T{at}:00+09:00")
         page.route("**/vault/keys.json", lambda r: r.fulfill(status=200, content_type="application/json", body=keys_json))
         page.route("**/garmin-weight/data/summary.json*", lambda r: r.fulfill(json=sealed_summary))
@@ -767,6 +825,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         page.goto(f"http://127.0.0.1:{self.server.server_port}{PAGE}", wait_until="commit" if hold_script else "load")
         page.wait_for_function("document.querySelector('.app')?.dataset.state === 'locked'", timeout=20000)
         page.locked_traces = page.evaluate(PRIVATE_TRACES_JS)
+        page.locked_texts = page.evaluate(PAGE_TEXTS_JS)
         self.unlock(page)
         self.addCleanup(lambda: self.assertEqual([], errors, "page errors"))
         return page
@@ -2730,6 +2789,133 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.wait_for_inbody(page)
         page.wait_for_function("!document.getElementById('bodyCompCalibratedBadge').hidden", timeout=20000)
         self.assertEqual(before, page.evaluate(self.BODY_FACTS_JS))
+
+    # --- 받는 양과 다시 그리기(2026-12-22) ---
+
+    def test_data_is_asked_for_at_one_address_with_revalidation(self) -> None:
+        page = self.open_vault_page(self.late_case(), inbody=INBODY_FILE, init="""
+          window.__fetched = [];
+          const realFetch = window.fetch;
+          window.fetch = (url, options) => {
+            if (/garmin-weight|config\\.json|inbody/.test(url)) window.__fetched.push([String(url).split('/').pop(), options?.cache]);
+            return realFetch(url, options);
+          };""")
+        page.wait_for_selector("#inbodyPanel:not([hidden])", state="attached", timeout=20000)
+        page.click("#reloadBtn")
+        page.wait_for_function("!document.querySelector('.app').dataset.busy", timeout=10000)
+        page.wait_for_load_state("networkidle")
+        self.assertEqual({(name, "no-cache") for name in ("summary.json", "config.json", "private.enc.json", "inbody.enc.json")},
+                         {tuple(asked) for asked in page.evaluate("window.__fetched")})
+
+    def test_charts_are_redrawn_once_per_frame(self) -> None:
+        page = self.open_vault_page(self.late_case(), inbody=INBODY_FILE, init=CHART_UPDATES_JS)
+        self.wait_for_chart(page, "dose")
+        self.wait_for_inbody(page)
+        page.wait_for_load_state("networkidle")
+        page.evaluate(TWO_FRAMES_JS)
+        repeated = page.evaluate("""() => {
+          const seen = {};
+          for (const { id, frame } of window.__updates) seen[`${id}@${frame}`] = (seen[`${id}@${frame}`] || 0) + 1;
+          return Object.entries(seen).filter(([, count]) => count > 1);
+        }""")
+        self.assertEqual([], repeated, "opening the page")
+
+        # 한꺼번에 온 소식은 차트마다 한 번으로 모은다.
+        counts = page.evaluate("""async (frames) => {
+          window.__updates.length = 0;
+          for (let i = 0; i < 3; i += 1) { window.__resend(); document.fonts.dispatchEvent(new Event('loadingdone')); }
+          await eval(frames)();
+          return window.__updates.map((u) => u.id).sort();
+        }""", TWO_FRAMES_JS)
+        self.assertEqual(["bodyCompChart", "forecastChart", "weightChart"], counts)
+
+        # 사용자가 누른 것은 다음 화면을 기다리지 않는다.
+        now = page.evaluate("""() => {
+          const out = [];
+          for (const target of ["[data-chart-mode='daily']", "[data-range='30']", "[data-scenario='optimistic']"]) {
+            window.__updates.length = 0;
+            document.querySelector(target).click();
+            out.push([...new Set(window.__updates.map((u) => u.id))].sort());
+          }
+          return [document.getElementById('weightChart').dataset.chartMode, out];
+        }""")
+        self.assertEqual(["daily", [["weightChart"], ["bodyCompChart", "weightChart"], ["forecastChart", "weightChart"]]], now)
+
+    def test_locking_drops_a_waiting_redraw(self) -> None:
+        page = self.open_vault_page(self.late_case(), inbody=INBODY_FILE, init=CHART_UPDATES_JS)
+        self.wait_for_chart(page, "dose")
+        self.wait_for_inbody(page)
+        left = page.evaluate("""async (frames) => {
+          window.__resend();
+          document.fonts.dispatchEvent(new Event('loadingdone'));
+          window.__updates.length = 0;
+          window.dispatchEvent(new CustomEvent('vault:change', { detail: { type: 'lock' } }));
+          document.fonts.dispatchEvent(new Event('loadingdone'));
+          await eval(frames)();
+          const charts = ['weightChart', 'bodyCompChart', 'forecastChart'].filter((id) => Chart.getChart(id));
+          return [document.querySelector('.app').dataset.state, document.querySelector('.app').dataset.chart || null, charts, window.__updates];
+        }""", TWO_FRAMES_JS)
+        self.assertEqual(["locked", None, [], []], left)
+        self.assertEqual(page.locked_traces, page.evaluate(PRIVATE_TRACES_JS))
+
+    def test_data_that_arrives_in_a_hidden_tab_is_on_the_chart_when_it_is_shown(self) -> None:
+        page = self.open_vault_page(self.late_case(), hold=True, init=HIDDEN_TAB_JS + CHART_UPDATES_JS)
+        self.wait_for_chart(page, "weekly")
+        page.evaluate("window.__setHidden(true)")
+        page.release_private()
+        page.wait_for_selector("#doseTab:not([hidden])", state="attached", timeout=10000)
+        shown = page.evaluate("""async (frames) => {
+          window.__setHidden(false);
+          await eval(frames)();
+          return [document.getElementById('weightChart').dataset.chartMode, Boolean(Chart.getChart('weightChart').$gwDose)];
+        }""", TWO_FRAMES_JS)
+        self.assertEqual(["dose", True], shown)
+
+        # 그리기를 기다리는 사이에 탭을 숨겨도 마찬가지다.
+        drawn = page.evaluate("""() => {
+          window.__updates.length = 0;
+          window.__resend();
+          const before = window.__updates.length;
+          window.__setHidden(true);
+          return [before, window.__updates.map((u) => u.id).sort()];
+        }""")
+        self.assertEqual([0, ["bodyCompChart", "weightChart"]], drawn)
+
+    def test_locking_leaves_no_number_on_the_whole_page(self) -> None:
+        number = re.compile(r"\d+(?:[.,]\d+)*")
+
+        def numbers(texts: list) -> set:
+            return {found for _, text in texts for found in number.findall(text)}
+
+        rich = {"summary": with_sync(rich_summary(), 2), "today": "2030-03-31",
+                "notes": [{"id": 1, "date": "2030-02-01", "title": "기록", "content": "산책"}]}
+        inbody = {"v": 1, "baseline": "2029-12-29", "records": [
+            self.inbody_record("2030-01-20", 88.9, 31.2, 26.9), self.inbody_record("2030-03-20", 85.6, 31.0, 23.8)]}
+        for name, case, records in (("dose", self.late_case(), INBODY_FILE), ("rich", rich, inbody)):
+            with self.subTest(case=name):
+                page = self.open_vault_page(case, inbody=records)
+                never_opened = numbers(page.locked_texts)
+                self.wait_for_inbody(page)
+                page.wait_for_function("document.querySelector('.app').dataset.chart === 'drawn'", timeout=20000)
+                page.wait_for_load_state("networkidle")
+                page.click(".scenario[data-scenario='optimistic']")
+                page.click(".pill-btn[data-range='180']")
+                page.evaluate(TWO_FRAMES_JS)
+                opened = page.evaluate(PAGE_TEXTS_JS)
+                private = numbers(opened) - never_opened
+                self.assertGreater(len(private), 60)
+                self.lock(page)
+                page.evaluate(TWO_FRAMES_JS)
+                left = [[where, text] for where, text in page.evaluate(PAGE_TEXTS_JS) if set(number.findall(text)) - never_opened]
+                self.assertEqual([], left)
+
+                # 다시 열면 고른 기간과 시나리오까지 잠그기 전과 같다.
+                self.unlock(page)
+                self.wait_for_inbody(page)
+                page.wait_for_function("document.querySelector('.app').dataset.chart === 'drawn'", timeout=20000)
+                page.wait_for_load_state("networkidle")
+                page.evaluate(TWO_FRAMES_JS)
+                self.assertEqual(opened, page.evaluate(PAGE_TEXTS_JS))
 
     def test_body_composition_card_fits_every_width_when_calibrated(self) -> None:
         page = self.open_with_inbody([self.inbody_record("2030-01-20", 88.9, 31.2, 26.9), self.inbody_record("2030-03-20", 85.6, 31.0, 23.8)])
