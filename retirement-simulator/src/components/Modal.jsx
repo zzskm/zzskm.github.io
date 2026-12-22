@@ -102,6 +102,7 @@ function AssumptionsModal({ onClose }) {
                 <Row label="퇴직금 세율" value="6.6%" note="퇴직급여로 퇴직금을 고른 경우. DC 적립과 함께 더하지 않음. 퇴직 시점 세전 월급 × (지금까지 근속연수 + 퇴직까지 남은 햇수) 기준. 분리과세 단순 적용, 저축성 버킷에 입금." />
                 <Row label="관리비·월세" value={`물가 +${(a.housingInflation.maintenanceRealAnnual * 100).toFixed(1)}%p · 물가와 같게`} note="2005~2025년에 공동주택관리비는 물가보다 연 2.1%p, 전기·가스는 0.3%p 더 올랐고 월세는 덜 올랐습니다 (소비자물가지수)." />
                 <Row label="전세 보증금" value="2년마다 집값만큼 인상" note="입력한 집값 상승률만큼 보증금을 올리고, 더 낸 돈을 지출로 잡습니다." />
+                <Row label="주택연금" value={`대출 연 ${(a.homePension.loanGrowthRate * 100).toFixed(2)}%`} note="2026년 6월 월지급금 일람표(종신·정액형)를 씁니다. 받는 금액은 고정이라 물가만큼 가치가 줄어듭니다. 공시가격은 시세의 69%로 봅니다. 월지급금은 소득으로 보지 않습니다. 기초연금은 받은 돈을 빚으로 빼 주고, 건강보험료는 집을 재산에 그대로 넣습니다." />
                 <Row label="주택대출" value="명목 금리·고정 원리금" note="입력 금리로 이자가 붙고 월 원리금은 명목 고정이라, 물가가 오르면 실질 부담은 줄어듭니다." />
                 <Row label="건강보험료 추정" value="지역가입자 단순 근사" note={`퇴직 후 (소득+연금소득×${hi.pensionIncomeRatio * 100}%)×${(hi.rate * 100).toFixed(2)}% + 재산(시세×${hi.propertyAssessRatio} → 1억 공제 후 점수×${hi.pointValue}원), 장기요양 +${(hi.ltcRate * 100).toFixed(2)}%. 배우자가 근로 중이고 소득 ${hi.dependentIncomeLimit.toLocaleString()}만·재산 ${(hi.dependentPropertyLimit / 10000).toFixed(1)}억 이하면 피부양자(0원). 재산 점수는 공식 표의 근사치입니다.`} />
                 <Row label="준비율 최대 표시" value={`${ar.readinessMaxRatio}%`} note="수명까지 자산이 남을 경우 최대 300%로 캡핑." />
@@ -126,7 +127,7 @@ function AssumptionsModal({ onClose }) {
             <ul className="text-[11px] text-slate-600 leading-relaxed list-disc pl-4 space-y-0.5">
               <li>잉여 현금은 전액 저축된다고 가정합니다(낙관적). 차량 교체·여행·경조사·부모 부양 같은 비정기 지출은 생활비에 포함해 입력해 주세요.</li>
               <li>퇴직 직후 1~2년은 전년도 소득 기준으로 건보료가 부과되어 추정보다 높을 수 있습니다(임의계속가입 등으로 완화 가능).</li>
-              <li>연금 수령 중 근로소득에 따른 국민연금 감액, 주택연금, 자녀 결혼·독립 자금, 상속·증여는 반영하지 않습니다.</li>
+              <li>연금 수령 중 근로소득에 따른 국민연금 감액, 자녀 결혼·독립 자금, 상속·증여는 반영하지 않습니다.</li>
               <li>세금은 본인 1인 근로소득 기준 추정이며 금융소득종합과세·양도세·재산세는 반영하지 않습니다.</li>
             </ul>
           </div>

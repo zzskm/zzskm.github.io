@@ -31,6 +31,7 @@ import { AGES_UPDATED_NOTICE } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, loadInitial, saveScenarios, ADV_KEY, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { DefaultReference } from "./components/DefaultReference.jsx";
+import { HomePlanFields, homePlanSummary } from "./components/HomePlanFields.jsx";
 import { LateLifeCutField, CareFields } from "./components/LaterLifeFields.jsx";
 
 const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만`).join(" · ");
@@ -339,7 +340,7 @@ function App() {
       "투자성 자산":  Math.max(0, y.financialInvestments),
       "주택":         Math.max(0, y.houseValue),
       "보증금":       Math.max(0, y.deposit),
-      "대출":        -Math.max(0, y.mortgage),
+      "대출":        -Math.max(0, y.mortgage) - y.homePensionLoan,
     })),
   [activeResult]);
 
@@ -351,6 +352,7 @@ function App() {
     "본인 국민연금":  y.selfPensionMonthly,
     "배우자 국민연금": y.spousePensionMonthly,
     "기초연금":       y.basicPensionMonthly ?? 0,
+    "주택연금":       y.homePensionMonthly,
     "브릿지 월소득":  y.bridgeSideMonthly,
     "생활비":       -y.livingMonthly,
     "양육비":       -y.childMonthly,
@@ -736,12 +738,8 @@ function App() {
             </Section>
 
             {advancedMode && i.housingMode === "own" && (
-              <Section title="이벤트 — 다운사이징" summary={i.downsizeEnabled ? `${i.downsizeAge}세` : "OFF"}>
-                <Toggle label="주택 다운사이징 사용" value={i.downsizeEnabled} fieldKey="downsizeEnabled" onChange={setInputField("downsizeEnabled")} />
-                {i.downsizeEnabled && <>
-                  <Slider label="매각 나이" value={i.downsizeAge} min={retireStart} max={i.selfLifeExpectancy - 1} step={UI_RANGES.downsizeAge.step} unit="세" fieldKey="downsizeAge" onChange={setInputField("downsizeAge")} format={v => `${v}세`} />
-                  <Slider label="매각 후 보유비율" value={i.downsizeRatio} {...UI_RANGES.downsizeRatio} fieldKey="downsizeRatio" onChange={setInputField("downsizeRatio")} format={v => `${Math.round(v*100)}%`} hint="0.6 = 60% 가치 주택으로 다운사이즈, 40% 현금화" />
-                </>}
+              <Section title="노후 집 활용" summary={homePlanSummary(i)}>
+                <HomePlanFields input={i} result={activeResult} onChange={setInputField} onPatch={setInputPatch} />
               </Section>
             )}
 
@@ -1046,7 +1044,7 @@ function App() {
                   <span key={`td${idx}`} className="inline-flex items-center gap-1">
                     <span className="text-slate-300">│</span>
                     <span className="text-[11px] font-medium text-violet-700">{e.age}세</span>
-                    <span className="text-violet-600">🏠 다운사이징</span>
+                    <span className="text-violet-600">🏠 {e.label.replace(/^주택 /, "")}</span>
                   </span>
                 ))}
               </div>
@@ -1167,6 +1165,7 @@ function App() {
                   <Bar dataKey="본인 국민연금"  stackId="a" fill="#3b82f6" />
                   <Bar dataKey="배우자 국민연금" stackId="a" fill="#60a5fa" />
                   <Bar dataKey="기초연금"      stackId="a" fill="#818cf8" />
+                  <Bar dataKey="주택연금"      stackId="a" fill="#8b5cf6" />
                   <Bar dataKey="브릿지 월소득"  stackId="a" fill="#06b6d4" />
                   <Bar dataKey="생활비"        stackId="a" fill="#f59e0b" />
                   <Bar dataKey="양육비"        stackId="a" fill="#a855f7" />
@@ -1277,6 +1276,7 @@ function App() {
                 <p><b className="text-slate-600">준비율</b>: 중간(고정 수익률) 시나리오에서 부족한 해가 없으면 100%+(남는 자산 비율에 따라 최대 300%), 부족한 해가 있으면 퇴직 후 기간 중 부족하지 않은 해의 비율(최대 99%). 100%를 위한 추가 투자액은 퇴직 시 한 번 보유한다고 가정한 금액이며, 현재 시점의 추가 투자금이나 100% 성공확률이 아닙니다.</p>
                 <p><b className="text-slate-600">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
                 <p><b className="text-slate-600">주거 전환</b>: 기본적으로 집을 임의로 매도하지 않습니다. 고급 설정을 켜면 금융자산 부족 시 자가→전세→월세 자동 전환을 가정하므로 실제 거주 계획과 다를 수 있습니다.</p>
+                <p><b className="text-slate-600">주택연금</b>: 살던 집을 담보로 매달 받는 돈입니다. 고급 {'>'} 노후 집 활용에서 고릅니다. 받은 돈과 이자는 빚으로 쌓이고 마지막에 집값으로 갚습니다.</p>
                 <p><b className="text-slate-600">브릿지</b>: 퇴직 후 국민연금 개시 전까지 근로소득·연금이 모두 없는 기간.</p>
                 <p><b className="text-slate-600">시퀀스 리스크</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(-5%p, 3년) / 중간(-10%p, 5년) / 2008(-30%→반등) 중 선택, 차트에서 토글.</p>
                 <p><b className="text-slate-600">인출 순서</b>: 부족한 돈은 저축성 자산에서 먼저 꺼내고, 모자라면 투자성 자산에서 꺼냅니다.</p>

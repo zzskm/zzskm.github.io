@@ -2,6 +2,7 @@ import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
 import { effectiveHousing, isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode } from "./effectiveInput.js";
 import { netToGrossAnnual, npEmployeeRate, takeHomeFactor } from "./taxation.js";
+import { homePensionQuote, growHomePensionLoan } from "./homePension.js";
 import { autoPensionStartAge, pensionClaimFactor, simEndAgeFor, estimatedPensionMonthlyFor } from "./pension.js";
 
 // 생활비를 줄이기로 한 나이부터의 배율. 입력한 금액에서 줄이는 유일한 나이별 조정이다
@@ -186,6 +187,11 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let severancePaid = severance !== "lump" || alreadyRetired;   // 이미 받은 퇴직금은 지금 잔액에 들어 있다
   let downsizeDone = false;
   const downsizeEvents = [];
+  // 주택연금: 월지급금과 대출 잔액은 명목으로 추적하고, 시작하지 못하면 이유를 남긴다
+  let homePension = null;
+  let hpMonthlyNom = 0;
+  let hpLoanNom = 0;
+  let hpReceivedNom = 0;   // 이자를 뺀 수령액 누계. 기초연금은 이 금액만 부채로 본다
   const years = [];
 
   // 유족연금 추적
@@ -258,6 +264,26 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const livingAnnual = isAnyoneAlive ? baseLivingMonthly * 12 * cutScale * livingScale : 0;
 
     const childAnnual = isAnyoneAlive ? childCostYearly(input, year, assumptions) : 0;
+
+    // ── 주택연금 시작 (부부 중 어린 쪽 나이와 그때 집값 기준. 남은 주택대출은 인출한도로 갚는다) ──
+    const nominal = Math.pow(1 + inflRate, t);
+    if (!homePension && isOwn() && housing.homePensionEnabled && age >= input.homePensionAge && isAnyoneAlive) {
+      const youngerAge = Math.min(selfAlive ? age : Infinity, spouseAlive ? spouseAge : Infinity);
+      const quote = homePensionQuote({ price: house, mortgage: mortgageNom / nominal, youngerAge }, assumptions);
+      homePension = { age, youngerAge, ...quote };
+      if (quote.eligible) {
+        hpMonthlyNom = quote.monthly * nominal;
+        hpLoanNom = mortgageNom + quote.upfrontFee * nominal;
+        hpReceivedNom = mortgageNom;
+        mortgageNom = 0;
+        downsizeEvents.push({ age, label: "주택연금 시작", liquidated: 0 });
+      }
+    }
+    const homePensionAnnual = isAnyoneAlive ? hpMonthlyNom * 12 / nominal : 0;   // 명목 고정이라 물가만큼 실질 가치가 줄어든다
+    if (hpLoanNom > 0) {
+      hpLoanNom = growHomePensionLoan(hpLoanNom, homePensionAnnual * nominal, assumptions);
+      hpReceivedNom += homePensionAnnual * nominal;
+    }
 
     // ── 대출 상환 (자가 모드만) — 명목 금리로 이자 부과 후 명목 고정 원리금 상환, 실질로 환산 ──
     if (isOwn() && housing.hasMortgage && mortgageNom > 0) mortgageNom *= (1 + (input.mortgageRate ?? 4) / 100);
@@ -352,7 +378,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
       // 재산의 소득환산 = [(일반재산 − 기본재산액) + (금융재산 − 금융공제) − 부채] × 4% ÷ 12
       const generalAsset = house + curDeposit;
       const financialAsset = financialSavings + financialInvestments;
-      const assetRecog = Math.max(0, (generalAsset - bp.assetBasicDeduction) + (financialAsset - bp.financialDeduction) - mortgage)
+      const assetRecog = Math.max(0, (generalAsset - bp.assetBasicDeduction) + (financialAsset - bp.financialDeduction)
+          - mortgage - hpReceivedNom / (nominal * (1 + inflRate)))
         * bp.assetConversionRate / 12;
       const workRecog  = (Math.max(0, (selfSalaryAnnual + bridgeSideAnnual) / 12 - bp.workIncomeDeduction)
                         + Math.max(0, spouseSalaryAnnual / 12 - bp.workIncomeDeduction)) * bp.workIncomeRate;
@@ -368,7 +395,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
     // ── 현금흐름 집계 ──
     const income = selfSalaryAnnual + spouseSalaryAnnual + selfPensionAnnual + spousePensionAnnual
-                 + bridgeSideAnnual + basicPensionAnnual;
+                 + bridgeSideAnnual + basicPensionAnnual + homePensionAnnual;
     const outflow = livingAnnual + childAnnual + mortgagePaid + healthInsAnnual + medicalAnnual + careAnnual
                   + maintAnnual + rentAnnual + jeonseTopUpAnnual;
     const cashflowExclSaving = income - outflow;
@@ -426,7 +453,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
     // ── 자동 주거 다운그레이드 cascade (퇴직 후, 금융자산 임계값 미만) ──
     const THRESHOLD = assumptions.assetRules.housingLiquidationThreshold;
-    if (age >= input.retireAge && allowAutoHousingConversion) {
+    if (age >= input.retireAge && allowAutoHousingConversion && !(hpLoanNom > 0)) {
       // Step 1: 자가 → 전세
       if (isOwn() && house > 0 && financialTotal < THRESHOLD) {
         const houseAfterMortgage = Math.max(0, house - mortgage);
@@ -456,7 +483,9 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     }
 
     const financialTotalFinal = financialSavings + financialInvestments;
-    const netWorth = financialTotalFinal + house - mortgage + curDeposit;
+    // 주택연금 대출은 집값까지만 갚는다. 집값을 넘은 대출은 상속인에게 청구하지 않는다
+    const homePensionLoan = Math.min(house, hpLoanNom / (nominal * (1 + inflRate)));
+    const netWorth = financialTotalFinal + house - mortgage - homePensionLoan + curDeposit;
 
     if (selfIsBridge && cashflowExclSaving < 0) bridgeShortfall += -cashflowExclSaving;
 
@@ -482,6 +511,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
       spousePensionMonthly: Math.round(spousePensionAnnual / 12),
       basicPensionMonthly:  Math.round(basicPensionAnnual  / 12),
       bridgeSideMonthly:    Math.round(bridgeSideAnnual   / 12),
+      homePensionMonthly:   Math.round(homePensionAnnual  / 12),
+      homePensionLoan:      Math.round(homePensionLoan),
       livingMonthly:        Math.round(livingAnnual       / 12),
       childMonthly:         Math.round(childAnnual        / 12),
       mortgageMonthly:      Math.round((mortgagePaid + mortgagePrepaidReal) / 12),
@@ -535,6 +566,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     simEndAge,
     childEventList: lite ? [] : childEvents(input),
     downsizeEvents,
+    homePension,
     assumptionVersion: assumptions.version,
   };
 }

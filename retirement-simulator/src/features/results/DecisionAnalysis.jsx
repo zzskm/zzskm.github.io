@@ -40,10 +40,10 @@ export function DecisionAnalysis({input,result,targets,onCompare,canCompare}) {
     <p>대출: {input.housingMode!=="own"||!input.hasMortgage?"주택대출 없음":`퇴직 후 ${{scheduled:"정기 상환",surplus:"잉여현금 우선 상환",buffered:"2년 지출 예비자금 보유 후 적극 상환"}[input.mortgagePriority??"surplus"]} · 예상 완납 ${mortgagePaidOff??"계획 기간 내 없음"}${mortgagePaidOff===null?"":"세"} · 추가 원금 상환 연도별 합산 약 ${fmt만원(extraMortgage)}`}</p>
     <p>주거: {input.allowAutoHousingConversion===true
       ? `금융자산 부족 시 자동 전환 허용${autoMoves.length?` (시뮬레이션 ${autoMoves.length}회)`:""}`
-      : "자동 주택 처분 없음 (직접 설정한 다운사이징만 허용)"}</p>
+      : "자동 주택 처분 없음 (직접 고른 집 축소·주택연금만 반영)"}</p>
     <p>모델 한계: 연 단위 대출 원리금·고정 금리, 중도상환수수료 미반영. 연금계좌 출금 가능 연령과 인출세율은 금융자산 버킷에서 별도로 구분하지 않습니다. 국민연금·의료비·자녀 비용은 단순 추정입니다.</p>
   </div>
   {targets?<div className="grid sm:grid-cols-2 gap-2">{items.map(([title,text,patch])=><div key={title} className="border rounded-lg p-3 text-xs"><b>{title}</b><p className="my-1">{text}</p>{patch&&Object.keys(patch).some(k=>patch[k]!==input[k])&&canCompare&&<button type="button" className="text-blue-700 underline" onClick={()=>onCompare({label:title,patch})}>비교 시나리오 만들기</button>}</div>)}</div>:<p className="text-xs" role="status">조정 범위를 계산 중입니다…</p>}
-  <p className="text-[11px] text-slate-500">탐색 결과는 고정 수익률·현재 생활 수준을 기준으로 한 후보입니다. 최솟값·최댓값이나 성공을 보장하지 않습니다. 저축 목표는 근로기 생활비를 줄여 저축하는 경우이며 월 투자 적립액(자산 배분)과 다릅니다. 주거 전략은 아래 조정안과 고급 다운사이징 설정에서 비교하세요.</p>
+  <p className="text-[11px] text-slate-500">탐색 결과는 고정 수익률·현재 생활 수준을 기준으로 한 후보입니다. 최솟값·최댓값이나 성공을 보장하지 않습니다. 저축 목표는 근로기 생활비를 줄여 저축하는 경우이며 월 투자 적립액(자산 배분)과 다릅니다. 집 활용 방법은 조정안과 고급 설정의 노후 집 활용에서 비교하세요.</p>
  </section>;
 }
