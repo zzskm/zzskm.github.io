@@ -34,9 +34,9 @@ const EXPLORE_PRESETS = [
     id: "stress", label: "위기 대응 비교",
     description: "시장 충격이 왔을 때 어떻게 될까?",
     generate: (base) => [
-      { suffix: "경미 충격",     patch: { stressTest: "mild" } },
-      { suffix: "심각 충격",     patch: { stressTest: "severe" } },
-      { suffix: "2008 시나리오", patch: { stressTest: "2008" } },
+      { suffix: "경미 충격",     patch: { stressTest: "mild", projectionStress: true } },
+      { suffix: "심각 충격",     patch: { stressTest: "severe", projectionStress: true } },
+      { suffix: "2008 시나리오", patch: { stressTest: "2008", projectionStress: true } },
     ]
   },
 ];
