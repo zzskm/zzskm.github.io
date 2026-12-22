@@ -1,15 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { KR_DEFAULTS } from '../../src/model/defaults.js';
-import { CURRENT_YEAR } from '../../src/model/assumptions.js';
-import { effectiveHousing } from '../../src/model/effectiveInput.js';
-import { normalizeInput } from '../../src/state/migration.js';
-import { calculateScenario, healthInsuranceYearly } from '../../src/model/cashflow.js';
-import { runScenarioBand } from '../../src/model/scenarios.js';
-import { runMonteCarlo } from '../../src/model/monteCarlo.js';
-import { grossToNetAnnual, netToGrossAnnual } from '../../src/model/taxation.js';
-import { estimatedPensionMonthlyFor, pensionClaimFactor } from '../../src/model/pension.js';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+// This file guards the frozen kr-v6 model, which tells owners of saved plans what they saw before kr-v7.
+// The current model is covered by v7.test.js and the tests named after each assumption.
+import { KR_DEFAULTS, CURRENT_YEAR, effectiveHousing, normalizeInput, calculateScenario, healthInsuranceYearly, runScenarioBand,
+ runMonteCarlo, grossToNetAnnual, netToGrossAnnual, estimatedPensionMonthlyFor, pensionClaimFactor } from '../../src/model/archive/v6.js';
 const legacy = createRequire(import.meta.url)('../fixtures/legacy-model.cjs');
 const fixtures = [
  {}, {spouseEnabled:false,children:[],housingMode:'monthly_rent',deposit:5000,monthlyRent:80},
@@ -63,7 +60,6 @@ test('historical 2026 default regression golden values stay unchanged',()=>{
  const golden=JSON.parse(requireGolden());
  for(const [key,value] of Object.entries(golden)) assert.deepEqual(actual[key],value,key);
 });
-import { readFileSync } from 'node:fs';
 function requireGolden(){return readFileSync(new URL('../fixtures/default-2026.json',import.meta.url),'utf8');}
 test('fixed-seed repeatability and zero-volatility limit',()=>{
  const input=normalizeInput({...KR_DEFAULTS,returnVolatility:0});
@@ -89,4 +85,8 @@ test('manual pension and claim adjustment boundaries',()=>{
 test('explicit scheduled-repayment and auto-home fallback mode preserves legacy results',()=>{
  const input=normalizeInput({...KR_DEFAULTS,mortgagePriority:'scheduled',allowAutoHousingConversion:true});
  assertLegacyParity(input,input);
+});
+test('the frozen v6 model has not been edited',()=>{
+ const source=readFileSync(new URL('../../src/model/archive/v6.js',import.meta.url),'utf8').replaceAll('\r\n','\n');
+ assert.equal(createHash('sha256').update(source).digest('hex'),'525fd99f4407f278c7a09c86c912297813a9cf829f8da29b70bd193e29190382');
 });

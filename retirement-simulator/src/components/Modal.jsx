@@ -66,11 +66,12 @@ function AssumptionsModal({ onClose }) {
             <H3>국민연금·기초연금 (2026 기준)</H3>
             <table className="w-full">
               <tbody>
-                <Row label="소득대체율 (40년 가입)" value={`${Math.round(p.pensionReplacementRate * 100)}%`} note="2026.1 연금개혁 반영. 가입연수에 비례해 단순 적용하며, 현재 가입자의 전체 가입기간에 적용된다고 가정. 연금액 = 소득대체율 × (A값+B값)÷2 × 가입연수÷40." />
+                <Row label="소득대체율 (40년 가입)" value={`${Math.round(p.pensionReplacementRate * 100)}%`} note="2026.1 연금개혁 반영. 가입연수에 비례해 단순 적용하며, 현재 가입자의 전체 가입기간에 적용된다고 가정합니다. 2025년까지의 가입기간은 실제로는 그때 비율을 쓰므로, 일찍 가입했다면 실제 연금이 더 많을 수 있습니다. 연금액 = 소득대체율 × (A값+B값)÷2 × 가입연수÷40." />
                 <Row label="A값 (평균 월소득)" value={`${p.pensionAValueMonthly}만/월`} note="2026년 A값 3,193,511원. 오늘 가치 기준이라 매년 임금상승률로 인상된다고 보지 않음." />
                 <Row label="기준소득월액 상·하한" value={`${p.npMaxBaseMonthly}만 / ${p.npMinBaseMonthly}만`} note="2026.7~2027.6 적용. 세전 월소득이 이 범위로 제한됩니다." />
                 <Row label="조기/연기 수령" value="−6% · +7.2% /년" note="법정 개시연령 대비 조기 최대 −30%, 연기 최대 +36%. 시뮬레이션에 반영." />
-                <Row label="최대 가입연수" value={`${p.maxNpYears}년`} note={`자동 계산 시 퇴직나이−${p.contributionStartAge}로 추정. 실제는 경력 단절·실업으로 더 짧을 수 있어 직접 조정하세요. 소득이 0이면 자동 추정 연금은 0.`} />
+                <Row label="최대 가입연수" value={`${p.maxNpYears}년`} note={`자동 계산은 ${p.contributionStartAge}세부터 퇴직까지로 추정하고, ${p.npMandatoryUntilAge}세부터는 일해도 세지 않습니다. 실제와 다르기 쉬우니 공단의 예상연금 금액을 직접 넣는 것이 좋습니다. 소득이 0이면 자동 추정 연금은 0.`} />
+                <Row label="보험료 인상" value="9.5% → 2033년 13%" note="법에 정해진 일정입니다. 직장인은 절반을 냅니다. 인상분만큼 근로소득을 줄이고, 60세부터는 보험료를 빼지 않습니다." />
                 <Row label="연금소득세" value={`${p.pensionTaxRate * 100}%`} note="노령연금 수령액에 적용(실효세율보다 높은 보수적 가정). 유족·기초연금은 비과세." />
                 <Row label="유족연금" value={`사망자 NP × ${p.survivorPensionRatio * 100}%`} note="본인 노령연금과 중복 시 '본인+유족 30%' vs '유족 100%' 중 큰 쪽 선택. 개시 나이 무관." />
                 <Row label="기초연금" value={`월 ${p.basicPension.monthlyFull}만 (부부 각 −${p.basicPension.coupleReductionRate * 100}%)`} note={`65세+ 소득인정액 단독 ${p.basicPension.incomeThresholdSingle}만/부부 ${p.basicPension.incomeThresholdCouple}만 이하 시 지급. 재산 환산 = [(주택·보증금 − ${p.basicPension.assetBasicDeduction.toLocaleString()}만) + (금융 − ${p.basicPension.financialDeduction.toLocaleString()}만) − 대출] × 4% ÷ 12. 국민연금이 기준액의 1.5배를 넘으면 절반으로 감액.`} />
@@ -79,13 +80,15 @@ function AssumptionsModal({ onClose }) {
           </div>
           {/* 생애주기 */}
           <div>
-            <H3>생활비 생애주기</H3>
+            <H3>생활비·의료비·간병비</H3>
             <table className="w-full">
               <tbody>
-                <Row label="지출 감소 (65~74세)" value="× 0.75" note="'연금 수령기 생활비' 입력값에 곱해집니다(입력 아래에 실제 적용액 표시). 의료비는 별도 항목." />
-                <Row label="지출 감소 (75세 이상)" value="× 0.55" note="생애주기 가설 기반 단순화. 입력값 자체가 이미 낮다면 과소 추정이 될 수 있어 조정 가능." />
-                <Row label="노년 의료비 기준 (1인)" value="50대 15만 → 65세 30만 → 75세 60만 → 85세 100만/월" note="본인부담·비급여·간병 포함 단순화. 배율 슬라이더로 조정." />
-                <Row label="의료물가 초과 상승" value={`+${lc.medicalInflationRealPremium}%p/년`} note="의료물가가 일반물가보다 매년 1.5%p 더 빠르게 상승하는 가정." />
+                <Row label="입력한 생활비" value="그대로 사용" note="나이에 따라 자동으로 줄이지 않습니다. 줄이는 것은 아래 두 가지뿐입니다." />
+                <Row label={`${lc.lateLifeAge}세부터 줄이기`} value={`기본 −${lc.lateLifeSpendingCutDefault}%`} note="생활비 입력 아래에서 바꿀 수 있습니다. 소득과 자산을 맞춰 비교하면 75세 이상은 65~74세보다 약 16% 적게 씁니다 (자본시장연구원, 2025.2)." />
+                <Row label="한 사람만 남으면" value={`× ${lc.survivorSpendingRatio}`} note="1인 가구 지출은 2인 가구의 약 65%입니다 (가계동향조사, 2025.4분기~2026.3분기). 조금 넉넉하게 잡았습니다." />
+                <Row label="의료비 (1인)" value={lc.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만`).join(" → ") + "/월"} note="평균 본인부담(급여+비급여, 상한제 환급 후)입니다. 2025년 진료비와 2024년 본인부담률로 계산했습니다. 50세 전 의료비는 생활비에 넣어 주세요. 배율로 조정합니다." />
+                <Row label="의료비 상승" value={`물가 +${lc.medicalInflationRealPremium}%p/년`} note="같은 나이의 본인부담은 2017~2025년에 물가보다 연 0.1~1.6%p 더 늘었습니다." />
+                <Row label="간병비 (1인)" value={`마지막 ${lc.careYearsDefault}년 · 월 ${lc.careMonthlyCostDefault}만`} note={`추정입니다. 요양병원 공동간병은 월 60~90만원, 간병인을 혼자 쓰면 월 370만원쯤입니다 (보건복지부, 2026.12). 물가보다 연 ${lc.careInflationRealPremium}%p 더 오른다고 봅니다. 끄거나 바꿀 수 있습니다.`} />
               </tbody>
             </table>
           </div>
@@ -96,7 +99,10 @@ function AssumptionsModal({ onClose }) {
               <tbody>
                 <Row label="세후 소득 환산" value="2026 근로소득세 + 4대보험" note={`근로소득공제 구간표·세액공제 반영, 근로자 4대보험 약 9.7%(국민연금 ${a.taxModel.socialInsurance.np * 100}%·건보 ${a.taxModel.socialInsurance.hi * 100}%·장기요양·고용 0.9%). 본인 1인 기준이며 부양가족·연말정산 공제는 제외한 보수적 추정.`} />
                 <Row label="DC 연간 적립" value="세전 연봉 ÷ 12" note="퇴직급여로 DC를 고른 경우(기본). 매년 세전 월급만큼 투자성 자산에 적립. 회사 매칭·수수료 미반영." />
-                <Row label="퇴직금 세율" value="6.6%" note="퇴직급여로 퇴직금을 고른 경우. DC 적립과 함께 더하지 않음. 퇴직 시점 세전 월급 × 근속연수 기준. 분리과세 단순 적용, 저축성 버킷에 입금." />
+                <Row label="퇴직금 세율" value="6.6%" note="퇴직급여로 퇴직금을 고른 경우. DC 적립과 함께 더하지 않음. 퇴직 시점 세전 월급 × (지금까지 근속연수 + 퇴직까지 남은 햇수) 기준. 분리과세 단순 적용, 저축성 버킷에 입금." />
+                <Row label="관리비·월세" value={`물가 +${(a.housingInflation.maintenanceRealAnnual * 100).toFixed(1)}%p · 물가와 같게`} note="2005~2025년에 공동주택관리비는 물가보다 연 2.1%p, 전기·가스는 0.3%p 더 올랐고 월세는 덜 올랐습니다 (소비자물가지수)." />
+                <Row label="전세 보증금" value="2년마다 집값만큼 인상" note="입력한 집값 상승률만큼 보증금을 올리고, 더 낸 돈을 지출로 잡습니다." />
+                <Row label="주택연금" value={`대출 연 ${(a.homePension.loanGrowthRate * 100).toFixed(2)}%`} note="2026년 6월 월지급금 일람표(종신·정액형)를 씁니다. 받는 금액은 고정이라 물가만큼 가치가 줄어듭니다. 공시가격은 시세의 69%로 봅니다. 월지급금은 소득으로 보지 않습니다. 기초연금은 받은 돈을 빚으로 빼 주고, 건강보험료는 집을 재산에 그대로 넣습니다." />
                 <Row label="주택대출" value="명목 금리·고정 원리금" note="입력 금리로 이자가 붙고 월 원리금은 명목 고정이라, 물가가 오르면 실질 부담은 줄어듭니다." />
                 <Row label="건강보험료 추정" value="지역가입자 단순 근사" note={`퇴직 후 (소득+연금소득×${hi.pensionIncomeRatio * 100}%)×${(hi.rate * 100).toFixed(2)}% + 재산(시세×${hi.propertyAssessRatio} → 1억 공제 후 점수×${hi.pointValue}원), 장기요양 +${(hi.ltcRate * 100).toFixed(2)}%. 배우자가 근로 중이고 소득 ${hi.dependentIncomeLimit.toLocaleString()}만·재산 ${(hi.dependentPropertyLimit / 10000).toFixed(1)}억 이하면 피부양자(0원). 재산 점수는 공식 표의 근사치입니다.`} />
                 <Row label="준비율 최대 표시" value={`${ar.readinessMaxRatio}%`} note="수명까지 자산이 남을 경우 최대 300%로 캡핑." />
@@ -121,7 +127,7 @@ function AssumptionsModal({ onClose }) {
             <ul className="text-[11px] text-slate-600 leading-relaxed list-disc pl-4 space-y-0.5">
               <li>잉여 현금은 전액 저축된다고 가정합니다(낙관적). 차량 교체·여행·경조사·부모 부양 같은 비정기 지출은 생활비에 포함해 입력해 주세요.</li>
               <li>퇴직 직후 1~2년은 전년도 소득 기준으로 건보료가 부과되어 추정보다 높을 수 있습니다(임의계속가입 등으로 완화 가능).</li>
-              <li>연금 수령 중 근로소득에 따른 국민연금 감액, 주택연금, 자녀 결혼·독립 자금, 상속·증여는 반영하지 않습니다.</li>
+              <li>연금 수령 중 근로소득에 따른 국민연금 감액, 자녀 결혼·독립 자금, 상속·증여는 반영하지 않습니다.</li>
               <li>세금은 본인 1인 근로소득 기준 추정이며 금융소득종합과세·양도세·재산세는 반영하지 않습니다.</li>
             </ul>
           </div>

@@ -204,7 +204,7 @@ test('wizard household starter is only applied on final confirmation',async({pag
  await dialog.getByRole('button',{name:'계획에 반영'}).click();
  await expect.poll(async()=>(await stored(page)).scenarios[0].input.children.length).toBe(2);
  const after=(await stored(page)).scenarios[0].input;
- expect(after.selfSalaryBasis).toBe('net');
+ expect(after.selfSalaryBasis).toBe('gross');
  expect(after.mortgagePriority).toBe('surplus');
 });
 
@@ -274,4 +274,47 @@ test('the comparison tab badge shows readiness in percentage points',async({page
  await page.goto('/retirement-simulator/');await resultsPanel(page);
  await page.getByRole('button',{name:'+ 비교'}).click();
  await expect(page.locator('[data-readiness-delta]').first()).toHaveText(/^[+−-]?\d+%p$/);
+});
+
+test('people with plans from the older model see the change once, new people never do',async({page})=>{
+ // Added after beforeEach, so it runs last and makes the visit look like one from the previous version.
+ await page.addInitScript(()=>{if(!sessionStorage.getItem('older')){sessionStorage.setItem('older','1');localStorage.setItem('retirement-sim-assumptions-version','kr-v6-2026-10');}else localStorage.setItem('retirement-sim-assumptions-version',sessionStorage.getItem('seen')??'kr-v6-2026-10');});
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ const notice=page.getByRole('region',{name:'계산 방식 변경 안내'});await expect(notice).toBeVisible();
+ const card=notice.locator('[data-upgrade-plan="base"]');
+ await expect(card.getByText(/처음 부족해지는 나이/)).toBeVisible();await expect(card.getByText(/성공확률/)).toContainText('%');
+ await card.getByText(/바뀐 이유 \d+가지/).click();await expect(card.getByText('75세 이후 평균 월 생활비')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ await notice.getByRole('button',{name:'확인했습니다'}).click();await expect(notice).toHaveCount(0);
+ const seen=await page.evaluate(()=>localStorage.getItem('retirement-sim-assumptions-version'));expect(seen).toBe(ASSUMPTIONS.version);
+ await page.evaluate(v=>sessionStorage.setItem('seen',v),seen);await page.reload();await resultsPanel(page);
+ await expect(page.getByText('이 모델의 표본에서',{exact:false})).toBeVisible();await expect(notice).toHaveCount(0);
+});
+test('a new visitor gets no comparison and does not load the old model',async({browser})=>{
+ const context=await browser.newContext(),page=await context.newPage(),loaded=[];page.on('request',r=>loaded.push(r.url()));
+ await page.goto('http://127.0.0.1:4173/retirement-simulator/');
+ await expect(page.getByRole('dialog')).toBeVisible();await expect(page.getByRole('region',{name:'계산 방식 변경 안내'})).toHaveCount(0);
+ expect(loaded.some(url=>/upgradeWorker/.test(url))).toBe(false);await context.close();
+});
+test('home choices are exclusive and the home pension explains its amount or its refusal',async({page})=>{
+ await page.goto('/retirement-simulator/');await inputPanel(page);
+ await page.getByRole('button',{name:'고급',exact:true}).click();
+ const section=page.locator('#inputs-panel details').filter({has:page.locator('summary').filter({hasText:/노후 집 활용/})}).first();
+ await section.locator(':scope > summary').click();
+ const group=section.getByRole('group',{name:'노후 집 활용'});
+ await group.getByRole('button',{name:'주택연금',exact:true}).click();
+ await expect(section.getByRole('status')).toContainText(/월 \d+만원/);
+ await expect.poll(async()=>(await stored(page)).scenarios[0].input.homePensionEnabled).toBe(true);
+ const age=section.locator('[data-field-key="homePensionAge"]');await age.fill('55');await age.press('Enter');
+ await expect(section.getByRole('status')).toContainText('55세가 되어야');
+ await group.getByRole('button',{name:'집 축소',exact:true}).click();
+ await expect.poll(async()=>{const i=(await stored(page)).scenarios[0].input;return [i.homePensionEnabled,i.downsizeEnabled];}).toEqual([false,true]);
+});
+test('the late-life cut shows the resulting amount next to the living cost',async({page})=>{
+ await page.goto('/retirement-simulator/');await inputPanel(page);
+ const section=page.locator('#inputs-panel details').filter({has:page.locator('summary').filter({hasText:/생활비/})}).first();await section.locator(':scope > summary').click();
+ const cut=section.locator('[data-field-key="lateLifeSpendingCut"]');await cut.fill('20');await cut.press('Enter');
+ await expect(section.getByText('75세부터 월 160만원',{exact:false})).toBeVisible();
+ const care=section.getByRole('switch',{name:'간병비 반영'});await expect(section.locator('[data-field-key="careYears"]')).toBeVisible();
+ await care.click();await expect(section.locator('[data-field-key="careYears"]')).toHaveCount(0);
 });

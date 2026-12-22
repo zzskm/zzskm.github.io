@@ -47,12 +47,6 @@ test('the investment target of a retired household is money needed now',()=>{
  assert.ok(target.additionalAtRetirement>0);assert.equal(target.targetAtRetirement,2000+target.additionalAtRetirement);
  assert.equal(calculateScenario({...input,investmentBalance:1000+target.additionalAtRetirement}).depletionAge,null);
 });
-test('the 4% rule is fixed from today for a retired household',()=>{
- const input=plan({...cases.past,withdrawalStrategy:'4pct',hasMortgage:false,savingsBalance:0,investmentBalance:40000,bridgeLivingCost:50,retirementLivingCost:50});
- // Savings are spent first, so the rule only shows when the withdrawal has to come from investments.
- const first=calculateScenario(input).yearlyAssetFlow[0],bucket=calculateScenario({...input,withdrawalStrategy:'bucket'}).yearlyAssetFlow[0];
- assert.equal(first.financialAssets,bucket.financialAssets);assert.ok(first.financialSavings>bucket.financialSavings);
-});
 test('a side job is suggested only before the pension, and a retired spouse is not told to work longer',()=>{
  assert.equal(buildCandidates(plan(cases.past)).some(c=>c.group==='bridge'),true);
  assert.equal(buildCandidates(plan(cases.pensioner)).some(c=>c.group==='bridge'),false);

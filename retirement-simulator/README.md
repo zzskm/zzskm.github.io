@@ -4,8 +4,23 @@
 결과물 `dist/`를 `/retirement-simulator/`에 배치한다. 자산 경로는 상대 경로다.
 이전 `/retirement_simulator.html`은 동일 origin의 새 경로로 이동한다.
 
-계산·정책 상수는 기존 HTML blob `8fff3945ddcfced9027b7de668f96f6c1c101612`에서 그대로 추출했다.
-정책 가정 버전 `kr-v6-2026-10`과 금액 단위(만원, 현재가치), 수익률 단위(명목 연 %)를 보존한다.
+정책 가정 버전은 `kr-v7-2026-12`다. 금액 단위는 만원(현재가치), 수익률 단위는 명목 연 %다.
+값마다 출처와 기준 시점은 `src/model/assumptions.js`에 적는다. 화면의 '가정' 창도 같은 값을 읽는다.
+
+v7에서 바꾼 것:
+- 생활비는 입력한 금액을 그대로 쓴다. 75세부터 줄이는 비율(`lateLifeSpendingCut`)만 화면에서 정한다. 한 사람만 남으면 70%다.
+- 의료비는 평균 본인부담이고, 간병비는 1인별 마지막 `careYears`년 · 월 `careMonthlyCost`로 따로 더한다.
+  결과 행의 `medicalMonthly`에는 간병비가 들어 있고 `careMonthly`로 따로 볼 수 있다.
+- 관리비는 물가보다 조금 빨리, 월세는 물가만큼 오른다. 전세 보증금은 갱신 때 집값 상승률만큼 올린다.
+- 국민연금 가입은 60세 전까지만 세고, 2033년까지의 보험료 인상을 근로소득에서 뺀다.
+- 퇴직금은 `serviceYears`(지금 직장 근속연수)에 퇴직까지 남은 햇수를 더해 계산한다.
+- 집은 그대로 / 집 축소 / 주택연금 중 하나다(`homePlan`). 옛 화면과 맞추려고 `downsizeEnabled`를 남겼고, 둘 다 켜져 있으면 집 축소로 본다.
+- 인출 전략과 주거비 시나리오 설정을 없앴다. 저장된 값은 지우지 않고 계산에서 무시한다.
+
+이전 모델은 `src/model/archive/v6.js`에 얼려 두고 고치지 않는다. 예전 버전으로 저장한 계획이 있으면
+`features/upgrade`의 안내가 별도 worker에서 두 모델을 계산해 한 번 비교해 준다.
+본 것은 `retirement-sim-assumptions-version`에 현재 버전을 적어 표시한다.
+
 세후 연 소득이 코어의 기준이며 세전/월 입력은 UI에서 변환한다.
 `calculateScenario(input)`은 `yearlyAssetFlow`, `depletionAge`, `bridgeShortfall`,
 `assetBucketsAtEnd`, `readinessRatio`, `assumptionVersion`을 반환한다.
@@ -22,7 +37,7 @@
 각 항목의 중위값이나 실제 한 가구를 뜻하지 않으며, 가구 구성·생활비·수익률도 계획용 가정이다.
 신한은행 Mydata Unit '보통사람 금융생활 보고서 2024'(2023년 취업자 조사)는 평균 수치가 주로 제시되어
 중위값의 직접 출처로 사용하지 않는다. 새 계획·초기화에만 적용하고 기존 저장값은 덮어쓰지 않는다.
-계산식·정책 상수·과거 golden fixture는 유지한다. 과거 golden 테스트는 고정된 구 기본입력으로 실행한다.
+과거 golden fixture는 유지한다. 과거 golden 테스트는 고정된 구 기본입력으로 실행한다.
 현재 나이의 출생연도는 모델과 동일하게 `CURRENT_YEAR - age`로 표시하며 생일 미반영을 안내한다.
 계획마다 나이를 입력한 연도 `asOfYear`를 저장한다. 불러올 때 `state/planYear.js`가 지난 햇수만큼 본인·배우자
 현재 나이를 올리고 연도를 올해로 바꾼다. 연도가 없으면 2026년으로 본다. 저장된 계획을 읽는 새 경로는
@@ -31,11 +46,11 @@
 퇴직급여는 DC 적립 / 퇴직금 / 없음 중 하나다(`severanceMode`). `includeSeveranceLumpSum`이 true면 퇴직금,
 아니면 `dcContributionEnabled`가 false일 때 없음, 그 밖에는 DC다.
 퇴직 나이가 현재 나이 이하면 이미 은퇴한 계획이다(`isAlreadyRetired`). 이때 `totalAssetsAtRetirement`는 현재
-금융자산이고, 시장 충격·4% 규칙·준비율은 지금부터(`retirementStartAge`) 계산한다. 퇴직금은 더하지 않는다.
+금융자산이고, 시장 충격·준비율은 지금부터(`retirementStartAge`) 계산한다. 퇴직금은 더하지 않는다.
 현재 나이는 슬라이더로 85세, 직접 입력과 백업으로 100세까지 받는다.
 주거·자산 인출은 하나의 연도별 상태 전이를 공유하므로 `cashflow.js` 안에 유지했다.
 
-`tests/fixtures/legacy-model.cjs`는 변경하지 않는 기존 계산 기준이다.
+`tests/fixtures/legacy-model.cjs`는 변경하지 않는 기존 계산 기준이고, 얼려 둔 v6을 이것과 비교한다.
 대표·경계 시나리오의 모든 연도별 결과, 수익률 밴드, 고정 시드 MC를 비교하며
 의도해서 달라진 사례는 `regression.test.js`의 `CHANGED`에 이유와 기대값을 적는다.
 기본 시나리오의 2026년 지표는 별도 JSON 기준값으로 보관한다.

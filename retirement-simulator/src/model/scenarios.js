@@ -14,7 +14,7 @@ const STRESS_PRESETS = {
 };
 
 // 수익률 밴드 (명목 % 기준)
-function runScenarioBand(input, assumptions = ASSUMPTIONS) {
+function runScenarioBand(input, assumptions = ASSUMPTIONS, opts = {}) {
   const r = input.investmentReturnRate;
   const s = input.scenarioBandSpread;
   const inflRate = input.inflationRate / 100;
@@ -25,11 +25,11 @@ function runScenarioBand(input, assumptions = ASSUMPTIONS) {
   const hasStress = stressKey !== "none";
 
   return {
-    pessimistic:    calculateScenario(input, r - s, assumptions),
-    mid:            calculateScenario(input, r,     assumptions),
-    optimistic:     calculateScenario(input, r + s, assumptions),
+    pessimistic:    calculateScenario(input, r - s, assumptions, opts),
+    mid:            calculateScenario(input, r,     assumptions, opts),
+    optimistic:     calculateScenario(input, r + s, assumptions, opts),
     sequenceShock:  hasStress
-      ? calculateScenario(input, stressRateFn, assumptions, { skipProjectionStress: true })
+      ? calculateScenario(input, stressRateFn, assumptions, { ...opts, skipProjectionStress: true })
       : null,
     stressKey,  // UI에서 라벨 표시용
   };

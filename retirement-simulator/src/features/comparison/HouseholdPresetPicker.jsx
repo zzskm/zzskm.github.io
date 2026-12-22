@@ -15,9 +15,10 @@ export function HouseholdPresetPicker({onAdd,onReplace,canAdd}) {
        className={`border rounded-md px-2 py-1.5 text-xs text-left ${p.id===selected?'border-slate-800 bg-slate-900 text-white':'border-slate-200 bg-white text-slate-700 hover:border-slate-400'}`}>{p.label}</button>)}
    </div>
    <div className="rounded-md bg-white border border-slate-200 p-2 text-xs text-slate-700 space-y-1">
-     <p><b>{preset.size}인 가구</b> · 2026년 기준 중위소득 100% <b>월 {(preset.medianMonthlyWon/10000).toFixed(1)}만원</b></p>
-     <p>{preset.description} · 주거·자산·생활비는 비교용 가정</p>
-     <p className="text-slate-500">복지제도 기준 중위소득을 세후 가구소득에 대응시킨 예시입니다. 실제 세후 중위임금·가구별 평균 지출을 뜻하지 않습니다.</p>
+     <p><b>{preset.size}인 가구</b> · 2026년 기준 중위소득 100% <b>월 {(preset.medianMonthlyWon/10000).toFixed(1)}만원</b> (세전)</p>
+     <p>생활비 월 {preset.living}만원 · 은퇴 후 {preset.retirement}만원</p>
+     <p>{preset.description} · 집과 자산은 지어낸 예시</p>
+     <p className="text-slate-500">기준 중위소득을 세전 근로소득으로 보고 세후로 바꿉니다. 생활비는 가계동향조사의 가구원 수별 지출 비율을 중위소득에 맞춘 추정입니다.</p>
    </div>
    <div className="flex flex-wrap gap-2">
     <button type="button" disabled={!canAdd} onClick={()=>{onAdd(preset.id);setReplaceArmed(false);}}

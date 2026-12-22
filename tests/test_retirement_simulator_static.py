@@ -28,7 +28,7 @@ def test_core_is_independent():
 
 def test_policy_constants():
     code = (SRC / 'model/assumptions.js').read_text()
-    for constant in ['version: "kr-v6-2026-10"', 'pensionReplacementRate: 0.43', 'pensionAValueMonthly: 319', 'npMaxBaseMonthly: 659', 'monthlyFull: 34.97', 'incomeThresholdSingle: 247', 'incomeThresholdCouple: 395.2', 'rate: 0.0719']:
+    for constant in ['version: "kr-v7-2026-12"', 'pensionReplacementRate: 0.43', 'pensionAValueMonthly: 319', 'npMaxBaseMonthly: 659', 'monthlyFull: 34.97', 'incomeThresholdSingle: 247', 'incomeThresholdCouple: 395.2', 'rate: 0.0719']:
         assert constant in code
 
 def test_accessibility_and_sections():

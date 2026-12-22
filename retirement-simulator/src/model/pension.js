@@ -16,9 +16,9 @@ function pensionClaimFactor(startAge, legalAge) {
   return Math.min(1.36, 1 + 0.072 * diff);
 }
 
-// 퇴직 나이 기준 자동 가입연수
+// 퇴직 나이 기준 자동 가입연수. 60세부터는 일해도 의무가입이 아니다
 function autoNpYears(retireAge, policy = ASSUMPTIONS.krPolicy) {
-  return Math.min(policy.maxNpYears, Math.max(0, retireAge - policy.contributionStartAge));
+  return Math.min(policy.maxNpYears, Math.max(0, Math.min(retireAge, policy.npMandatoryUntilAge) - policy.contributionStartAge));
 }
 
 // 기본 계획 수명. 통계청 2024 생명표의 기대수명(출생 시 남 80.8·여 86.6, 40세 기대여명 남 41.9·여 47.4년)은
@@ -43,7 +43,7 @@ function simEndAgeFor(input) {
 function npYearsFor(input, person, assumptions = ASSUMPTIONS) {
   const policy = assumptions.krPolicy;
   if (person === "spouse") {
-    if (input.spouseNpAutoMode) return Math.min(policy.maxNpYears, Math.max(0, input.spouseRetireAge - policy.contributionStartAge));
+    if (input.spouseNpAutoMode) return autoNpYears(input.spouseRetireAge, policy);
     return Math.min(policy.maxNpYears, Math.max(0, input.spouseNpYears));
   }
   // self

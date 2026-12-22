@@ -11,9 +11,19 @@ export function effectiveHousing(input) {
     mortgageBalance: hasMortgage ? input.mortgageBalance : 0,
     monthlyMortgagePayment: hasMortgage ? input.monthlyMortgagePayment : 0,
     downsizeEnabled: own && !!input.downsizeEnabled,
+    homePensionEnabled: own && homePlan(input) === "pension",
     deposit: own ? 0 : input.deposit ?? 0,
     monthlyRent: housingMode === "monthly_rent" ? input.monthlyRent ?? 0 : 0,
   };
+}
+
+// One plan for the home in old age. Older screens know only downsizeEnabled, so if both are on, that one was chosen last.
+export function homePlan(input) {
+  if (input.downsizeEnabled) return "downsize";
+  return input.homePensionEnabled ? "pension" : "none";
+}
+export function homePlanPatch(plan) {
+  return { downsizeEnabled: plan === "downsize", homePensionEnabled: plan === "pension" };
 }
 
 // Severance is received once: yearly DC contributions, one lump sum at retirement, or neither.
@@ -24,6 +34,11 @@ export function severanceMode(input) {
 }
 export function severancePatch(mode) {
   return { includeSeveranceLumpSum: mode === "lump", dcContributionEnabled: mode === "dc" };
+}
+
+// Years at the present job when it ends. Severance from earlier jobs was paid out and belongs to the balances.
+export function serviceYearsAtRetirement(input) {
+  return Math.max(0, input.serviceYears ?? 0) + Math.max(0, input.retireAge - input.currentAge);
 }
 
 // A retirement age at or below the current age means the planner has already retired:

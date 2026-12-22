@@ -4,6 +4,7 @@ import { runMonteCarlo } from '../model/monteCarlo.js';
 import { normalizeInput } from '../state/migration.js';
 import { buildCandidates } from './candidates.js';
 export const INSIGHT_MC_RUNS=500;
+const HOME_GROUPS=['housing','homePension'];
 const final=r=>r.yearlyAssetFlow.at(-1)?.financialAssets??0;
 export function findInsights(input,baseSuccessRate) {
  const mode=baseSuccessRate>=90?'relax':'improve';
@@ -18,9 +19,12 @@ export function findInsights(input,baseSuccessRate) {
  for(const c of detCandidates)if(!groups.has(c.group)||c.score>groups.get(c.group).score)groups.set(c.group,c);
  let finalists=[...groups.values()].sort((a,b)=>b.score-a.score).slice(0,6);
  if(mode==='improve'&&finalists.length>=2){
-  const [a,b]=finalists;
+  // 집은 한 가지 방법으로만 쓴다. 집 축소와 주택연금은 묶지 않는다
+  const a=finalists[0],b=finalists.slice(1).find(c=>!(HOME_GROUPS.includes(a.group)&&HOME_GROUPS.includes(c.group)));
+  if(b){
   const patch={...a.patch,...b.patch};
   finalists.push({key:`${a.key}+${b.key}`,label:`${a.label} + ${b.label}`,why:'두 조정을 함께 적용한 결과입니다.',patch,burden:a.burden+b.burden,group:'combined',det:calculateScenario(normalizeInput({...input,...patch}))});
+  }
  }
  const results=finalists.map(c=>{
   const mc=runMonteCarlo(normalizeInput({...input,...c.patch}),ASSUMPTIONS,{runs:INSIGHT_MC_RUNS});

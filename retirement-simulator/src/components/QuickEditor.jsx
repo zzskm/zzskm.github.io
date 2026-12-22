@@ -1,6 +1,7 @@
 import React from 'react';
 import { NumericField } from './NumericField.jsx';
 import { Toggle } from './Section.jsx';
+import { LateLifeCutField } from './LaterLifeFields.jsx';
 import { UI_RANGES } from '../model/defaults.js';
 import { isAlreadyRetired } from '../model/effectiveInput.js';
 import { CURRENT_YEAR } from '../model/assumptions.js';
@@ -47,11 +48,12 @@ export function QuickEditor({input,onChange,onPatch,onDetailed}) {
 
    <SectionTitle>생활비 (오늘의 돈)</SectionTitle>
    <QuickNumber label="근로기 월 생활비" field="workingLivingCost" input={input} onChange={onChange}
-     hint="대출·관리비·자녀비를 제외하고 입력하세요. 식료품과 교육비를 중복 입력하지 않도록 확인하세요." />
+     hint="대출·관리비·자녀비를 제외하고 입력하세요. 50세 전 의료비는 포함하세요. 식료품과 교육비를 중복 입력하지 않도록 확인하세요." />
    <QuickNumber label="퇴직 후 연금 전 월 생활비" field="bridgeLivingCost" input={input} onChange={onChange} />
    <button type="button" onClick={()=>onChange('bridgeLivingCost')(input.workingLivingCost)}
      className="text-xs text-blue-700 underline mb-3">근로기 생활비와 같게 설정</button>
-   <QuickNumber label="연금 수령기 월 생활비" field="retirementLivingCost" input={input} onChange={onChange}/>
+   <QuickNumber label="연금 수령기 월 생활비" field="retirementLivingCost" input={input} onChange={onChange} hint="입력한 금액을 그대로 씁니다. 의료비와 간병비는 따로 더합니다."/>
+   <LateLifeCutField input={input} onChange={onChange('lateLifeSpendingCut')} slider={false}/>
    <div className="rounded-md bg-blue-50 border border-blue-100 p-3 text-xs text-slate-700 space-y-1">
      <p className="font-semibold">현재 월 기본지출 구성 (모델 가정)</p>
      <div className="flex justify-between"><span>생활비</span><span>{cost.living.toLocaleString()}만원</span></div>
