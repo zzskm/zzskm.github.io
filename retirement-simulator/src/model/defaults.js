@@ -2,13 +2,13 @@ import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
 import { grossToNetAnnual } from "./taxation.js";
 
 const UI_RANGES = {
-  currentAge:               { min: 25, max: 70, step: 1, unit: "세" },
+  currentAge:               { min: 25, max: 85, step: 1, unit: "세", typedMax: 100 },
   retireAge:                { min: 25, max: 75, step: 1, unit: "세" },
   selfPensionStartAge:      { min: 55, max: 75, step: 1, unit: "세" },
   spousePensionStartAge:    { min: 55, max: 75, step: 1, unit: "세" },
   selfLifeExpectancy:       { min: 70, max: 105, step: 1, unit: "세" },
   spouseLifeExpectancy:     { min: 70, max: 105, step: 1, unit: "세" },
-  spouseCurrentAge:         { min: 20, max: 80, step: 1, unit: "세" },
+  spouseCurrentAge:         { min: 20, max: 85, step: 1, unit: "세", typedMax: 100 },
   spouseRetireAge:          { min: 40, max: 75, step: 1, unit: "세" },
   selfNpYears:              { min: 0, max: 40, step: 1, unit: "년" },
   spouseNpYears:            { min: 0, max: 40, step: 1, unit: "년" },

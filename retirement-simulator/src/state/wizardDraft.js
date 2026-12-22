@@ -1,6 +1,6 @@
 import { normalizeInput } from './migration.js';
 import { rollForwardAges } from './planYear.js';
-import { KR_DEFAULTS } from '../model/defaults.js';
+import { KR_DEFAULTS, UI_RANGES } from '../model/defaults.js';
 export const WIZARD_DRAFT_PREFIX='retirement-sim-wizard-draft:';
 export function readWizardDraft(id, storage, year) {
  try {
@@ -18,14 +18,18 @@ export function saveWizardDraft(id, state, storage) {
 export function removeWizardDraft(id, storage) {
  try {storage ??= globalThis.localStorage;storage.removeItem(WIZARD_DRAFT_PREFIX+id);}catch{}
 }
+const within=(value,{min,max,typedMax})=>Number.isInteger(value)&&value>=min&&value<=Math.max(max,typedMax??max);
+const limits=({min,max,typedMax})=>`${min}~${Math.max(max,typedMax??max)}세`;
 export function wizardErrors(input, step) {
  const e={};
  if(step===0) {
-  if(!Number.isInteger(input.currentAge)||input.currentAge<25||input.currentAge>70)e.currentAge='현재 나이는 25~70세로 입력해주세요.';
-  if(!Number.isInteger(input.retireAge)||input.retireAge<=input.currentAge||input.retireAge>75)e.retireAge='퇴직 나이는 현재 나이보다 크고 75세 이하여야 합니다.';
+  if(!within(input.currentAge,UI_RANGES.currentAge))e.currentAge=`현재 나이는 ${limits(UI_RANGES.currentAge)}로 입력해주세요.`;
+  else if(input.currentAge>=input.selfLifeExpectancy)e.currentAge='현재 나이가 계획 수명 이상입니다. 전체 입력에서 계획 수명을 먼저 늘려주세요.';
+  // A retirement age in the past is valid: the household has already retired.
+  if(!within(input.retireAge,UI_RANGES.retireAge))e.retireAge=`퇴직 나이는 ${limits(UI_RANGES.retireAge)}로 입력해주세요.`;
   if(input.retireAge>=input.selfLifeExpectancy)e.retireAge='퇴직 나이는 계획 수명보다 작아야 합니다.';
  }
- if(step===1&&input.spouseEnabled&&input.spouseRetireAge<=input.spouseCurrentAge)e.spouseRetireAge='배우자 퇴직 나이는 현재 나이보다 커야 합니다.';
+ if(step===1&&input.spouseEnabled&&!within(input.spouseRetireAge,UI_RANGES.spouseRetireAge))e.spouseRetireAge=`배우자 퇴직 나이는 ${limits(UI_RANGES.spouseRetireAge)}로 입력해주세요.`;
  if(step===2&&input.selfNpInputMode==='manual'&&input.selfNpManualMonthly<0)e.selfNpManualMonthly='연금 예상액은 0 이상이어야 합니다.';
  if(step===3&&input.housingMode==='jeonse'&&input.deposit<=0)e.deposit='전세 보증금을 입력해주세요.';
  return e;

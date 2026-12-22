@@ -26,7 +26,8 @@ export function parseBackup(text, year) {
     if ('projectionStress' in s.input && typeof s.input.projectionStress !== 'boolean') throw new Error('시장 충격 적용 여부를 확인해주세요.');
     const rolled=rollForwardAges(s.input,year);
     if(rolled.years>0) agesUpdated=true;
-    const input=normalizeInput(rolled.input);
+    // Check the plan as it was saved: growing older since then must not make a backup unreadable.
+    const input=normalizeInput(s.input);
     for(const [key,def] of Object.entries(KR_DEFAULTS)) {
       if(typeof def==='number' && (typeof input[key]!=='number'||!Number.isFinite(input[key]))) throw new Error(`${key}: 숫자가 필요합니다.`);
       if(typeof def==='boolean' && typeof input[key]!=='boolean') throw new Error(`${key}: 선택값을 확인해주세요.`);
@@ -43,7 +44,7 @@ export function parseBackup(text, year) {
     if(invalid) throw new Error(invalid.msg);
     if(input.children.some(c=>!Number.isInteger(c.birthYear)||c.birthYear<1900||c.birthYear>2100)) throw new Error('자녀 출생 연도를 확인해주세요.');
     const id=typeof s.id==='string'&&s.id&&!ids.has(s.id)?s.id:`import-${idx}`;ids.add(id);
-    return {...s,id,name:String(s.name||`시나리오 ${idx+1}`).slice(0,80),color:SCENARIO_COLORS[idx%SCENARIO_COLORS.length],input};
+    return {...s,id,name:String(s.name||`시나리오 ${idx+1}`).slice(0,80),color:SCENARIO_COLORS[idx%SCENARIO_COLORS.length],input:normalizeInput(rolled.input)};
   });
   return {scenarios,agesUpdated,activeId:scenarios.some(s=>s.id===obj.activeId)?obj.activeId:scenarios[0].id};
 }

@@ -25,3 +25,8 @@ export function severanceMode(input) {
 export function severancePatch(mode) {
   return { includeSeveranceLumpSum: mode === "lump", dcContributionEnabled: mode === "dc" };
 }
+
+// A retirement age at or below the current age means the planner has already retired:
+// retirement-time events are over, and everything that would start at retirement starts now.
+export function isAlreadyRetired(input) { return input.retireAge <= input.currentAge; }
+export function retirementStartAge(input) { return Math.max(input.retireAge, input.currentAge); }

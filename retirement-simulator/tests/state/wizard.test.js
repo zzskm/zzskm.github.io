@@ -13,7 +13,8 @@ test('selective wizard merge retains unrelated and excluded settings',()=>{
  assert.equal(merged.retireAge,62);assert.equal(merged.savingsBalance,base.savingsBalance);assert.equal(merged.investmentReturnRate,4.2);assert.equal(merged._sources.retireAge,'user');
 });
 test('wizard validation blocks invalid household and ages',()=>{
- assert.ok(wizardErrors({...KR_DEFAULTS,retireAge:30},0).retireAge);
+ for(const retireAge of [24,76,60.5])assert.ok(wizardErrors({...KR_DEFAULTS,retireAge},0).retireAge);
+ assert.deepEqual(wizardErrors({...KR_DEFAULTS,retireAge:30},0),{}); // already retired
  assert.ok(wizardErrors({...KR_DEFAULTS,spouseRetireAge:20},1).spouseRetireAge);
  assert.ok(wizardErrors({...KR_DEFAULTS,housingMode:'jeonse',deposit:0},3).deposit);
  assert.deepEqual(wizardErrors(KR_DEFAULTS,0),{});

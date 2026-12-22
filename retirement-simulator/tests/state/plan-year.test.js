@@ -59,3 +59,11 @@ test('an unfinished quick setup draft is moved together with its base',()=>{
  assert.equal(draft.input.currentAge,51);assert.equal(draft.base.currentAge,41);assert.equal(draft.input.asOfYear,2027);
  saveWizardDraft('s',draft,st);assert.equal(readWizardDraft('s',st,2027).input.currentAge,51);
 });
+
+test('a valid backup is not refused only because its ages have grown past the planned lifespan',()=>{
+ const old={...unstamped,currentAge:89,retireAge:60,selfLifeExpectancy:90};
+ assert.equal(parseBackup(payload(old),2029).scenarios[0].input.currentAge,92);
+ const spouse={...unstamped,spouseEnabled:false,spouseCurrentAge:100};
+ assert.equal(parseBackup(payload(spouse),2027).scenarios[0].input.spouseCurrentAge,101);
+ assert.throws(()=>parseBackup(payload({...old,currentAge:90}),2029),/계획 수명/);
+});

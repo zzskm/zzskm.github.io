@@ -1,6 +1,6 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
-import { effectiveHousing, severanceMode } from "./effectiveInput.js";
+import { effectiveHousing, isAlreadyRetired, retirementStartAge, severanceMode } from "./effectiveInput.js";
 import { netToGrossAnnual } from "./taxation.js";
 import { autoPensionStartAge, pensionClaimFactor, simEndAgeFor, estimatedPensionMonthlyFor } from "./pension.js";
 
@@ -105,7 +105,9 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   // An explicitly selected shock comparison applies the same preset to every
   // projection, including sampled MC returns. Ordinary/legacy inputs are unchanged.
   const mean = typeof returnRateOverride === "number" ? returnRateOverride : input.investmentReturnRate;
-  const stressRateFn = buildStressRateFn(input.stressTest, mean, input.retireAge, inflRate);
+  const alreadyRetired = isAlreadyRetired(input);
+  const retireStart = retirementStartAge(input);   // 퇴직 시점. 이미 은퇴했으면 지금
+  const stressRateFn = buildStressRateFn(input.stressTest, mean, retireStart, inflRate);
   const rateFn = input.projectionStress === true && !opts.skipProjectionStress
     ? typeof returnRateOverride === "function"
       ? age => Math.max(-1, baseRateFn(age) + stressRateFn(age) - toReal(mean))
@@ -166,7 +168,11 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let bridgeShortfall = 0;
   let totalAssetsAtRetirement = 0;
   const severance = severanceMode(input);
-  let severancePaid = severance !== "lump";
+  if (alreadyRetired) {   // 퇴직 시 금융자산 = 현재 금융자산
+    financialInvestments += opts.retirementTopUp ?? 0;
+    totalAssetsAtRetirement = financialSavings + financialInvestments;
+  }
+  let severancePaid = severance !== "lump" || alreadyRetired;   // 이미 받은 퇴직금은 지금 잔액에 들어 있다
   let downsizeDone = false;
   const downsizeEvents = [];
   const years = [];
@@ -332,10 +338,10 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
     // 퇴직 시점 금융자산 = 퇴직 해 현금흐름·수익 반영 이전 잔액 (퇴직금 일시금·다운사이징 반영 후)
     // Analysis-only investment added at retirement, not today; all amounts are real (today's money).
-    if (age === input.retireAge && opts.retirementTopUp > 0) {
+    if (!alreadyRetired && age === input.retireAge && opts.retirementTopUp > 0) {
       financialInvestments += opts.retirementTopUp;
     }
-    if (age === input.retireAge) totalAssetsAtRetirement = financialSavings + financialInvestments;
+    if (!alreadyRetired && age === input.retireAge) totalAssetsAtRetirement = financialSavings + financialInvestments;
 
     // ── 주거비 집계 ──
     const maintAnnual = isAnyoneAlive ? curMaintenance * 12 : 0;
@@ -394,7 +400,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     house = isOwn() ? house * (1 + hg) : 0;
 
     // 퇴직 시점 4pct SWR 기준값 확정
-    if (strategy === "4pct" && age === input.retireAge) {
+    if (strategy === "4pct" && age === retireStart) {
       swrAnnual = (financialSavings + financialInvestments) * 0.04;
     }
 
@@ -539,7 +545,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   const shortfallPeriods = shortfallPeriodsOf(years);
   const depletionAge = shortfallPeriods[0]?.startAge ?? null;   // 처음 부족해지는 나이 (퇴직 전 포함)
 
-  const bridgeYears = Math.max(0, input.selfPensionStartAge - input.retireAge);
+  const bridgeYears = Math.max(0, input.selfPensionStartAge - retireStart);
 
   let readinessRatio;
   if (depletionAge === null) {
@@ -549,8 +555,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
       100 + (totalAssetsAtRetirement > 0 ? (margin / totalAssetsAtRetirement) * 100 : 0));
   } else {
     // 퇴직 후 기간 중 부족하지 않은 해의 비율. 부족이 한 번이라도 있으면 100%가 되지 않는다.
-    const need = simEndAge - input.retireAge;  // 부부 최대 수명 기준
-    const shortYears = years.filter(y => y.age >= input.retireAge && y.financialAssets < 0).length;
+    const need = simEndAge - retireStart;  // 부부 최대 수명 기준
+    const shortYears = years.filter(y => y.age >= retireStart && y.financialAssets < 0).length;
     readinessRatio = need > 0 ? Math.min(99, ((need + 1 - shortYears) / need) * 100) : 0;
   }
 

@@ -61,7 +61,7 @@ test('wizard resumes and selectively merges settings without an automatic compar
 });
 test('wizard prevents invalid ages and traps keyboard focus',async({page})=>{
  await page.goto('/retirement-simulator/');await page.getByRole('button',{name:'🪄 빠른 설정'}).click();const dialog=page.getByRole('dialog');
- const age=dialog.getByLabel('희망 퇴직 나이',{exact:true});await age.fill('30');await age.press('Enter');
+ const age=dialog.getByLabel('희망 퇴직 나이',{exact:true});await age.fill('80');await age.press('Enter');
  await expect(dialog.getByRole('button',{name:'다음',exact:true})).toBeDisabled();
  await dialog.getByRole('button',{name:'빠른 설정 닫기'}).focus();await page.keyboard.press('Shift+Tab');
  expect(await page.evaluate(()=>document.activeElement.closest('[role="dialog"]')!==null)).toBe(true);
@@ -233,4 +233,18 @@ test('switching the housing type and back keeps the home price and loan',async({
  await mode.selectOption('own');
  await expect(page.getByLabel('주택 평가액',{exact:true})).toHaveValue(String(KR_DEFAULTS.housePrice));
  await expect(page.getByLabel('대출 잔액',{exact:true})).toHaveValue(String(KR_DEFAULTS.mortgageBalance));
+});
+
+test('an already retired plan shows current assets and no advice about the retirement age',async({page})=>{
+ await page.addInitScript(input=>localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:[{id:'base',name:'은퇴한 계획',color:'#3b82f6',input}],activeId:'base'})),{...KR_DEFAULTS,currentAge:62,retireAge:58,children:[],spouseEnabled:false});
+ await page.goto('/retirement-simulator/');
+ await expect(page.getByText('현재 금융자산',{exact:true}).first()).toBeVisible();
+ await expect(page.getByText('퇴직 시 금융자산',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('지금부터 시장 충격',{exact:true})).toBeVisible();
+ await expect(page.getByText('퇴직 연령 탐색',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('생활비 비교',{exact:false}).first()).toBeVisible();
+ await expect(page.getByText('은퇴 시점 비교',{exact:false})).toHaveCount(0);
+ await inputPanel(page);
+ await expect(page.locator('[data-field-key="retireAge"]')).toHaveValue('58'); // a changed field has a mark in its label
+ await expect(page.getByText('이미 은퇴한 계획으로 계산합니다.',{exact:false}).first()).toBeVisible();
 });
