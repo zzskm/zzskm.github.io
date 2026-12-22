@@ -292,7 +292,7 @@
       : (Number.isFinite(goal.remainingKg) ? (goal.remainingKg <= 0 ? '목표 도달' : `남은 ${fmt(goal.remainingKg)} kg`) : '');
     set('weight-goal-sub', goalSub);
     set('weight-fat', `${fmt(c.bodyFatPercent)} %`);
-    set('weight-comp-sub', Number.isFinite(c.muscleMassKg) ? `골격근 ${fmt(c.muscleMassKg)} kg` : '');
+    set('weight-comp-sub', Number.isFinite(c.muscleMassKg) ? `근육량(Garmin) ${fmt(c.muscleMassKg)} kg` : '');
     set('weight-steps', `${fmt(r.last7StepsAvg,0)} 보`);
     set('weight-exercise', `${fmt(r.last7ExerciseMinutes,0)} 분`);
     // 수집 시각은 Garmin에서 마지막으로 받아 온 시각(sync.lastSuccessAt)이다. 요약을 만든 시각(generatedAt)은
