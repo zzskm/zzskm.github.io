@@ -1789,6 +1789,40 @@ class RatioDampingAndBodyCompTests(unittest.TestCase):
         self.assertLess(gaining["base"]["weekly_loss_pct"], 0.0)
         self.assertLess(gaining["conservative"]["weekly_loss_pct"], gaining["base"]["weekly_loss_pct"])
 
+    def test_optimistic_pace_is_never_slower_than_base(self) -> None:
+        # (최근 감량률, 낙관 감량률, 배수, 설명에 있어야 할 말)
+        cases = (
+            (0.0050, 0.0060, 1.2, "지금보다 1.2배"),
+            (0.0083, 0.00996, 1.2, "지금보다 1.2배"),
+            (0.0084, 0.0100, 1.2, "1.2배로 보되"),
+            (0.0099, 0.0100, 1.2, "1.2배로 보되"),
+            (0.0100, 0.0100, 1.0, "기본과 같게"),
+            (0.0130, 0.0130, 1.0, "기본과 같게"),
+        )
+        for ratio, expected, multiplier, words in cases:
+            with self.subTest(ratio=ratio):
+                scenarios = sync_garmin.build_pace_scenarios(80.0, ratio, gamma=0.97)
+                optimistic, base = scenarios["optimistic"], scenarios["base"]
+                self.assertAlmostEqual(expected, optimistic["weekly_loss_ratio"], places=9)
+                self.assertGreaterEqual(optimistic["weekly_loss_ratio"], base["weekly_loss_ratio"])
+                self.assertEqual(multiplier, optimistic["pace_multiplier"])
+                self.assertIn(words, optimistic["assumption_text"])
+                self.assertIn(f"(주 {expected * 100:.2f}%)", optimistic["assumption_text"])
+                self.assertEqual(multiplier == 1.2, "1.2배" in optimistic["assumption_text"])
+                # 기본과 신중은 상한의 영향을 받지 않는다.
+                self.assertEqual((ratio, 1.0), (base["weekly_loss_ratio"], base["pace_multiplier"]))
+                self.assertAlmostEqual(ratio * 0.55, scenarios["conservative"]["weekly_loss_ratio"], places=12)
+
+    def test_eta_range_starts_no_later_than_the_eta_when_losing_fast(self) -> None:
+        # 주 1.2 kg(체중의 1%를 넘는다)씩 주는 이력
+        summary = sync_garmin.build_summary(_m5_rows(60, 100.0, 1.2), {"targetWeightKg": 80})
+        scenarios, goal = summary["predictions"]["scenarios"], summary["goal"]
+        self.assertGreater(scenarios["base"]["weeklyLossPct"], 1.0)
+        self.assertEqual("date", goal["etaStatus"])
+        self.assertEqual(goal["etaDays"], goal["etaRangeDays"]["min"])
+        self.assertEqual(scenarios["base"]["series"], scenarios["optimistic"]["series"])
+        self.assertEqual(scenarios["base"]["threeMonthWeightKg"], scenarios["optimistic"]["threeMonthWeightKg"])
+
     def test_dose_change_date_downweights_pre_change_observations(self) -> None:
         # 25일 평탄(85kg) 후 26일째 증량(doseChangeDate)하여 7일간 빠르게 감량
         start = sync_garmin.date(2030, 3, 1)

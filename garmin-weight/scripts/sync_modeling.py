@@ -147,7 +147,8 @@ def build_pace_scenarios(
 ) -> dict[str, dict[str, Any]]:
     """감량 페이스 기반 3개 시나리오(낙관 · 기본 · 신중).
 
-    - 낙관(적극 반응): 현재 감량률의 1.2배, 주당 체중 1.0%(0.01) 건강 상한 캡 적용
+    - 낙관(적극 반응): 현재 감량률의 1.2배, 주당 체중 1.0%(0.01) 건강 상한 캡 적용.
+      현재 감량률이 이미 상한 이상이면 기본과 같다(낙관이 기본보다 느려지지 않는다)
     - 기본(현재 페이스): 최근 2~3주 가중 감량률 + 기본 감쇠 γ
     - 신중(완만·적응기): 현재 감량률의 0.55배 (정체기·용량 적응 반영)
     """
@@ -181,17 +182,20 @@ def build_pace_scenarios(
 
     if r > 0:
         r_opt_raw = r * 1.2
-        capped = r_opt_raw > MAX_HEALTHY_WEEKLY_LOSS_PCT
-        r_opt = min(r_opt_raw, MAX_HEALTHY_WEEKLY_LOSS_PCT)
+        r_opt = max(r, min(r_opt_raw, MAX_HEALTHY_WEEKLY_LOSS_PCT))
         r_con = r * 0.55
-        if capped:
+        opt_mult = 1.2
+        if r >= MAX_HEALTHY_WEEKLY_LOSS_PCT:
+            opt_mult = 1.0
+            opt_text = f"최근 속도가 이미 주 1.0% 이상이어서 기본과 같게 봅니다 (주 {r_opt * 100:.2f}%)"
+        elif r_opt_raw > MAX_HEALTHY_WEEKLY_LOSS_PCT:
             opt_text = f"최근 속도의 1.2배로 보되 주 1.0%를 넘지 않을 때 (주 {r_opt * 100:.2f}%)"
         else:
             opt_text = f"지금보다 1.2배 빠르게 줄 때 (주 {r_opt * 100:.2f}%)"
         base_text = f"최근 속도가 이어질 때 (주 {r * 100:.2f}%)"
         con_text = f"지금의 절반쯤 속도로 줄 때 (주 {r_con * 100:.2f}%)"
         return {
-            "optimistic": _item("낙관", r_opt, 1.2, opt_text),
+            "optimistic": _item("낙관", r_opt, opt_mult, opt_text),
             "base": _item("기본", r, 1.0, base_text),
             "conservative": _item("신중", r_con, 0.55, con_text),
         }
