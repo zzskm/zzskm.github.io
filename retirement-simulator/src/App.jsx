@@ -10,6 +10,7 @@ import { ASSUMPTIONS, CURRENT_YEAR } from "./model/assumptions.js";
 import { UI_RANGES, KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { autoPensionStartAge, pensionClaimFactor, autoNpYears, npYearsFor } from "./model/pension.js";
 import { ageFactor } from "./model/cashflow.js";
+import { chartPhases } from "./features/results/chartPhases.js";
 import { isAlreadyRetired, retirementStartAge, severanceMode, severancePatch } from "./model/effectiveInput.js";
 import { shortfallKind, shortfallRanges, shortfallSentences, maxShortfall } from "./insights/shortfall.js";
 import { STRESS_PRESETS } from "./model/scenarios.js";
@@ -359,9 +360,6 @@ function App() {
     "추가저축":     -(y.extraSavingMonthly ?? 0),
     "순현금흐름":    y.cashflowMonthly,
   }));
-
-  const minAge = i.currentAge;
-  const maxAge = i.selfLifeExpectancy;
 
   // 입력 모드·시나리오가 바뀌면 (세로 배치일 때) 화면 맨 위에서 시작
   const switchMobileView = (view) => {
@@ -1003,9 +1001,9 @@ function App() {
                   <XAxis dataKey="age" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} tickFormatter={v => fmt만원(v)} width={60} />
 
-                  <ReferenceArea x1={minAge} x2={i.retireAge} fill="#10b981" fillOpacity={0.05} />
-                  <ReferenceArea x1={i.retireAge} x2={i.selfPensionStartAge} fill="#ef4444" fillOpacity={0.07} />
-                  <ReferenceArea x1={i.selfPensionStartAge} x2={maxAge} fill="#3b82f6" fillOpacity={0.05} />
+                  {chartPhases(i, activeResult.simEndAge).map(p => (
+                    <ReferenceArea key={p.phase} x1={p.x1} x2={p.x2} fill={p.fill} fillOpacity={p.opacity} />
+                  ))}
 
                   {activeResult.childEventList.map((e, idx) => (
                     <ReferenceLine key={`c${idx}`} x={e.age} stroke="#cbd5e1" strokeDasharray="3 3" />
@@ -1138,7 +1136,8 @@ function App() {
                   <Area type="monotone" dataKey="투자성 자산"  stackId="b" stroke="#2563eb" fill="#3b82f6" fillOpacity={0.8} />
                   <Area type="monotone" dataKey="주택"         stackId="b" stroke="#d97706" fill="#f59e0b" fillOpacity={0.8} />
                   <Area type="monotone" dataKey="보증금"       stackId="b" stroke="#0d9488" fill="#2dd4bf" fillOpacity={0.8} />
-                  <Area type="monotone" dataKey="대출"         stackId="b" stroke="#dc2626" fill="#ef4444" fillOpacity={0.7} />
+                  {/* 따로 쌓는다. 같은 스택에서는 다 갚은 뒤의 0이 자산 맨 위에 그려진다 */}
+                  <Area type="monotone" dataKey="대출"         stackId="loan" stroke="#dc2626" fill="#ef4444" fillOpacity={0.7} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>

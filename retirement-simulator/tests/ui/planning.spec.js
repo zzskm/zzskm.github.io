@@ -259,3 +259,14 @@ test('toggles keep a 44px target around a normally shaped track',async({page})=>
  const before=await toggle.getAttribute('aria-checked');await toggle.click();
  await expect(toggle).toHaveAttribute('aria-checked',before==='true'?'false':'true');
 });
+test('the loan area stays at zero after the loan ends',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ const chart=page.getByRole('img',{name:'자산 구성 변화 차트'});await chart.scrollIntoViewIfNeeded();
+ const line=chart.locator('path.recharts-area-curve[stroke="#dc2626"]');await expect(line).toHaveCount(1);
+ // Animation draws the curve progressively, so read the finished path.
+ await expect.poll(async()=>{
+  const zero=await chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick').evaluateAll(ticks=>{const t=ticks.find(x=>x.textContent.trim()==='0'||x.textContent.trim()==='0만');return t?Number(t.querySelector('line').getAttribute('y1')):null;});
+  const ys=(await line.getAttribute('d')).match(/-?\d+(?:\.\d+)?/g).map(Number).filter((_,i)=>i%2===1);
+  return zero!==null&&Math.min(...ys)>=zero-0.5;
+ }).toBe(true);
+});
