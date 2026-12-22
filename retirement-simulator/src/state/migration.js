@@ -72,8 +72,6 @@ function normalizeInput(raw = {}) {
     includeSeveranceLumpSum:   raw.includeSeveranceLumpSum   ?? ASSUMPTIONS.assetRules.includeSeveranceLumpSumDefault,
     medicalCostMultiplier:     raw.medicalCostMultiplier     ?? 1.0,
     applyMedicalCost:          raw.applyMedicalCost          ?? true,
-    // C5: 인출 전략
-    withdrawalStrategy:        (raw.withdrawalStrategy === "unified" ? "bucket" : raw.withdrawalStrategy) ?? "bucket",
     // C1: 시퀀스 리스크 스트레스 테스트
     stressTest:                raw.stressTest                ?? "severe",
     // PR3: 소득 입력 표시 모드 (net annual은 selfCurrentSalary에 저장, 이건 UI 전용)

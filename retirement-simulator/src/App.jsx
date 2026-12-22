@@ -275,7 +275,6 @@ function App() {
       브릿지인출: fmt만원(activeResult.bridgeShortfall),
       본인연금월: fmt만원월(activeResult.selfNpMonthly),
       배우자연금월: fmt만원월(activeResult.spouseNpMonthly),
-      인출전략: i.withdrawalStrategy,
       스트레스테스트: i.stressTest,
       주거모드: i.housingMode,
       "종료_저축성": fmt만원(bEnd.savings) + (bTotal > 0 ? ` (${Math.round(bEnd.savings/bTotal*100)}%)` : ""),
@@ -823,31 +822,6 @@ function App() {
                 <Toggle label="노년기 의료비 반영" value={i.applyMedicalCost !== false} onChange={v => setInputField("applyMedicalCost")(v)} hint="생활비 섹션 배율 슬라이더와 연동" />
               </Section>
 
-              {/* C5: 인출 전략 */}
-              <Section title="인출 전략" summary={
-                { bucket: "버킷", "4pct": "4% 룰", vpw: "VPW" }[i.withdrawalStrategy] ?? "버킷"
-              }>
-                <p className="text-[11px] text-slate-500 mb-2 leading-relaxed">
-                  퇴직 후 금융자산에서 생활비를 충당하는 방식을 선택합니다.
-                </p>
-                {[
-                  { value: "bucket",  label: "버킷 전략", desc: "부족한 만큼 저축성 → 투자성 순으로 인출. 투자성 자산을 오래 유지." },
-                  { value: "4pct",    label: "4% 룰",     desc: "퇴직 시 자산의 4%를 매년 인출(물가 반영). 쓰고 남는 돈은 저축성에 보관 (Trinity Study 기반)." },
-                  { value: "vpw",     label: "VPW (가변 비율 인출)", desc: "남은 수명에 맞춰 매년 자산의 일정 비율을 인출. 자산이 줄면 인출액도 함께 줄어듦." },
-                ].map(opt => (
-                  <label key={opt.value} className={`flex items-start gap-2 mb-2 p-2 rounded-lg border cursor-pointer transition-colors ${i.withdrawalStrategy === opt.value ? "border-slate-800 bg-slate-50" : "border-slate-200 hover:border-slate-300"}`}>
-                    <input type="radio" name="withdrawalStrategy" value={opt.value}
-                      checked={i.withdrawalStrategy === opt.value}
-                      onChange={() => setInputField("withdrawalStrategy")(opt.value)}
-                      className="mt-0.5 accent-slate-900"
-                    />
-                    <div>
-                      <div className="text-xs font-semibold text-slate-800">{opt.label}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{opt.desc}</div>
-                    </div>
-                  </label>
-                ))}
-              </Section>
               </>
             )}
             </>}
@@ -892,7 +866,7 @@ function App() {
           {debugMode && (
             <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-700 font-mono space-y-0.5">
               <div className="font-semibold mb-1">🛠 Debug Mode</div>
-              <div>준비율: {activeResult.readinessRatio}% | 자산소진: {activeResult.depletionAge ?? "없음"} | 인출전략: {i.withdrawalStrategy}</div>
+              <div>준비율: {activeResult.readinessRatio}% | 자산소진: {activeResult.depletionAge ?? "없음"}</div>
               <div>퇴직시자산: {fmt만원(activeResult.totalAssetsAtRetirement)} | 브릿지인출: {fmt만원(activeResult.bridgeShortfall)}</div>
               <div>시뮬종료나이: {activeResult.simEndAge} | 가입연수: {npYearsFor(i)}년</div>
               <div>MC 성공확률: {mcResult ? `${mcResult.successRate}%` : "계산 중"} | 실패 중앙 고갈: {mcResult?.medianDepletionAge ?? "없음"} | P50 최종: {fmt만원(mcResult?.p50Final)}</div>
@@ -1287,13 +1261,8 @@ function App() {
                   </div>
                 </li>
               )}
-              {i.withdrawalStrategy !== "bucket" && (
-                <li className="pt-2 mt-2 border-t border-slate-100 text-xs text-slate-500">
-                  인출 전략: <b className="text-slate-700">{{ bucket: "버킷 전략", "4pct": "4% 룰 (SWR)", vpw: "VPW" }[i.withdrawalStrategy]}</b> 적용 중 (고급 {'>'} 인출 전략에서 변경)
-                </li>
-              )}
               {scenarios.length > 1 && !alreadyRetired && (
-                <li className={`${i.withdrawalStrategy !== "bucket" ? "" : "pt-2 mt-2 border-t border-slate-100"} text-xs text-slate-500`}>
+                <li className="pt-2 mt-2 border-t border-slate-100 text-xs text-slate-500">
                   탭의 <b className="text-slate-700">+ 비교</b> 버튼은 퇴직 나이를 +5세 → −5세 → +10세 순으로 바꾼 시나리오를 추가합니다. 편집 중인 시나리오 이름을 눌러 이름도 바꿀 수 있어요.
                 </li>
               )}
@@ -1321,7 +1290,7 @@ function App() {
                 <p><b className="text-slate-600">주거 전환</b>: 기본적으로 집을 임의로 매도하지 않습니다. 고급 설정을 켜면 금융자산 부족 시 자가→전세→월세 자동 전환을 가정하므로 실제 거주 계획과 다를 수 있습니다.</p>
                 <p><b className="text-slate-600">브릿지</b>: 퇴직 후 국민연금 개시 전까지 근로소득·연금이 모두 없는 기간.</p>
                 <p><b className="text-slate-600">시퀀스 리스크</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(-5%p, 3년) / 중간(-10%p, 5년) / 2008(-30%→반등) 중 선택, 차트에서 토글.</p>
-                <p><b className="text-slate-600">인출 전략</b>: 버킷=저축성→투자성 순 인출. 4% 룰=퇴직 자산×4% 고정. VPW=남은 수명 기준 비율 인출.</p>
+                <p><b className="text-slate-600">인출 순서</b>: 부족한 돈은 저축성 자산에서 먼저 꺼내고, 모자라면 투자성 자산에서 꺼냅니다.</p>
                 <p><b className="text-slate-600">본인·배우자 최대 수명</b> 기준으로 계산합니다. 디버그: URL에 ?debug=1 추가 시 상세 로그.</p>
               </div>
             </details>

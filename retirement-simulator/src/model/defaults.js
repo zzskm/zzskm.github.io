@@ -119,8 +119,6 @@ const PRESETS = {
     includeSeveranceLumpSum: ASSUMPTIONS.assetRules.includeSeveranceLumpSumDefault,
     applyHealthInsurance: true,
     applyBasicPension: true,
-    // C5: 인출 전략
-    withdrawalStrategy: "bucket",     // "bucket" | "4pct" | "vpw"
     // C1: 시퀀스 리스크 스트레스 테스트
     stressTest: "severe",             // "none" | "mild" | "severe" | "2008"
   },

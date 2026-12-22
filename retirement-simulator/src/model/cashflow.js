@@ -177,10 +177,6 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   const downsizeEvents = [];
   const years = [];
 
-  // C5: 인출 전략 — 4% SWR 기준값은 퇴직 시점에 확정
-  const strategy = input.withdrawalStrategy === "unified" ? "bucket" : (input.withdrawalStrategy ?? "bucket");
-  let swrAnnual = 0;   // 4pct 전략용 고정 인출액 (퇴직 시 확정)
-
   // 유족연금 추적
   let selfSurvivorNpBonus   = 0;  // 배우자 사망 시 본인이 받을 추가 NP
   let spouseSurvivorNpBonus = 0;  // 본인 사망 시 배우자가 받을 추가 NP (계산만)
@@ -390,7 +386,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const cashflowAfterMortgage = cashflowExclSaving - mortgagePrepaidReal;
     const cashflowWithSaving = cashflowAfterMortgage - extraSavingAnnual;
 
-    // ── 자산 운용 (C5: 인출 전략 분기, 2-bucket) ──
+    // ── 자산 운용 (2-bucket) ──
     const rInv = rateFn(age);                          // 투자성 — 스트레스 적용
     const rSav = toReal(input.savingsReturnRate);      // 저축성 — 스트레스 미적용, 고정
 
@@ -399,59 +395,16 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     financialSavings     = financialSavings     * (1 + rSav);
     house = isOwn() ? house * (1 + hg) : 0;
 
-    // 퇴직 시점 4pct SWR 기준값 확정
-    if (strategy === "4pct" && age === retireStart) {
-      swrAnnual = (financialSavings + financialInvestments) * 0.04;
-    }
-
-    // 2-bucket 인출 헬퍼: 저축성 → 투자성 순으로 deficit 충당
-    function withdrawFromBuckets(deficit) {
-      const fromSav = Math.min(Math.max(0, financialSavings), deficit);
-      financialSavings -= fromSav;
-      const rem = deficit - fromSav;
-      if (rem > 0) {
-        const fromInv = Math.min(Math.max(0, financialInvestments), rem);
-        financialInvestments -= fromInv;
-        const leftover = rem - fromInv;
-        if (leftover > 0) financialSavings -= leftover; // 음수로 소진 감지
-      }
-    }
-
-    // 목표 인출액 중 지출 초과분을 버킷에서 꺼내 저축성에 보관 (소멸 방지 — 투자성→현금화 효과)
-    function cashOutExcess(targetWithdrawal, spent) {
-      const excess = Math.max(0, targetWithdrawal - spent);
-      const available = Math.max(0, financialSavings) + Math.max(0, financialInvestments);
-      const move = Math.min(excess, available);
-      if (move > 0) { withdrawFromBuckets(move); financialSavings += move; }
-    }
-
-    // 전략별 현금흐름 적용
-    // 근로기(퇴직 전)와 버킷 전략: 총 현금흐름(cashflowExclSaving) 전액이 금융자산에 반영된다.
+    // 근로기와 퇴직 후 모두 현금흐름 전액이 금융자산에 반영된다. 부족하면 저축성 → 투자성 순으로 꺼낸다.
     // 추가저축(월 투자 적립)은 그 잉여 중 투자성 자산으로 보내는 몫일 뿐 자산 총액을 늘리지 않는다 (이중 계산 방지).
-    const settleCashflow = (net) => { if (net >= 0) financialSavings += net; else withdrawFromBuckets(-net); };
-    if (!retired || strategy === "bucket" || (strategy !== "4pct" && strategy !== "vpw")) {
-      // Bucket: 잉여 → 저축성, 부족 → 저축성 → 투자성 순 인출
-      financialInvestments += extraSavingAnnual;
-      settleCashflow(cashflowAfterMortgage - extraSavingAnnual);
-
-    } else if (strategy === "4pct") {
-      // 4% 룰: 퇴직 후 매년 swrAnnual 인출 — 지출 초과분은 저축성 버킷에 보관
-      const netNeed = Math.max(0, outflow + mortgagePrepaidReal - income);
-      withdrawFromBuckets(netNeed);
-      cashOutExcess(swrAnnual, netNeed);
-      financialSavings += Math.max(0, income - outflow - mortgagePrepaidReal);
-
-    } else {
-      // VPW: 잔여 기대연수 기반 비율 인출 — 지출 초과분은 저축성 버킷에 보관
-      const remaining = Math.max(1, simEndAge - age);
-      const vpwRate = rInv > 0.0001
-        ? rInv / (1 - Math.pow(1 + rInv, -remaining))
-        : 1 / remaining;
-      const totalFinancial = Math.max(0, financialSavings) + Math.max(0, financialInvestments);
-      const actualNeed = Math.max(0, outflow + mortgagePrepaidReal - income);
-      withdrawFromBuckets(actualNeed);
-      cashOutExcess(Math.min(vpwRate * totalFinancial, totalFinancial), actualNeed);
-      financialSavings += Math.max(0, income - outflow - mortgagePrepaidReal);
+    financialInvestments += extraSavingAnnual;
+    const net = cashflowAfterMortgage - extraSavingAnnual;
+    if (net >= 0) financialSavings += net;
+    else {
+      const fromSav = Math.min(Math.max(0, financialSavings), -net);
+      const fromInv = Math.min(Math.max(0, financialInvestments), -net - fromSav);
+      financialInvestments -= fromInv;
+      financialSavings -= -net - fromInv;   // 둘 다 바닥나면 음수로 소진을 나타낸다
     }
 
     // Optional proactive paydown from *liquid savings only*. Keep 24 months of

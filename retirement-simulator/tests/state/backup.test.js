@@ -18,7 +18,7 @@ test('all supported storage versions and migration fields survive',()=>{
   const raw={currentSalary:3600,retirementBalance:2000,privatePensionBalance:1000,cashSavings:500,spouseMonthlyIncome:100,child1BirthYear:2018,hasHouse:false,withdrawalStrategy:'unified'};
   const st=storage({[key]:JSON.stringify({scenarios:[{id:'s',name:'내 계획',input:raw}],activeId:'s'})});
   const loaded=loadInitial(st);const input=loaded.scenarios[0].input;
-  assert.equal(input.investmentBalance,3000);assert.equal(input.savingsBalance,500);assert.equal(input.selfCurrentSalary,3600);assert.equal(input.spouseCurrentSalary,1200);assert.equal(input.withdrawalStrategy,'bucket');assert.equal(input.children[0].birthYear,2018);assert.equal(input.housingMode,'monthly_rent');
+  assert.equal(input.investmentBalance,3000);assert.equal(input.savingsBalance,500);assert.equal(input.selfCurrentSalary,3600);assert.equal(input.spouseCurrentSalary,1200);assert.equal(input.children[0].birthYear,2018);assert.equal(input.housingMode,'monthly_rent');
   assert.ok(saveScenarios(loaded.scenarios,loaded.activeId,st));assert.deepEqual(loadInitial(st).scenarios,loaded.scenarios);
  }
 });

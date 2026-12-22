@@ -31,7 +31,7 @@
 퇴직급여는 DC 적립 / 퇴직금 / 없음 중 하나다(`severanceMode`). `includeSeveranceLumpSum`이 true면 퇴직금,
 아니면 `dcContributionEnabled`가 false일 때 없음, 그 밖에는 DC다.
 퇴직 나이가 현재 나이 이하면 이미 은퇴한 계획이다(`isAlreadyRetired`). 이때 `totalAssetsAtRetirement`는 현재
-금융자산이고, 시장 충격·4% 규칙·준비율은 지금부터(`retirementStartAge`) 계산한다. 퇴직금은 더하지 않는다.
+금융자산이고, 시장 충격·준비율은 지금부터(`retirementStartAge`) 계산한다. 퇴직금은 더하지 않는다.
 현재 나이는 슬라이더로 85세, 직접 입력과 백업으로 100세까지 받는다.
 주거·자산 인출은 하나의 연도별 상태 전이를 공유하므로 `cashflow.js` 안에 유지했다.
 
