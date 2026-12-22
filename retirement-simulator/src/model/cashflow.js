@@ -237,8 +237,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
       : selfIsBridge
         ? input.bridgeLivingCost
         : input.retirementLivingCost;
-    // 본인 사망 후에도 배우자 생존 시 생활비는 0.7배로 단순화
-    const livingScale = (!selfAlive && spouseAlive) ? 0.7 : 1.0;
+    // 부부로 시작한 가구에서 한 사람만 남으면 누구든 생활비를 0.7배로 단순화
+    const livingScale = (input.spouseEnabled && selfAlive !== spouseAlive) ? 0.7 : 1.0;
     const livingAnnual = isAnyoneAlive
       ? baseLivingMonthly * 12 * ageFactor(age, assumptions) * livingScale : 0;
 

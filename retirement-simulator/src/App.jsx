@@ -368,7 +368,7 @@ function App() {
     selfLifeExpectancy: age,
     ...(i.spouseEnabled ? { spouseLifeExpectancy: age } : {}),
   });
-  const retireLivingHint = `65~74세 ${Math.round(i.retirementLivingCost * ageFactor(65))}만 · 75세+ ${Math.round(i.retirementLivingCost * ageFactor(75))}만/월로 적용됩니다 (의료비·주거비 별도, 배우자만 남으면 ×0.7).`;
+  const retireLivingHint = `65~74세 ${Math.round(i.retirementLivingCost * ageFactor(65))}만 · 75세+ ${Math.round(i.retirementLivingCost * ageFactor(75))}만/월로 적용됩니다 (의료비·주거비 별도, 부부 중 한 사람만 남으면 ×0.7).`;
   const householdNet = i.selfCurrentSalary + (i.spouseEnabled ? (i.spouseCurrentSalary ?? 0) : 0);
 
   const fieldErrors = {};
