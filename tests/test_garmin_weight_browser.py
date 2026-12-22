@@ -2759,6 +2759,8 @@ class GarminWeightBrowserTests(unittest.TestCase):
     def wait_for_inbody(self, page) -> None:
         page.wait_for_selector("#inbodyPanel:not([hidden])", state="attached", timeout=20000)
         page.wait_for_function("window.Chart && Chart.getChart('bodyCompChart')", timeout=20000)
+        # 차트와 그 위의 값은 인바디가 온 다음 화면에서 그린다. 카드가 보인 바로 그때 읽으면 보정 전 값이다.
+        page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
 
     BODY_FACTS_JS = """() => {
       const text = (id) => document.getElementById(id).textContent.replace(/\\s+/g, ' ').trim();

@@ -1156,7 +1156,7 @@ def _is_flat_window(points: list[dict[str, Any]], ewma_map: dict[str, float | No
 
     양 끝만 보면 창 안에서 내려갔다 올라온 V자(또는 그 반대)도 평평이 된다(재검토 MD1). 그런 창은 최근 기울기가 0이 아니다.
     두 번째 조건은 추세 배지가 '유지'가 되는 조건과 같은 값이다(compute_weekly_loss_rate의 windowSlopes['7d']와
-    model_trend_exposure의 임계값). 그래서 "N일째 평평" 문구와 "감량 중"·"증량 중" 배지가 함께 나오지 않는다.
+    model_trend_exposure의 임계값). 그래서 "N일째 변화가 거의 없다"는 문구와 "감량 중"·"체중 증가 중" 배지가 함께 나오지 않는다.
     """
     change = _weekly_change(points)
     if change is None or abs(change) >= threshold_kg_per_week:
