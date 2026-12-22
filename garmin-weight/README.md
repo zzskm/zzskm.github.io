@@ -339,8 +339,17 @@ zzskm/feeds에서 `garmin weight sync`를 수동 실행한다. 며칠 멈췄던 
 
 ## 자산 버전과 서비스 워커
 
-- 로컬 자산의 버전은 `sw.js`의 `ASSET_VERSION` 한 곳에서 정한다. `index.html`과 `manifest.webmanifest`의 `?v=` 값이 이것과 같아야 한다. 테스트가 이를 검사한다.
-- 자산을 바꾸면 이 값을 올린다.
+- `?v=` 값은 손으로 고치지 않는다. 화면 파일(아이콘과 `vault/`의 잠금 모듈 포함)을 바꾼 뒤 저장소 뿌리에서 아래를 돌리고, 바뀐 파일을 함께 커밋한다.
+
+  ```bash
+  node scripts/bump_assets.mjs          # 맞는 값을 써 넣는다
+  node scripts/bump_assets.mjs --check  # 쓰지 않고 확인만 한다(CI의 repo checks)
+  ```
+
+- 값은 파일 내용에서 나온다. 줄바꿈(CRLF/LF)은 값에 영향이 없다. 두 번 돌려도 같다.
+  - 체중 페이지: `sw.js`의 `ASSET_VERSION`과 `index.html`·`manifest.webmanifest`의 `?v=`. `SHELL_ASSETS`의 파일이나 `sw.js`가 바뀌면 달라진다. 셸에 자산을 더하면 목록에만 적으면 된다.
+  - 잠금 모듈: `vault/index.html`, `dashboard.html`, `index.html`의 `?v=`. `vault/`의 `vault-core.js`, `vault.js`, `page.js`, `vault.css`가 바뀌면 달라진다.
+- 두 갈래에서 화면 파일을 따로 고쳐 버전 줄이 부딪치면, 아무 쪽이나 고르고 합친 뒤에 스크립트를 다시 돌린다.
 - 캐시는 셋이다.
 
   | 캐시 | 내용 | 버전을 올리면 |

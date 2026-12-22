@@ -14,6 +14,11 @@ on:
       - 'tests/test_garmin*'
       - 'tests/garmin_weight*'
       - 'tests/fixtures/garmin_*'
+      # 체중 화면은 잠금 모듈을 불러 쓰고, 브라우저 테스트는 잠금 픽스처로 만든 금고를 연다.
+      - 'vault/**'
+      - 'tests/fixtures/vault/**'
+      - 'scripts/bump_assets.mjs'
+      - 'tests/bump_assets.test.mjs'
       - 'requirements.txt'
       - 'security-constraints.txt'
       # 수집·probe 워크플로의 셸 스텝도 테스트가 본다(tests/test_garmin_workflows.py).
@@ -30,10 +35,21 @@ on:
       - 'tests/test_garmin*'
       - 'tests/garmin_weight*'
       - 'tests/fixtures/garmin_*'
+      # 체중 화면은 잠금 모듈을 불러 쓰고, 브라우저 테스트는 잠금 픽스처로 만든 금고를 연다.
+      - 'vault/**'
+      - 'tests/fixtures/vault/**'
+      - 'scripts/bump_assets.mjs'
+      - 'tests/bump_assets.test.mjs'
       - 'requirements.txt'
       - 'security-constraints.txt'
       - '.github/workflows/garmin_weight_*.yml'
   workflow_dispatch:
+  # garmin_weight_resync.yml이 수집을 깨우기 전에 이 검사를 부른다. 브라우저 검사는 뺀다.
+  workflow_call:
+    inputs:
+      skip_browser:
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -97,9 +113,16 @@ jobs:
           GARMIN_REQUIRE_LIBRARY_TESTS: '1'
         run: bash tests/garmin_weight_ci.sh tests.test_garmin_library
 
+  # 브라우저 테스트는 둘로 나눠 나란히 돌린다. 나누는 방법은 테스트 파일의 load_tests에 있다
+  # (GARMIN_BROWSER_SHARD). 새 테스트는 저절로 어느 한쪽에 들어간다.
   browser:
+    if: ${{ !inputs.skip_browser }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -118,9 +141,11 @@ jobs:
         env:
           PYTHONUTF8: '1'
           GARMIN_REQUIRE_BROWSER_TESTS: '1'
+          GARMIN_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bash tests/garmin_weight_ci.sh tests.test_garmin_weight_browser
       # 프로필을 유지한 채 브라우저를 여러 번 다시 띄워 설치·배포·오프라인을 본다.
       - name: Service worker life cycle
+        if: matrix.shard == 1
         env:
           PYTHONUTF8: '1'
           GARMIN_REQUIRE_BROWSER_TESTS: '1'
