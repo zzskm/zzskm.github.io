@@ -75,7 +75,8 @@ test('one plan for the home, readable by older screens',()=>{
  assert.equal(run({housingMode:'jeonse',deposit:10000}).homePension,null);
 });
 test('suggestions offer one home pension and never pair it with downsizing',()=>{
- const input=normalizeInput({...KR_DEFAULTS,retirementLivingCost:240});
+ // House prices are fixed so that the home pension ranks among the four suggestions whatever the default is.
+ const input=normalizeInput({...KR_DEFAULTS,retirementLivingCost:240,houseInflationRate:3});
  const pensions=buildCandidates(input).filter(c=>c.group==='homePension');
  assert.ok(pensions.length>0);
  for(const c of pensions)assert.equal(calculateScenario(normalizeInput({...input,...c.patch})).homePension.eligible,true);

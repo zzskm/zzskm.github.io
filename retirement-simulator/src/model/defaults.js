@@ -86,7 +86,7 @@ const PRESETS = {
     housingMaintenance: 25,          // 만/월 관리비 (모든 모드 공통)
     // 자가 모드 전용
     housePrice: 30000,
-    houseInflationRate: 3.0,         // 명목 %
+    houseInflationRate: 2.5,         // 명목 % — 과거 실적(한국부동산원 연 2.12%, KB 연 2.52%)의 위쪽. 기본 물가 상승률과 같다
     hasMortgage: true,
     mortgageBalance: 12000,
     monthlyMortgagePayment: 80,
