@@ -60,7 +60,7 @@ test('house cannot be sold by an undocumented fallback unless enabled',()=>{
 
 test('readiness target is calculated at retirement and does not alter inputs',()=>{
  const input=make({spouseEnabled:false,investmentBalance:100,savingsBalance:100,
-  selfCurrentSalary:1000,bridgeLivingCost:350,retirementLivingCost:350,
+  selfCurrentSalary:1800,bridgeLivingCost:350,retirementLivingCost:350,
   mortgagePriority:'scheduled'});
  const before=JSON.stringify(input);
  const base=calculateScenario(input);

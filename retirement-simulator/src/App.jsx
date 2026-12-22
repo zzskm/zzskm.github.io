@@ -10,10 +10,13 @@ import { ASSUMPTIONS, CURRENT_YEAR } from "./model/assumptions.js";
 import { UI_RANGES, KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { autoPensionStartAge, pensionClaimFactor, autoNpYears, npYearsFor } from "./model/pension.js";
 import { ageFactor } from "./model/cashflow.js";
+import { chartPhases } from "./features/results/chartPhases.js";
+import { isAlreadyRetired, retirementStartAge, severanceMode, severancePatch } from "./model/effectiveInput.js";
+import { shortfallKind, shortfallRanges, shortfallSentences, maxShortfall } from "./insights/shortfall.js";
 import { STRESS_PRESETS } from "./model/scenarios.js";
 import { validateInput } from "./model/validation.js";
 import { insightMetric } from "./insights/recommendations.js";
-import { EXPLORE_PRESETS } from "./features/comparison/presets.js";
+import { availableExplorePresets } from "./features/comparison/presets.js";
 import { HouseholdPresetPicker } from "./features/comparison/HouseholdPresetPicker.jsx";
 import { QuickEditor } from "./components/QuickEditor.jsx";
 import { HOUSEHOLD_PRESETS, createHouseholdPresetInput } from "./features/comparison/householdPresets.js";
@@ -25,6 +28,7 @@ import { getVerdict, mcVerdict, ResultBanner, ActionSuggestions, ExploreCard } f
 import { AssumptionsModal } from "./components/Modal.jsx";
 import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
+import { AGES_UPDATED_NOTICE } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, loadInitial, saveScenarios, ADV_KEY, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { DefaultReference } from "./components/DefaultReference.jsx";
@@ -47,11 +51,11 @@ function App() {
   const isMobile = useIsMobile(640);     // 차트 높이 등
   const isStacked = useIsMobile(1024);   // 입력/결과가 세로로 쌓이는 구간 → 탭 전환
   const [toast, setToast] = useState(() => {
-    if (initial.warning) return initial.warning;
-    if (initial.wasLegacyMigrated) return "v7 업데이트: 개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
-    if (!initial.isNew && readFlag(VERSION_KEY) !== ASSUMPTIONS.version)
-      return "가정이 2026년 제도 기준으로 갱신되었습니다(국민연금 소득대체율 43%·기초연금·건강보험료·세후 소득 계산 등). 저장된 시나리오의 결과가 이전과 달라질 수 있어요. 자세한 내용은 'ⓘ 가정'에서 확인하세요.";
-    return null;
+    let message = initial.warning;
+    if (!message && initial.wasLegacyMigrated) message = "v7 업데이트: 개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
+    if (!message && !initial.isNew && readFlag(VERSION_KEY) !== ASSUMPTIONS.version)
+      message = "가정이 2026년 제도 기준으로 갱신되었습니다(국민연금 소득대체율 43%·기초연금·건강보험료·세후 소득 계산 등). 저장된 시나리오의 결과가 이전과 달라질 수 있어요. 자세한 내용은 'ⓘ 가정'에서 확인하세요.";
+    return [initial.agesUpdated && AGES_UPDATED_NOTICE, message].filter(Boolean).join(" ") || null;
   });
 
   useEffect(() => { writeFlag(VERSION_KEY, ASSUMPTIONS.version); }, []);
@@ -59,7 +63,7 @@ function App() {
   useEffect(() => { writeFlag("retirement-sim-editor-mode", editorMode); }, [editorMode]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toast.includes(AGES_UPDATED_NOTICE)) return;   // 한 번만 뜨므로 직접 닫을 때까지 둔다
     const t = setTimeout(() => setToast(null), Math.max(6000, toast.length * 130));
     return () => clearTimeout(t);
   }, [toast]);
@@ -111,6 +115,12 @@ function App() {
 
   const addScenario = () => {
     if (scenarios.length >= SCENARIO_COLORS.length) return;
+    if (isAlreadyRetired(active.input)) {   // 지난 퇴직 나이를 바꾸는 비교는 뜻이 없으므로 그대로 복사해 고치게 한다
+      const copy = makeScenario(`${active.name} 복사`, active.input, scenarios.length);
+      setScenarios(prev => [...prev, copy]);
+      setActiveId(copy.id);
+      return;
+    }
     // 활성 시나리오의 퇴직나이 기준으로 +5, −5, +10 순으로 비교 시나리오 생성
     const base = active.input.retireAge;
     const offsets = [5, -5, 10];
@@ -207,7 +217,7 @@ function App() {
         ? { ...s, name: AUTO_NAME_RE.test(s.name) ? updatedName : s.name, input: normalizeInput(result) }
         : s);
       // 처음 설정할 때만 '퇴직 +5세' 비교 시나리오를 자동 추가 (다시 실행할 때마다 쌓이지 않도록)
-      if (createComparison && prev.length < SCENARIO_COLORS.length && laterAge !== result.retireAge)
+      if (createComparison && !isAlreadyRetired(result) && prev.length < SCENARIO_COLORS.length && laterAge !== result.retireAge)
         updated.push(makeScenario(`퇴직 ${laterAge}세`, { ...result, retireAge: laterAge }, 1));
       return updated;
     });
@@ -351,9 +361,6 @@ function App() {
     "순현금흐름":    y.cashflowMonthly,
   }));
 
-  const minAge = i.currentAge;
-  const maxAge = i.selfLifeExpectancy;
-
   // 입력 모드·시나리오가 바뀌면 (세로 배치일 때) 화면 맨 위에서 시작
   const switchMobileView = (view) => {
     setMobileView(view);
@@ -366,11 +373,11 @@ function App() {
     selfLifeExpectancy: age,
     ...(i.spouseEnabled ? { spouseLifeExpectancy: age } : {}),
   });
-  const retireLivingHint = `65~74세 ${Math.round(i.retirementLivingCost * ageFactor(65))}만 · 75세+ ${Math.round(i.retirementLivingCost * ageFactor(75))}만/월로 적용됩니다 (의료비·주거비 별도, 배우자만 남으면 ×0.7).`;
+  const retireLivingHint = `65~74세 ${Math.round(i.retirementLivingCost * ageFactor(65))}만 · 75세+ ${Math.round(i.retirementLivingCost * ageFactor(75))}만/월로 적용됩니다 (의료비·주거비 별도, 부부 중 한 사람만 남으면 ×0.7).`;
   const householdNet = i.selfCurrentSalary + (i.spouseEnabled ? (i.spouseCurrentSalary ?? 0) : 0);
 
   const fieldErrors = {};
-  if (i.retireAge < i.currentAge) fieldErrors.retireAge = '퇴직 나이는 현재 나이 이상으로 입력해주세요.';
+  const alreadyRetired = isAlreadyRetired(i), retireStart = retirementStartAge(i);
   if (i.selfLifeExpectancy <= Math.max(i.currentAge, i.retireAge)) fieldErrors.selfLifeExpectancy = '계획 수명은 현재·퇴직 나이보다 커야 합니다.';
   if (i.spouseEnabled && i.spouseLifeExpectancy <= i.spouseCurrentAge) fieldErrors.spouseLifeExpectancy = '배우자 계획 수명을 확인해주세요.';
   const resetFields = fields => {
@@ -391,7 +398,7 @@ function App() {
       // Import appends instead of replacing the current plans.
       const additions=restored.scenarios.map(s=>({...s,id:uid()}));
       setScenarios(prev=>[...prev,...additions]); setActiveId(additions[0].id); setStorageBlocked(false);
-      setToast('백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.');
+      setToast(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`);
     } catch(error) { setToast(`가져오기 실패: ${error.message}`); }
   };
 
@@ -470,9 +477,9 @@ function App() {
                     className="text-xs font-medium"
                   >{isMobile && s.name.length > 6 ? s.name.slice(0, 6) + '…' : s.name}</button>
                   {deltaR !== null && (
-                    <span className={`text-[10px] px-1 rounded-full font-medium ${deltaR >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`}
+                    <span className={`text-[10px] px-1 rounded-full font-medium ${deltaR >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`} data-readiness-delta
                       title="첫 번째 시나리오 대비 준비율 차이">
-                      {deltaR >= 0 ? "+" : ""}{deltaR}%
+                      {deltaR >= 0 ? "+" : ""}{deltaR}%p
                     </span>
                   )}
                   {scenarios.length > 1 && (
@@ -485,7 +492,7 @@ function App() {
               <button
                 onClick={addScenario}
                 className="text-xs px-2.5 py-1 text-slate-500 hover:text-slate-700 border border-dashed border-slate-300 hover:border-slate-400 rounded-md ml-1 transition-colors shrink-0"
-                title="현재 시나리오의 퇴직 나이를 ±5세 바꾼 비교 시나리오 추가"
+                title={alreadyRetired ? "현재 시나리오를 복사해 비교 시나리오 추가" : "현재 시나리오의 퇴직 나이를 ±5세 바꾼 비교 시나리오 추가"}
               >+ 비교</button>
             )}
           </div>
@@ -531,7 +538,7 @@ function App() {
             <DefaultReference />
             <Section title="프로필" defaultOpen summary={`${i.currentAge}→${i.retireAge}→${i.selfPensionStartAge}세`}>
               <Slider label="현재 나이" value={i.currentAge} {...UI_RANGES.currentAge} fieldKey="currentAge" onChange={setInputField("currentAge")} format={v => `${v}세`} changed={changedFrom("currentAge")} />
-              <Slider label="퇴직 나이" value={i.retireAge} {...UI_RANGES.retireAge} min={i.currentAge} fieldKey="retireAge" onChange={setInputField("retireAge")} format={v => `${v}세`} changed={changedFrom("retireAge")} />
+              <Slider label="퇴직 나이" value={i.retireAge} {...UI_RANGES.retireAge} fieldKey="retireAge" onChange={setInputField("retireAge")} format={v => `${v}세`} changed={changedFrom("retireAge")} hint={alreadyRetired ? "이미 은퇴한 계획으로 계산합니다. 받은 퇴직금은 금융자산에 넣어 주세요." : undefined} />
               <Slider label={i.spouseEnabled ? "계획 수명 (본인)" : "계획 수명"} value={i.selfLifeExpectancy} {...UI_RANGES.selfLifeExpectancy} fieldKey="selfLifeExpectancy" onChange={setInputField("selfLifeExpectancy")} format={v => `${v}세`} changed={changedFrom("selfLifeExpectancy")}
                 hint="통계청 2024: 40세 기대여명 남 41.9년·여 47.4년(평균 약 82·87세). 평균은 절반이 그보다 오래 산다는 뜻이라 90세 전후를 권장합니다." />
               <div className="flex items-center gap-1.5 -mt-1 mb-3 flex-wrap" role="group" aria-label="계획 수명 빠른 선택">
@@ -646,7 +653,7 @@ function App() {
             {/* 자산 */}
             <Section title="자산" summary={`금융 ${fmt만원(i.investmentBalance + i.savingsBalance)}`}>
               <Slider label="저축성 자산 (예금·MMF 등)" value={i.savingsBalance} {...UI_RANGES.savingsBalance} fieldKey="savingsBalance" onChange={setInputField("savingsBalance")} format={fmt만원} changed={changedFrom("savingsBalance")} hint="안정적 수익. 스트레스 테스트 미적용." />
-              <Slider label="투자성 자산 (DC/IRP·주식·ETF)" value={i.investmentBalance} {...UI_RANGES.investmentBalance} fieldKey="investmentBalance" onChange={setInputField("investmentBalance")} format={fmt만원} hint="DC/IRP를 별도 자산에 중복 합산하지 마세요. 현재 잔액만 입력하세요. 근로 기간에는 회사 적립(세전 연봉÷12)이 자동으로 더해집니다. 스트레스 테스트 적용." changed={changedFrom("investmentBalance")} />
+              <Slider label="투자성 자산 (DC/IRP·주식·ETF)" value={i.investmentBalance} {...UI_RANGES.investmentBalance} fieldKey="investmentBalance" onChange={setInputField("investmentBalance")} format={fmt만원} hint={`DC/IRP를 별도 자산에 중복 합산하지 마세요. 현재 잔액만 입력하세요.${severanceMode(i) === "dc" ? " 근로 기간에는 회사 적립(세전 연봉÷12)이 자동으로 더해집니다." : ""} 스트레스 테스트 적용.`} changed={changedFrom("investmentBalance")} />
               {advancedMode && (
                 <Slider label="월 투자 적립 (잉여현금 중)" value={i.monthlyAddSaving} {...UI_RANGES.monthlyAddSaving} fieldKey="monthlyAddSaving" onChange={setInputField("monthlyAddSaving")} format={v => `${v}만/월`} showAnnual hint="생활비·대출을 내고 남는 돈 중 투자성 자산으로 보내는 금액. 남는 돈은 모두 저축성에 쌓이므로 총액은 같고 수익률 차이만 반영됩니다." />
               )}
@@ -729,7 +736,7 @@ function App() {
               <Section title="이벤트 — 다운사이징" summary={i.downsizeEnabled ? `${i.downsizeAge}세` : "OFF"}>
                 <Toggle label="주택 다운사이징 사용" value={i.downsizeEnabled} fieldKey="downsizeEnabled" onChange={setInputField("downsizeEnabled")} />
                 {i.downsizeEnabled && <>
-                  <Slider label="매각 나이" value={i.downsizeAge} min={i.retireAge} max={i.selfLifeExpectancy - 1} step={UI_RANGES.downsizeAge.step} unit="세" fieldKey="downsizeAge" onChange={setInputField("downsizeAge")} format={v => `${v}세`} />
+                  <Slider label="매각 나이" value={i.downsizeAge} min={retireStart} max={i.selfLifeExpectancy - 1} step={UI_RANGES.downsizeAge.step} unit="세" fieldKey="downsizeAge" onChange={setInputField("downsizeAge")} format={v => `${v}세`} />
                   <Slider label="매각 후 보유비율" value={i.downsizeRatio} {...UI_RANGES.downsizeRatio} fieldKey="downsizeRatio" onChange={setInputField("downsizeRatio")} format={v => `${Math.round(v*100)}%`} hint="0.6 = 60% 가치 주택으로 다운사이즈, 40% 현금화" />
                 </>}
               </Section>
@@ -797,7 +804,22 @@ function App() {
               <Section title="세제·건보·의료">
                 <Toggle label="건강보험료 적용" value={i.applyHealthInsurance} fieldKey="applyHealthInsurance" onChange={setInputField("applyHealthInsurance")} hint="퇴직 후 지역가입자 추정 (배우자가 근로 중이면 피부양자 가능)" />
                 <Toggle label="기초연금 반영" value={i.applyBasicPension !== false} fieldKey="applyBasicPension" onChange={setInputField("applyBasicPension")} hint="65세+ 소득인정액 하위 단순 추정 (월 최대 34.97만, 부부 각 −20%)" />
-                <Toggle label="퇴직금 일시금 별도 반영" value={i.includeSeveranceLumpSum} fieldKey="includeSeveranceLumpSum" onChange={setInputField("includeSeveranceLumpSum")} hint="DC 매년 적립과 중복될 수 있어 기본값은 OFF" />
+                <div className="mb-3">
+                  <span className="text-xs text-slate-700">퇴직급여</span>
+                  <div className="flex gap-1 mt-1" role="group" aria-label="퇴직급여">
+                    {[["dc","퇴직연금(DC) 적립"],["lump","퇴직금 한 번에"],["none","없음"]].map(([mode, label]) => (
+                      <button key={mode} type="button" aria-pressed={severanceMode(i) === mode}
+                        onClick={() => setInputPatch(severancePatch(mode))}
+                        className={`flex-1 px-1 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${severanceMode(i) === mode ? "border-slate-800 bg-slate-900 text-white" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}
+                      >{label}</button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">{{
+                    dc: "근로 기간에 매년 세전 연봉의 1/12을 투자성 자산에 더합니다.",
+                    lump: "퇴직할 때 퇴직금을 저축성 자산에 한 번 더합니다. DC 적립은 더하지 않습니다.",
+                    none: "퇴직급여를 더하지 않습니다.",
+                  }[severanceMode(i)]}</p>
+                </div>
                 <Toggle label="노년기 의료비 반영" value={i.applyMedicalCost !== false} onChange={v => setInputField("applyMedicalCost")(v)} hint="생활비 섹션 배율 슬라이더와 연동" />
               </Section>
 
@@ -892,27 +914,29 @@ function App() {
           {/* 요약 카드 */}
           <div className="grid grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">
             <SummaryCard
-              label="퇴직 시 금융자산"
+              label={alreadyRetired ? "현재 금융자산" : "퇴직 시 금융자산"}
               value={fmt만원(activeResult.totalAssetsAtRetirement)}
               color={(() => { const w = getVerdict(activeResult).weight; return w === "strong" ? "blue" : w === "ok" ? "green" : (w === "tight" || w === "marginal") ? "amber" : "red"; })()}
-              sub={`${i.retireAge}세 시점 · 오늘 가치 기준`}
+              sub={alreadyRetired ? `${i.currentAge}세 · 이미 은퇴한 계획` : `${i.retireAge}세 시점 · 오늘 가치 기준`}
               large
-              title="퇴직하는 해에 가진 저축성+투자성 금융자산(주택 제외). 퇴직금 일시금을 켠 경우 포함됩니다."
+              title={alreadyRetired ? "지금 가진 저축성+투자성 금융자산(주택 제외)입니다." : "퇴직하는 해에 가진 저축성+투자성 금융자산(주택 제외). 퇴직급여로 퇴직금을 고른 경우 포함됩니다."}
             />
             <SummaryCard
-              label="자산 소진 시점"
+              label="자금이 처음 부족해지는 나이"
               value={activeResult.depletionAge ? `${activeResult.depletionAge}세` : "없음"}
               color={activeResult.depletionAge ? "red" : "green"}
               sub={activeResult.depletionAge
-                ? `수명(${activeResult.simEndAge}세)보다 ${activeResult.simEndAge - activeResult.depletionAge}년 일찍`
+                ? shortfallKind(activeResult) === "lasting"
+                  ? `수명(${activeResult.simEndAge}세)보다 ${activeResult.simEndAge - activeResult.depletionAge}년 일찍 · 최대 ${fmt만원(maxShortfall(activeResult))} 부족`
+                  : `${shortfallRanges(activeResult)} 부족 · 최대 ${fmt만원(maxShortfall(activeResult))}${shortfallKind(activeResult) === "temporary" ? " · 이후 회복" : ""}`
                 : `${activeResult.simEndAge}세까지 유지 (준비율 ${activeResult.readinessRatio}%)`}
-              title="중간 시나리오(고정 수익률)에서 금융자산이 바닥나는 나이. 준비율은 100% 이상이면 수명까지 유지, 미만이면 수명 대비 버틴 비율입니다. 수익률 변동을 고려한 확률은 위 성공확률을 보세요."
+              title="중간 시나리오(고정 수익률)에서 금융자산이 처음 마이너스가 되는 나이. 준비율은 100% 이상이면 부족한 해가 없고, 미만이면 퇴직 후 기간 중 부족하지 않은 해의 비율입니다. 수익률 변동을 고려한 확률은 위 성공확률을 보세요."
             />
             <SummaryCard
               label="브릿지 기간"
               value={`${activeResult.bridgeYears}년`}
               color={activeResult.bridgeYears >= 10 ? "red" : activeResult.bridgeYears >= 5 ? "amber" : "green"}
-              sub={`${i.retireAge}세 → ${i.selfPensionStartAge}세 · 자산 인출 ${fmt만원(activeResult.bridgeShortfall)}`}
+              sub={alreadyRetired && !activeResult.bridgeYears ? "이미 연금을 받는 나이입니다" : `${retireStart}세 → ${i.selfPensionStartAge}세 · 자산 인출 ${fmt만원(activeResult.bridgeShortfall)}`}
               title="퇴직 후 국민연금이 시작되기 전까지 근로소득·연금이 모두 없는 공백 기간입니다. 인출액은 이 기간 생활비를 충당하느라 금융자산에서 빠져나가는 누적 금액입니다."
             />
             <SummaryCard
@@ -927,7 +951,7 @@ function App() {
           {/* 탐색 프리셋 칩 */}
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs text-slate-600 shrink-0">비교 탐색</span>
-            {EXPLORE_PRESETS.map(p => (
+            {availableExplorePresets(i).map(p => (
               <button key={p.id}
                 onClick={() => activePresetId === p.id ? clearPreset() : applyPreset(p)}
                 title={p.description}
@@ -977,9 +1001,9 @@ function App() {
                   <XAxis dataKey="age" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} tickFormatter={v => fmt만원(v)} width={60} />
 
-                  <ReferenceArea x1={minAge} x2={i.retireAge} fill="#10b981" fillOpacity={0.05} />
-                  <ReferenceArea x1={i.retireAge} x2={i.selfPensionStartAge} fill="#ef4444" fillOpacity={0.07} />
-                  <ReferenceArea x1={i.selfPensionStartAge} x2={maxAge} fill="#3b82f6" fillOpacity={0.05} />
+                  {chartPhases(i, activeResult.simEndAge).map(p => (
+                    <ReferenceArea key={p.phase} x1={p.x1} x2={p.x2} fill={p.fill} fillOpacity={p.opacity} />
+                  ))}
 
                   {activeResult.childEventList.map((e, idx) => (
                     <ReferenceLine key={`c${idx}`} x={e.age} stroke="#cbd5e1" strokeDasharray="3 3" />
@@ -1038,7 +1062,7 @@ function App() {
                       <ReferenceDot key={`dep-${s.id}`}
                         x={res.depletionAge} y={0} r={5}
                         fill={s.color} stroke="#fff" strokeWidth={2}
-                        label={{ value: `⚠ ${res.depletionAge}세 소진`, position: "top", fontSize: 11, fill: s.color }}
+                        label={{ value: `⚠ ${res.depletionAge}세 ${res.shortfallPeriods[0].recovers ? "부족" : "소진"}`, position: "top", fontSize: 11, fill: s.color }}
                       />
                     );
                   })}
@@ -1112,7 +1136,8 @@ function App() {
                   <Area type="monotone" dataKey="투자성 자산"  stackId="b" stroke="#2563eb" fill="#3b82f6" fillOpacity={0.8} />
                   <Area type="monotone" dataKey="주택"         stackId="b" stroke="#d97706" fill="#f59e0b" fillOpacity={0.8} />
                   <Area type="monotone" dataKey="보증금"       stackId="b" stroke="#0d9488" fill="#2dd4bf" fillOpacity={0.8} />
-                  <Area type="monotone" dataKey="대출"         stackId="b" stroke="#dc2626" fill="#ef4444" fillOpacity={0.7} />
+                  {/* 따로 쌓는다. 같은 스택에서는 다 갚은 뒤의 0이 자산 맨 위에 그려진다 */}
+                  <Area type="monotone" dataKey="대출"         stackId="loan" stroke="#dc2626" fill="#ef4444" fillOpacity={0.7} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -1201,11 +1226,13 @@ function App() {
             <ul className="text-sm text-slate-700 space-y-1.5 leading-relaxed">
               <li>• 브릿지 기간 <b>{activeResult.bridgeYears}년</b> 동안 자산에서 인출 필요: <b className="text-red-600">{fmt만원(activeResult.bridgeShortfall)}</b> <span className="text-xs text-slate-500">(생활비 충당을 위한 금융자산 인출액)</span></li>
               {targets?.readinessInvestmentTarget && <li>
-                • <b>{i.retireAge}세 시점 준비율 100% 달성에 필요한 투자자산:</b> {targets.readinessInvestmentTarget.additionalAtRetirement === null
+                • <b>{alreadyRetired ? "지금" : `${i.retireAge}세 시점`} 준비율 100% 달성에 필요한 투자자산:</b> {targets.readinessInvestmentTarget.shortBeforeRetirement
+                  ? "퇴직 전에 이미 부족해 퇴직 시점의 추가 자산으로는 해결 불가"
+                  : targets.readinessInvestmentTarget.additionalAtRetirement === null
                   ? "탐색 상한(100억원) 내에서 달성 불가"
                   : targets.readinessInvestmentTarget.additionalAtRetirement === 0
-                    ? `이미 충족 (퇴직 시 예상 금융자산 ${fmt만원(targets.readinessInvestmentTarget.targetAtRetirement)})`
-                    : `퇴직 시 추가 ${fmt만원(targets.readinessInvestmentTarget.additionalAtRetirement)} · 총 금융자산 ${fmt만원(targets.readinessInvestmentTarget.targetAtRetirement)} 필요`}
+                    ? `이미 충족 (${alreadyRetired ? "현재" : "퇴직 시 예상"} 금융자산 ${fmt만원(targets.readinessInvestmentTarget.targetAtRetirement)})`
+                    : `${alreadyRetired ? "지금" : "퇴직 시"} 추가 ${fmt만원(targets.readinessInvestmentTarget.additionalAtRetirement)} · 총 금융자산 ${fmt만원(targets.readinessInvestmentTarget.targetAtRetirement)} 필요`}
                 <span className="text-xs text-slate-500"> (고정 수익률·현재가치, 몬테카를로 성공확률 100%를 뜻하지 않음)</span>
               </li>}
               {i.hasMortgage && i.housingMode==="own" && <li>
@@ -1217,16 +1244,16 @@ function App() {
               </li>}
               {i.allowAutoHousingConversion === true && i.housingMode==="own" && <li>• <b className="text-amber-700">자동 주거 전환 활성:</b> 금융자산 부족 시 주택 처분과 전세·월세 이동을 가정합니다. 실제 이사 의사가 없다면 고급 주거 설정에서 해제하세요.</li>}
               {activeResult.depletionAge ? (
-                <li>• <b className="text-red-600">⚠ {activeResult.depletionAge}세 자산소진</b> — 수명({activeResult.simEndAge}세)까지 <b>{activeResult.simEndAge - activeResult.depletionAge}년</b> 부족{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""}</li>
+                shortfallSentences(activeResult).map(text => <li key={text}>• <b className="text-red-600">⚠ {text}</b>{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""}</li>)
               ) : (
                 <li>• <span className="text-emerald-700">✓ 수명({activeResult.simEndAge}세)까지 자산이 유지됩니다.</span>{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""} 수익률 비관 시나리오에서도 확인 권장.</li>
               )}
               {activeBand.pessimistic.depletionAge && !activeResult.depletionAge && (
-                <li>• 비관 시나리오(수익률 −{i.scenarioBandSpread}%p)에서는 <b className="text-amber-600">{activeBand.pessimistic.depletionAge}세 소진</b> — 시장 변동성에 취약합니다.</li>
+                <li>• 비관 시나리오(수익률 −{i.scenarioBandSpread}%p)에서는 <b className="text-amber-600">{activeBand.pessimistic.depletionAge}세부터 부족</b> — 시장 변동성에 취약합니다.</li>
               )}
               {activeBand.sequenceShock && i.stressTest !== "none" && (
                 activeBand.sequenceShock.depletionAge
-                  ? <li>• <b className="text-red-700">⚡ {STRESS_PRESETS[i.stressTest]?.label}</b>: <b className="text-red-700">{activeBand.sequenceShock.depletionAge}세 자산소진</b> (준비율 {activeBand.sequenceShock.readinessRatio}%) — {STRESS_PRESETS[i.stressTest]?.desc}</li>
+                  ? <li>• <b className="text-red-700">⚡ {STRESS_PRESETS[i.stressTest]?.label}</b>: <b className="text-red-700">{activeBand.sequenceShock.depletionAge}세부터 자금 부족</b> (준비율 {activeBand.sequenceShock.readinessRatio}%) — {STRESS_PRESETS[i.stressTest]?.desc}</li>
                   : !activeResult.depletionAge && <li>• <span className="text-emerald-700">충격({STRESS_PRESETS[i.stressTest]?.label}) 시나리오에서도 자산이 유지됩니다.</span> (준비율 {activeBand.sequenceShock.readinessRatio}%)</li>
               )}
               {activeResult.selfNpMonthly > 0 && (
@@ -1265,7 +1292,7 @@ function App() {
                   인출 전략: <b className="text-slate-700">{{ bucket: "버킷 전략", "4pct": "4% 룰 (SWR)", vpw: "VPW" }[i.withdrawalStrategy]}</b> 적용 중 (고급 {'>'} 인출 전략에서 변경)
                 </li>
               )}
-              {scenarios.length > 1 && (
+              {scenarios.length > 1 && !alreadyRetired && (
                 <li className={`${i.withdrawalStrategy !== "bucket" ? "" : "pt-2 mt-2 border-t border-slate-100"} text-xs text-slate-500`}>
                   탭의 <b className="text-slate-700">+ 비교</b> 버튼은 퇴직 나이를 +5세 → −5세 → +10세 순으로 바꾼 시나리오를 추가합니다. 편집 중인 시나리오 이름을 눌러 이름도 바꿀 수 있어요.
                 </li>
@@ -1288,8 +1315,8 @@ function App() {
             <details>
               <summary className="cursor-pointer select-none text-slate-600 hover:text-slate-800">용어·계산 방식 자세히</summary>
               <div className="mt-2 space-y-1.5">
-                <p><b className="text-slate-600">성공확률</b>: 몬테카를로 {ASSUMPTIONS.monteCarlo.runs.toLocaleString()}회에서 수명까지 금융자산이 유지된 비율. 수익률 변동성은 고급 {'>'} 시장 가정에서 조정합니다.</p>
-                <p><b className="text-slate-600">준비율</b>: 중간(고정 수익률) 시나리오에서 수명까지 자산이 남으면 100%+(남는 자산 비율에 따라 최대 300%), 중간에 바닥나면 수명 대비 버틴 비율. 100%를 위한 추가 투자액은 퇴직 시 한 번 보유한다고 가정한 금액이며, 현재 시점의 추가 투자금이나 100% 성공확률이 아닙니다.</p>
+                <p><b className="text-slate-600">성공확률</b>: 몬테카를로 {ASSUMPTIONS.monteCarlo.runs.toLocaleString()}회에서 수명까지 한 해도 자금이 부족하지 않은 비율. 수익률 변동성은 고급 {'>'} 시장 가정에서 조정합니다.</p>
+                <p><b className="text-slate-600">준비율</b>: 중간(고정 수익률) 시나리오에서 부족한 해가 없으면 100%+(남는 자산 비율에 따라 최대 300%), 부족한 해가 있으면 퇴직 후 기간 중 부족하지 않은 해의 비율(최대 99%). 100%를 위한 추가 투자액은 퇴직 시 한 번 보유한다고 가정한 금액이며, 현재 시점의 추가 투자금이나 100% 성공확률이 아닙니다.</p>
                 <p><b className="text-slate-600">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
                 <p><b className="text-slate-600">주거 전환</b>: 기본적으로 집을 임의로 매도하지 않습니다. 고급 설정을 켜면 금융자산 부족 시 자가→전세→월세 자동 전환을 가정하므로 실제 거주 계획과 다를 수 있습니다.</p>
                 <p><b className="text-slate-600">브릿지</b>: 퇴직 후 국민연금 개시 전까지 근로소득·연금이 모두 없는 기간.</p>

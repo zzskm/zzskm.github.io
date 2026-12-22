@@ -30,10 +30,10 @@ function autoLifeExpectancy(currentAge) {
 // 부부 최대 수명을 본인 나이축으로 환산
 function simEndAgeFor(input) {
   const selfLE = input.selfLifeExpectancy ?? 87;
-  if (!input.spouseEnabled) return selfLE;
+  if (!input.spouseEnabled) return Math.max(input.currentAge, selfLE);   // 수명을 잘못 넣어도 올해 한 해는 계산한다
   const offset = (input.spouseCurrentAge ?? input.currentAge) - input.currentAge;
   const spouseLeInSelfAge = (input.spouseLifeExpectancy ?? selfLE) - offset;
-  return Math.max(selfLE, spouseLeInSelfAge);
+  return Math.max(input.currentAge, selfLE, spouseLeInSelfAge);
 }
 
 // ============================================================

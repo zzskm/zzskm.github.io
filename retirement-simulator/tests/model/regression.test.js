@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { KR_DEFAULTS } from '../../src/model/defaults.js';
+import { CURRENT_YEAR } from '../../src/model/assumptions.js';
+import { effectiveHousing } from '../../src/model/effectiveInput.js';
 import { normalizeInput } from '../../src/state/migration.js';
 import { calculateScenario, healthInsuranceYearly } from '../../src/model/cashflow.js';
 import { runScenarioBand } from '../../src/model/scenarios.js';
@@ -24,19 +26,40 @@ const fixtures = [
  {children:[{id:'a',birthYear:2026},{id:'b',birthYear:2005}]},
  {applyMedicalCost:false,applyHealthInsurance:false,applyBasicPension:false,includeSeveranceLumpSum:true},
 ];
+// Results that intentionally differ from the legacy model, by fixture index. Everything else must stay equal.
+const CHANGED = {
+ // A2: the plan is already short at 57-59, before the automatic house sale at 60 repairs it.
+ // Legacy ignored that gap and reported only the later one that starts at 63.
+ 11:{pessimistic:{depletionAge:57},mid:{depletionAge:59},sequenceShock:{depletionAge:59},mc:{medianDepletionAge:59}},
+ // A6: legacy added yearly DC contributions on top of the lump sum. Without DC, all of legacy's results still hold.
+ 14:{assumptions:{...legacy.ASSUMPTIONS,assetRules:{...legacy.ASSUMPTIONS.assetRules,dcAnnualContributionSalaryDivisor:Infinity}}},
+};
+// Children are born relative to the plan year so that expected ages do not move with the calendar.
+const shiftChildren=children=>children.map(c=>({...c,birthYear:c.birthYear+CURRENT_YEAR-2026}));
+const legacyPlan=(patch={})=>({...legacy.KR_DEFAULTS,...patch,children:shiftChildren(patch.children??legacy.KR_DEFAULTS.children)});
+const withoutNew=result=>{ if(!result)return result; const {shortfallPeriods,...rest}=result; return rest; };
+const BANDS=['pessimistic','mid','optimistic','sequenceShock'];
+function assertLegacyParity(input,legacyInput,changed={}) {
+ const expected=legacy.runScenarioBand(legacyInput,changed.assumptions),actual=runScenarioBand(input);
+ for(const key of BANDS)assert.deepEqual(withoutNew(actual[key]),expected[key]&&{...expected[key],...changed[key]},key);
+ assert.equal(actual.stressKey,expected.stressKey);
+ assert.deepEqual(calculateScenario(input),actual.mid);
+ assert.deepEqual(runMonteCarlo(input,undefined,{runs:50}),{...legacy.runMonteCarlo(legacyInput,changed.assumptions,{runs:50}),...changed.mc});
+}
 for (const [idx,patch] of fixtures.entries()) {
  test(`legacy parity: complete yearly flows, housing, pension, withdrawal and seeded MC ${idx}`,()=>{
-  const input=normalizeInput({...legacy.KR_DEFAULTS,...patch,mortgagePriority:'scheduled',allowAutoHousingConversion:true});
-  const {mortgagePriority,allowAutoHousingConversion,...legacyShape}=input;
-  assert.deepEqual(legacyShape,legacy.normalizeInput({...legacy.KR_DEFAULTS,...patch}));
-  assert.deepEqual(calculateScenario(input),legacy.calculateScenario(input));
-  assert.deepEqual(runScenarioBand(input),legacy.runScenarioBand(input));
-  assert.deepEqual(runMonteCarlo(input,undefined,{runs:50}),legacy.runMonteCarlo(input,undefined,{runs:50}));
+  const legacyInput=legacy.normalizeInput(legacyPlan(patch));
+  const input=normalizeInput({...legacyPlan(patch),mortgagePriority:'scheduled',allowAutoHousingConversion:true});
+  const {mortgagePriority,allowAutoHousingConversion,asOfYear,dcContributionEnabled,...legacyShape}=input;
+  // A4: stored values now survive a housing type change; the calculated view still matches legacy.
+  const {hasMortgage:_,...housing}=effectiveHousing(input);
+  assert.deepEqual({...legacyShape,...housing},legacyInput);
+  assertLegacyParity(input,legacyInput,CHANGED[idx]);
   assert.ok(calculateScenario(input).yearlyAssetFlow.every(r=>Object.values(r).every(v=>typeof v!=='number'||Number.isFinite(v))));
  });
 }
 test('historical 2026 default regression golden values stay unchanged',()=>{
- const actual=calculateScenario(normalizeInput({...legacy.KR_DEFAULTS,mortgagePriority:'scheduled',allowAutoHousingConversion:true}));
+ const actual=calculateScenario(normalizeInput({...legacyPlan(),mortgagePriority:'scheduled',allowAutoHousingConversion:true}));
  const golden=JSON.parse(requireGolden());
  for(const [key,value] of Object.entries(golden)) assert.deepEqual(actual[key],value,key);
 });
@@ -65,7 +88,5 @@ test('manual pension and claim adjustment boundaries',()=>{
 
 test('explicit scheduled-repayment and auto-home fallback mode preserves legacy results',()=>{
  const input=normalizeInput({...KR_DEFAULTS,mortgagePriority:'scheduled',allowAutoHousingConversion:true});
- assert.deepEqual(calculateScenario(input),legacy.calculateScenario(input));
- assert.deepEqual(runScenarioBand(input),legacy.runScenarioBand(input));
- assert.deepEqual(runMonteCarlo(input,undefined,{runs:50}),legacy.runMonteCarlo(input,undefined,{runs:50}));
+ assertLegacyParity(input,input);
 });

@@ -1,5 +1,6 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS } from "./assumptions.js";
+import { retirementStartAge } from "./effectiveInput.js";
 import { calculateScenario } from "./cashflow.js";
 
 const STRESS_PRESETS = {
@@ -20,7 +21,7 @@ function runScenarioBand(input, assumptions = ASSUMPTIONS) {
 
   // C1: 선택된 stressTest 프리셋으로 sequenceShock 계산
   const stressKey = input.stressTest ?? "severe";
-  const stressRateFn = buildStressRateFn(stressKey, r, input.retireAge, inflRate);
+  const stressRateFn = buildStressRateFn(stressKey, r, retirementStartAge(input), inflRate);
   const hasStress = stressKey !== "none";
 
   return {

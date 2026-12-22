@@ -1,0 +1,32 @@
+// The plan keeps values entered for every housing type so switching back restores them.
+// Only the values that belong to the current type may reach a calculation.
+export function effectiveHousing(input) {
+  const housingMode = input.housingMode ?? "own";
+  const own = housingMode === "own";
+  const hasMortgage = own && !!input.hasMortgage;
+  return {
+    housingMode,
+    housePrice: own ? input.housePrice : 0,
+    hasMortgage,
+    mortgageBalance: hasMortgage ? input.mortgageBalance : 0,
+    monthlyMortgagePayment: hasMortgage ? input.monthlyMortgagePayment : 0,
+    downsizeEnabled: own && !!input.downsizeEnabled,
+    deposit: own ? 0 : input.deposit ?? 0,
+    monthlyRent: housingMode === "monthly_rent" ? input.monthlyRent ?? 0 : 0,
+  };
+}
+
+// Severance is received once: yearly DC contributions, one lump sum at retirement, or neither.
+// includeSeveranceLumpSum predates the choice, so older plans and older screens still agree on it.
+export function severanceMode(input) {
+  if (input.includeSeveranceLumpSum) return "lump";
+  return input.dcContributionEnabled === false ? "none" : "dc";
+}
+export function severancePatch(mode) {
+  return { includeSeveranceLumpSum: mode === "lump", dcContributionEnabled: mode === "dc" };
+}
+
+// A retirement age at or below the current age means the planner has already retired:
+// retirement-time events are over, and everything that would start at retirement starts now.
+export function isAlreadyRetired(input) { return input.retireAge <= input.currentAge; }
+export function retirementStartAge(input) { return Math.max(input.retireAge, input.currentAge); }

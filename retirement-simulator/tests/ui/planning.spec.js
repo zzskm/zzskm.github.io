@@ -61,7 +61,7 @@ test('wizard resumes and selectively merges settings without an automatic compar
 });
 test('wizard prevents invalid ages and traps keyboard focus',async({page})=>{
  await page.goto('/retirement-simulator/');await page.getByRole('button',{name:'🪄 빠른 설정'}).click();const dialog=page.getByRole('dialog');
- const age=dialog.getByLabel('희망 퇴직 나이',{exact:true});await age.fill('30');await age.press('Enter');
+ const age=dialog.getByLabel('희망 퇴직 나이',{exact:true});await age.fill('80');await age.press('Enter');
  await expect(dialog.getByRole('button',{name:'다음',exact:true})).toBeDisabled();
  await dialog.getByRole('button',{name:'빠른 설정 닫기'}).focus();await page.keyboard.press('Shift+Tab');
  expect(await page.evaluate(()=>document.activeElement.closest('[role="dialog"]')!==null)).toBe(true);
@@ -206,4 +206,72 @@ test('wizard household starter is only applied on final confirmation',async({pag
  const after=(await stored(page)).scenarios[0].input;
  expect(after.selfSalaryBasis).toBe('net');
  expect(after.mortgagePriority).toBe('surplus');
+});
+
+test('a plan saved in 2026 moves its ages once in later years and asks for new balances',async({page})=>{
+ await page.addInitScript(input=>{
+  const {asOfYear,...unstamped}=input;
+  if(!localStorage.getItem('seeded')){localStorage.setItem('seeded','1');localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:[{id:'base',name:'기본 계획',color:'#3b82f6',input:unstamped}],activeId:'base'}));}
+ },KR_DEFAULTS);
+ const notice=page.getByText('나이를 올해 기준으로 바꿨습니다. 잔액과 소득도 올해 값으로 고쳐 주세요.',{exact:false});
+ for(const [year,self,spouse] of [[2027,41,39],[2029,43,41]]){
+  await page.clock.setFixedTime(new Date(year,0,2,12));
+  await page.goto('/retirement-simulator/');await expect(notice).toBeVisible();
+  const input=(await stored(page)).scenarios[0].input;
+  expect(input).toMatchObject({asOfYear:year,currentAge:self,spouseCurrentAge:spouse,retireAge:KR_DEFAULTS.retireAge,selfLifeExpectancy:KR_DEFAULTS.selfLifeExpectancy});
+  await page.reload();await expect(page.getByText('이 모델의 표본에서',{exact:false})).toBeVisible();await expect(notice).toHaveCount(0);
+  expect((await stored(page)).scenarios[0].input.currentAge).toBe(self);
+  await inputPanel(page);await expect(page.locator('[data-birth-year-for="currentAge"]')).toContainText('1986년생');
+ }
+});
+
+test('switching the housing type and back keeps the home price and loan',async({page})=>{
+ await page.goto('/retirement-simulator/');
+ const tab=page.getByRole('tab',{name:'입력',exact:true});if(await tab.isVisible())await tab.click();
+ const mode=page.getByLabel('주거 형태',{exact:true});
+ await mode.selectOption('jeonse');await expect(page.getByLabel('보증금',{exact:true})).toBeVisible();
+ await mode.selectOption('own');
+ await expect(page.getByLabel('주택 평가액',{exact:true})).toHaveValue(String(KR_DEFAULTS.housePrice));
+ await expect(page.getByLabel('대출 잔액',{exact:true})).toHaveValue(String(KR_DEFAULTS.mortgageBalance));
+});
+
+test('an already retired plan shows current assets and no advice about the retirement age',async({page})=>{
+ await page.addInitScript(input=>localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:[{id:'base',name:'은퇴한 계획',color:'#3b82f6',input}],activeId:'base'})),{...KR_DEFAULTS,currentAge:62,retireAge:58,children:[],spouseEnabled:false});
+ await page.goto('/retirement-simulator/');
+ await expect(page.getByText('현재 금융자산',{exact:true}).first()).toBeVisible();
+ await expect(page.getByText('퇴직 시 금융자산',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('지금부터 시장 충격',{exact:true})).toBeVisible();
+ await expect(page.getByText('퇴직 연령 탐색',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('생활비 비교',{exact:false}).first()).toBeVisible();
+ await expect(page.getByText('은퇴 시점 비교',{exact:false})).toHaveCount(0);
+ await inputPanel(page);
+ await expect(page.locator('[data-field-key="retireAge"]')).toHaveValue('58'); // a changed field has a mark in its label
+ await expect(page.getByText('이미 은퇴한 계획으로 계산합니다.',{exact:false}).first()).toBeVisible();
+});
+
+test('toggles keep a 44px target around a normally shaped track',async({page})=>{
+ await page.goto('/retirement-simulator/');await page.getByRole('button',{name:'🪄 빠른 설정'}).click();
+ const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'다음',exact:true}).click();
+ const toggle=dialog.getByRole('switch',{name:'배우자 있음'});await expect(toggle).toBeVisible();
+ const hit=await toggle.boundingBox(),track=await toggle.locator('[data-toggle-track]').boundingBox();
+ expect(hit.width).toBeGreaterThanOrEqual(44);expect(hit.height).toBeGreaterThanOrEqual(44);
+ expect([track.width,track.height]).toEqual([40,24]);
+ const before=await toggle.getAttribute('aria-checked');await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-checked',before==='true'?'false':'true');
+});
+test('the loan area stays at zero after the loan ends',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ const chart=page.getByRole('img',{name:'자산 구성 변화 차트'});await chart.scrollIntoViewIfNeeded();
+ const line=chart.locator('path.recharts-area-curve[stroke="#dc2626"]');await expect(line).toHaveCount(1);
+ // Animation draws the curve progressively, so read the finished path.
+ await expect.poll(async()=>{
+  const zero=await chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick').evaluateAll(ticks=>{const t=ticks.find(x=>x.textContent.trim()==='0'||x.textContent.trim()==='0만');return t?Number(t.querySelector('line').getAttribute('y1')):null;});
+  const ys=(await line.getAttribute('d')).match(/-?\d+(?:\.\d+)?/g).map(Number).filter((_,i)=>i%2===1);
+  return zero!==null&&Math.min(...ys)>=zero-0.5;
+ }).toBe(true);
+});
+test('the comparison tab badge shows readiness in percentage points',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ await page.getByRole('button',{name:'+ 비교'}).click();
+ await expect(page.locator('[data-readiness-delta]').first()).toHaveText(/^[+−-]?\d+%p$/);
 });

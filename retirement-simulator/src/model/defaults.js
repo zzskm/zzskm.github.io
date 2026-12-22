@@ -1,14 +1,14 @@
-import { ASSUMPTIONS } from "./assumptions.js";
+import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
 import { grossToNetAnnual } from "./taxation.js";
 
 const UI_RANGES = {
-  currentAge:               { min: 25, max: 70, step: 1, unit: "세" },
+  currentAge:               { min: 25, max: 85, step: 1, unit: "세", typedMax: 100 },
   retireAge:                { min: 25, max: 75, step: 1, unit: "세" },
   selfPensionStartAge:      { min: 55, max: 75, step: 1, unit: "세" },
   spousePensionStartAge:    { min: 55, max: 75, step: 1, unit: "세" },
   selfLifeExpectancy:       { min: 70, max: 105, step: 1, unit: "세" },
   spouseLifeExpectancy:     { min: 70, max: 105, step: 1, unit: "세" },
-  spouseCurrentAge:         { min: 20, max: 80, step: 1, unit: "세" },
+  spouseCurrentAge:         { min: 20, max: 85, step: 1, unit: "세", typedMax: 100 },
   spouseRetireAge:          { min: 40, max: 75, step: 1, unit: "세" },
   selfNpYears:              { min: 0, max: 40, step: 1, unit: "년" },
   spouseNpYears:            { min: 0, max: 40, step: 1, unit: "년" },
@@ -46,6 +46,7 @@ const UI_RANGES = {
 const PRESETS = {
   krDefault: {
     // 40세·배우자·자녀 1명은 예시 가구. 통계 기준은 DEFAULT_BENCHMARKS 참고.
+    asOfYear: CURRENT_YEAR,        // 현재 나이를 입력한 연도. 해가 바뀐 뒤 불러오면 state/planYear.js가 나이를 올린다
     currentAge: 40,
     retireAge: 60,
     selfLifeExpectancy: 90,        // 계획 수명 — 통계청 2024 40세 기대여명(남 41.9·여 47.4년 ≈ 82·87세)은 평균이라 절반은 더 오래 삼 → 보수적으로 90세
@@ -114,6 +115,7 @@ const PRESETS = {
     medicalCostMultiplier: 1.0,    // ×배율 (0.5 = 민영보험 보장 두텁게, 2.0 = 중증질환 대비)
     applyMedicalCost: true,
     // 세제
+    dcContributionEnabled: true,   // 퇴직급여: DC 적립 / 퇴직금 / 없음 — effectiveInput.js의 severanceMode
     includeSeveranceLumpSum: ASSUMPTIONS.assetRules.includeSeveranceLumpSumDefault,
     applyHealthInsurance: true,
     applyBasicPension: true,

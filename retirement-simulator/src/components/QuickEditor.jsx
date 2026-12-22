@@ -2,6 +2,7 @@ import React from 'react';
 import { NumericField } from './NumericField.jsx';
 import { Toggle } from './Section.jsx';
 import { UI_RANGES } from '../model/defaults.js';
+import { isAlreadyRetired } from '../model/effectiveInput.js';
 import { CURRENT_YEAR } from '../model/assumptions.js';
 import { monthlyNetFromAnnual, annualNetFromMonthly, resizeChildren, quickBudgetBreakdown } from './quickEntry.js';
 
@@ -24,7 +25,8 @@ export function QuickEditor({input,onChange,onPatch,onDetailed}) {
    <SectionTitle>은퇴 시점과 가족</SectionTitle>
    <QuickNumber label="현재 나이" field="currentAge" input={input} onChange={onChange} />
    <QuickNumber label="퇴직 나이" field="retireAge" input={input} onChange={onChange}
-     min={input.currentAge+1} max={Math.min(75,input.selfLifeExpectancy-1)} />
+     max={Math.min(75,input.selfLifeExpectancy-1)}
+     hint={isAlreadyRetired(input)?'이미 은퇴한 계획으로 계산합니다. 받은 퇴직금은 금융자산에 넣어 주세요.':'이미 은퇴했다면 실제로 퇴직한 나이를 입력하세요.'} />
    <Toggle label="배우자 포함" value={input.spouseEnabled} onChange={onChange('spouseEnabled')}/>
    <label className="flex items-center justify-between gap-2 mb-3 text-xs text-slate-700">
      자녀 수

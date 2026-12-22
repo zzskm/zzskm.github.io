@@ -1,5 +1,6 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
+import { effectiveHousing, isAlreadyRetired, retirementStartAge, severanceMode } from "./effectiveInput.js";
 import { netToGrossAnnual } from "./taxation.js";
 import { autoPensionStartAge, pensionClaimFactor, simEndAgeFor, estimatedPensionMonthlyFor } from "./pension.js";
 
@@ -72,6 +73,20 @@ function healthInsuranceYearly({ earnedIncome = 0, pensionIncome = 0, houseValue
   return Math.min((incomePremium + propertyPremium) * (1 + hi.ltcRate), hi.annualCap);
 }
 
+function shortfallPeriodsOf(years) {
+  const periods = [];
+  for (const { age, financialAssets } of years) {
+    if (!(financialAssets < 0)) continue;
+    const last = periods[periods.length - 1];
+    if (last && last.endAge === age - 1) {
+      last.endAge = age;
+      last.maxShortfall = Math.max(last.maxShortfall, -financialAssets);
+    } else periods.push({ startAge: age, endAge: age, maxShortfall: -financialAssets });
+  }
+  const endAge = years[years.length - 1]?.age;
+  return periods.map(p => ({ ...p, recovers: p.endAge < endAge }));
+}
+
 // ============================================================
 // 핵심 시뮬레이션 (v4 — 본인/배우자 분리, 명목→실질 변환)
 // ============================================================
@@ -90,7 +105,9 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   // An explicitly selected shock comparison applies the same preset to every
   // projection, including sampled MC returns. Ordinary/legacy inputs are unchanged.
   const mean = typeof returnRateOverride === "number" ? returnRateOverride : input.investmentReturnRate;
-  const stressRateFn = buildStressRateFn(input.stressTest, mean, input.retireAge, inflRate);
+  const alreadyRetired = isAlreadyRetired(input);
+  const retireStart = retirementStartAge(input);   // 퇴직 시점. 이미 은퇴했으면 지금
+  const stressRateFn = buildStressRateFn(input.stressTest, mean, retireStart, inflRate);
   const rateFn = input.projectionStress === true && !opts.skipProjectionStress
     ? typeof returnRateOverride === "function"
       ? age => Math.max(-1, baseRateFn(age) + stressRateFn(age) - toReal(mean))
@@ -117,22 +134,23 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let financialInvestments = input.investmentBalance;   // 투자성 (DC/IRP·주식·ETF, 스트레스 적용)
 
   // ── 주거 모드 초기화 (cascade로 변경 가능 — mutable 로컬 변수) ──
-  let simHousingMode = input.housingMode ?? "own";
+  const housing = effectiveHousing(input);   // 다른 주거 형태용으로 남겨 둔 값은 여기서 걸러진다
+  let simHousingMode = housing.housingMode;
   const isOwn    = () => simHousingMode === "own";
   const isRent   = () => simHousingMode === "monthly_rent";
   const isJeonse = () => simHousingMode === "jeonse";
 
-  let house    = isOwn() ? input.housePrice : 0;
+  let house    = housing.housePrice;
   // 주택대출: 금리·원리금은 명목 기준(월 원리금 고정 → 물가가 오르면 실질 부담은 줄어듦). 명목 잔액을 추적하고 실질로 환산해 보고
-  let mortgageNom = isOwn() && input.hasMortgage ? input.mortgageBalance : 0;
+  let mortgageNom = housing.mortgageBalance;
   let mortgage    = mortgageNom;   // 실질 잔액 (연말 기준)
   const mortgagePriority = input.mortgagePriority ?? 'surplus';
   const allowAutoHousingConversion = input.allowAutoHousingConversion === true;
 
   // 주거비 (현재가치 기준 real)
   let curMaintenance = input.housingMaintenance ?? 0;   // 만/월
-  let curMonthlyRent = input.monthlyRent ?? 0;          // 만/월
-  let curDeposit     = input.deposit ?? 0;              // 만원 (보증금)
+  let curMonthlyRent = housing.monthlyRent;         // 만/월
+  let curDeposit     = housing.deposit;           // 만원 (보증금)
 
   // 주거비 인플레이션 파라미터
   const hInfl    = assumptions.housingInflation;
@@ -147,10 +165,14 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let jeonseYearsSinceRenewal = 0;
   let yearsSinceShock = 0;
 
-  let depletionAge = null;
   let bridgeShortfall = 0;
   let totalAssetsAtRetirement = 0;
-  let severancePaid = !input.includeSeveranceLumpSum;
+  const severance = severanceMode(input);
+  if (alreadyRetired) {   // 퇴직 시 금융자산 = 현재 금융자산
+    financialInvestments += opts.retirementTopUp ?? 0;
+    totalAssetsAtRetirement = financialSavings + financialInvestments;
+  }
+  let severancePaid = severance !== "lump" || alreadyRetired;   // 이미 받은 퇴직금은 지금 잔액에 들어 있다
   let downsizeDone = false;
   const downsizeEvents = [];
   const years = [];
@@ -192,8 +214,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const selfSalaryAnnual   = selfIsWorking   ? input.selfCurrentSalary   * Math.pow(1 + sg, t) : 0;
     const spouseSalaryAnnual = spouseIsWorking ? (input.spouseCurrentSalary ?? 0) * Math.pow(1 + sg, t) : 0;
 
-    // ── DC 적립 (본인 근로기만, 세전 연봉 기준) ──
-    const dcContribAnnual = selfIsWorking
+    // ── DC 적립 (본인 근로기만, 세전 연봉 기준. 퇴직금을 고르면 이중으로 더하지 않는다) ──
+    const dcContribAnnual = selfIsWorking && severance === "dc"
       ? (selfGrossAnnual0 * Math.pow(1 + sg, t)) / assumptions.assetRules.dcAnnualContributionSalaryDivisor : 0;
 
     // ── 국민연금 — 노령연금에 연금소득세, 유족연금은 택일(본인+유족30% vs 유족100%)·비과세·개시나이 무관 ──
@@ -222,17 +244,17 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
       : selfIsBridge
         ? input.bridgeLivingCost
         : input.retirementLivingCost;
-    // 본인 사망 후에도 배우자 생존 시 생활비는 0.7배로 단순화
-    const livingScale = (!selfAlive && spouseAlive) ? 0.7 : 1.0;
+    // 부부로 시작한 가구에서 한 사람만 남으면 누구든 생활비를 0.7배로 단순화
+    const livingScale = (input.spouseEnabled && selfAlive !== spouseAlive) ? 0.7 : 1.0;
     const livingAnnual = isAnyoneAlive
       ? baseLivingMonthly * 12 * ageFactor(age, assumptions) * livingScale : 0;
 
     const childAnnual = isAnyoneAlive ? childCostYearly(input, year, assumptions) : 0;
 
     // ── 대출 상환 (자가 모드만) — 명목 금리로 이자 부과 후 명목 고정 원리금 상환, 실질로 환산 ──
-    if (isOwn() && input.hasMortgage && mortgageNom > 0) mortgageNom *= (1 + (input.mortgageRate ?? 4) / 100);
-    const mortgagePaidNom = (isOwn() && input.hasMortgage)
-      ? Math.min(mortgageNom, input.monthlyMortgagePayment * 12) : 0;
+    if (isOwn() && housing.hasMortgage && mortgageNom > 0) mortgageNom *= (1 + (input.mortgageRate ?? 4) / 100);
+    const mortgagePaidNom = (isOwn() && housing.hasMortgage)
+      ? Math.min(mortgageNom, housing.monthlyMortgagePayment * 12) : 0;
     mortgageNom = Math.max(0, mortgageNom - mortgagePaidNom);
     const mortgagePaid = mortgagePaidNom / Math.pow(1 + inflRate, t);        // 해당 연도 실질 상환액
     mortgage = mortgageNom / Math.pow(1 + inflRate, t + 1);                  // 연말 실질 잔액 (house와 동일 시점)
@@ -276,16 +298,16 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const spouseOwnNpAnnual = spouseIsPension ? spouseNpMonthly * 12 : 0;
     let healthInsAnnual = 0;
     if (input.applyHealthInsurance) {
-      const housing = { houseValue: house, deposit: curDeposit, monthlyRent: isRent() ? curMonthlyRent : 0 };
+      const property = { houseValue: house, deposit: curDeposit, monthlyRent: isRent() ? curMonthlyRent : 0 };
       if (selfIsRetired) {
         healthInsAnnual = healthInsuranceYearly({
-          ...housing,
+          ...property,
           earnedIncome: bridgeSideAnnual,
           pensionIncome: selfOwnNpAnnual + (spouseIsWorking ? 0 : spouseOwnNpAnnual),
           spouseEmployed: spouseIsWorking,
         }, assumptions);
       } else if (!selfAlive && spouseAlive && !spouseIsWorking) {
-        healthInsAnnual = healthInsuranceYearly({ ...housing, pensionIncome: spouseOwnNpAnnual }, assumptions);
+        healthInsAnnual = healthInsuranceYearly({ ...property, pensionIncome: spouseOwnNpAnnual }, assumptions);
       }
     }
 
@@ -306,7 +328,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     }
 
     // ── 수동 다운사이징 (자가 모드만) ──
-    if (!downsizeDone && isOwn() && input.downsizeEnabled && age === input.downsizeAge) {
+    if (!downsizeDone && isOwn() && housing.downsizeEnabled && age === input.downsizeAge) {
       const liquidated = house * (1 - input.downsizeRatio);
       financialSavings += liquidated;
       house = house * input.downsizeRatio;
@@ -316,10 +338,10 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
     // 퇴직 시점 금융자산 = 퇴직 해 현금흐름·수익 반영 이전 잔액 (퇴직금 일시금·다운사이징 반영 후)
     // Analysis-only investment added at retirement, not today; all amounts are real (today's money).
-    if (age === input.retireAge && opts.retirementTopUp > 0) {
+    if (!alreadyRetired && age === input.retireAge && opts.retirementTopUp > 0) {
       financialInvestments += opts.retirementTopUp;
     }
-    if (age === input.retireAge) totalAssetsAtRetirement = financialSavings + financialInvestments;
+    if (!alreadyRetired && age === input.retireAge) totalAssetsAtRetirement = financialSavings + financialInvestments;
 
     // ── 주거비 집계 ──
     const maintAnnual = isAnyoneAlive ? curMaintenance * 12 : 0;
@@ -378,7 +400,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     house = isOwn() ? house * (1 + hg) : 0;
 
     // 퇴직 시점 4pct SWR 기준값 확정
-    if (strategy === "4pct" && age === input.retireAge) {
+    if (strategy === "4pct" && age === retireStart) {
       swrAnnual = (financialSavings + financialInvestments) * 0.04;
     }
 
@@ -519,13 +541,11 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     });
   }
 
-  // 자산 고갈 나이: 끝까지 회복하지 못한 음수 구간의 시작 (퇴직 전 파산 포함)
-  for (let k = years.length - 1; k >= 0; k--) {
-    if (years[k].financialAssets > 0) break;
-    depletionAge = years[k].age;
-  }
+  // 금융자산이 마이너스인 해를 이어진 구간으로 묶는다. 0은 부족이 아니다 (수입으로 충당되는 경우).
+  const shortfallPeriods = shortfallPeriodsOf(years);
+  const depletionAge = shortfallPeriods[0]?.startAge ?? null;   // 처음 부족해지는 나이 (퇴직 전 포함)
 
-  const bridgeYears = Math.max(0, input.selfPensionStartAge - input.retireAge);
+  const bridgeYears = Math.max(0, input.selfPensionStartAge - retireStart);
 
   let readinessRatio;
   if (depletionAge === null) {
@@ -534,9 +554,10 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     readinessRatio = Math.min(assumptions.assetRules.readinessMaxRatio,
       100 + (totalAssetsAtRetirement > 0 ? (margin / totalAssetsAtRetirement) * 100 : 0));
   } else {
-    const survived = Math.max(0, depletionAge - input.retireAge);
-    const need = simEndAge - input.retireAge;  // 부부 최대 수명 기준
-    readinessRatio = need > 0 ? (survived / need) * 100 : 0;
+    // 퇴직 후 기간 중 부족하지 않은 해의 비율. 부족이 한 번이라도 있으면 100%가 되지 않는다.
+    const need = simEndAge - retireStart;  // 부부 최대 수명 기준
+    const shortYears = years.filter(y => y.age >= retireStart && y.financialAssets < 0).length;
+    readinessRatio = need > 0 ? Math.min(99, ((need + 1 - shortYears) / need) * 100) : 0;
   }
 
   const lastYear = years[years.length - 1] || {};
@@ -555,6 +576,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     spouseNpMonthly:  Math.round(spouseNpMonthly),
     readinessRatio: Math.round(readinessRatio),
     depletionAge,
+    shortfallPeriods,
     simEndAge,
     childEventList: lite ? [] : childEvents(input),
     downsizeEvents,

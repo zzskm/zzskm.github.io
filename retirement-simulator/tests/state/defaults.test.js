@@ -27,7 +27,7 @@ test('new plans use household median anchors with explicit example allocation', 
 test('loading a complete saved plan preserves old defaults and custom values', () => {
   const input = { ...legacy.KR_DEFAULTS, currentAge: 48, savingsBalance: 1234.56, _sources: { currentAge: 'user' } };
   const payload = { activeId: 'saved', scenarios: [{ id: 'saved', name: '내 계획', input }] };
-  const result = loadInitial({ getItem: key => key === LS_KEY ? JSON.stringify(payload) : null });
+  const result = loadInitial({ getItem: key => key === LS_KEY ? JSON.stringify(payload) : null }, 2026);
   assert.equal(result.isNew, false);
   assert.equal(result.activeId, 'saved');
   for (const [key, value] of Object.entries(input)) assert.deepEqual(result.scenarios[0].input[key], value, key);

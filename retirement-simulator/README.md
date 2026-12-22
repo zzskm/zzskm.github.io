@@ -9,6 +9,9 @@
 세후 연 소득이 코어의 기준이며 세전/월 입력은 UI에서 변환한다.
 `calculateScenario(input)`은 `yearlyAssetFlow`, `depletionAge`, `bridgeShortfall`,
 `assetBucketsAtEnd`, `readinessRatio`, `assumptionVersion`을 반환한다.
+`depletionAge`는 금융자산이 처음 마이너스가 되는 나이(퇴직 전 포함)이고, `shortfallPeriods`는 부족한 구간마다
+시작·끝 나이, 가장 큰 부족액, 이후 회복 여부를 담는다. 자산이 0이어도 지출이 충당되면 부족이 아니다.
+준비율은 부족이 있으면 퇴직 후 기간 중 부족하지 않은 해의 비율(최대 99%)이다.
 모델 필드는 `src/model/defaults.js`, 마이그레이션은 `src/state/migration.js`를 참고한다.
 기본값의 통계 기준은 `src/model/defaultBenchmarks.js`와 화면의 '중위 수준 참고 기본값'에 기록한다.
 2025년 가계금융복지조사의 전국 가구 세전 소득 중위값 5,800만원(2024년 소득),
@@ -21,10 +24,20 @@
 중위값의 직접 출처로 사용하지 않는다. 새 계획·초기화에만 적용하고 기존 저장값은 덮어쓰지 않는다.
 계산식·정책 상수·과거 golden fixture는 유지한다. 과거 golden 테스트는 고정된 구 기본입력으로 실행한다.
 현재 나이의 출생연도는 모델과 동일하게 `CURRENT_YEAR - age`로 표시하며 생일 미반영을 안내한다.
+계획마다 나이를 입력한 연도 `asOfYear`를 저장한다. 불러올 때 `state/planYear.js`가 지난 햇수만큼 본인·배우자
+현재 나이를 올리고 연도를 올해로 바꾼다. 연도가 없으면 2026년으로 본다. 저장된 계획을 읽는 새 경로는
+`normalizeInput` 전에 `rollForwardAges`를 거쳐야 한다. 잔액과 다른 나이는 바꾸지 않는다.
+주거 형태별 입력값은 모두 저장하고, 계산에는 `model/effectiveInput.js`의 `effectiveHousing`이 고른 값만 쓴다.
+퇴직급여는 DC 적립 / 퇴직금 / 없음 중 하나다(`severanceMode`). `includeSeveranceLumpSum`이 true면 퇴직금,
+아니면 `dcContributionEnabled`가 false일 때 없음, 그 밖에는 DC다.
+퇴직 나이가 현재 나이 이하면 이미 은퇴한 계획이다(`isAlreadyRetired`). 이때 `totalAssetsAtRetirement`는 현재
+금융자산이고, 시장 충격·4% 규칙·준비율은 지금부터(`retirementStartAge`) 계산한다. 퇴직금은 더하지 않는다.
+현재 나이는 슬라이더로 85세, 직접 입력과 백업으로 100세까지 받는다.
 주거·자산 인출은 하나의 연도별 상태 전이를 공유하므로 `cashflow.js` 안에 유지했다.
 
 `tests/fixtures/legacy-model.cjs`는 변경하지 않는 기존 계산 기준이다.
 대표·경계 시나리오의 모든 연도별 결과, 수익률 밴드, 고정 시드 MC를 비교하며
+의도해서 달라진 사례는 `regression.test.js`의 `CHANGED`에 이유와 기대값을 적는다.
 기본 시나리오의 2026년 지표는 별도 JSON 기준값으로 보관한다.
 기준값 변경은 정책 변경과 별도로 검토한다. 자동으로 재생성하지 않는다.
 국민연금·세금 정책 상수 변경 시 출처, 기준일, 가정 버전을 함께 갱신한다.
