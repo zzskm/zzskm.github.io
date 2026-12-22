@@ -1,4 +1,5 @@
 import { analyzeRisk } from "../../insights/analyzer.js";
+import { shortfallKind, shortfallRanges, shortfallSentences } from "../../insights/shortfall.js";
 import React from "react";
 import { SCENARIO_COLORS } from "../../model/defaults.js";
 import { INSIGHT_MC_RUNS, insightMetric } from "../../insights/recommendations.js";
@@ -10,6 +11,10 @@ function getVerdict(result) {
     if (margin > 50000) return { icon: "\u{1F389}", text: "잔존 자산 여유 큼",     tone: "emerald", weight: "strong" };
     if (margin > 10000) return { icon: "✓",    text: "안정적으로 유지 가능",  tone: "emerald", weight: "ok" };
     return                       { icon: "✓",    text: "겨우 유지",            tone: "amber",   weight: "tight" };
+  }
+  if (shortfallKind(result) === "temporary") {
+    const years = result.shortfallPeriods.reduce((sum, p) => sum + p.endAge - p.startAge + 1, 0);
+    return { icon: "⚠", text: `${shortfallRanges(result)} 일시 부족`, tone: years > 5 ? "red" : "amber", weight: years > 5 ? "warn" : "marginal" };
   }
   const shortage = result.simEndAge - result.depletionAge;
   if (shortage > 15) return     { icon: "⚠⚠", text: `${result.depletionAge}세 큰 폭 부족`, tone: "red",   weight: "critical" };
@@ -55,9 +60,10 @@ function ResultBanner({ input, result, npMonthly, mc, onApplyLife90 }) {
         이 모델의 표본에서 수명({result.simEndAge}세)까지 금융자산이 유지된 비율입니다. 실제 미래의 보장 확률은 아닙니다. 시장 수익률이 매년 ±{vol}%p 안팎으로 출렁인다고 보고 {mc.runs.toLocaleString()}회 모의했습니다.
       </div>
       <div className="mt-1 text-xs text-slate-600">
-        {mc.medianDepletionAge != null && <>실패한 경우 중앙 고갈 시점 <b>{mc.medianDepletionAge}세</b> · </>}
+        {mc.medianDepletionAge != null && <>실패한 경우 처음 부족해지는 나이(중앙값) <b>{mc.medianDepletionAge}세</b> · </>}
         {input.projectionStress === true ? "선택한 시장 충격을 반영한 경로" : "수익률이 고정이라면(중간 시나리오)"}: {det.text} · 준비율 {result.readinessRatio}%
       </div>
+      {shortfallSentences(result).map(text => <div key={text} className="mt-1 text-sm font-medium text-slate-800">{text}</div>)}
       <div className="mt-0.5 text-xs text-slate-600 num">
         최종 금융자산 분포{(mc.p10Final < 0 || mc.p50Final < 0) ? "(음수 = 부족액)" : ""} — 하위10% {fmt만원(mc.p10Final)} · 중앙 {fmt만원(mc.p50Final)} · 상위10% {fmt만원(mc.p90Final)} · 본인 국민연금 {fmt만원월(npMonthly)}
       </div>
@@ -111,7 +117,7 @@ function ActionSuggestions({ insights, onExplore, scenarioCount }) {
       </ul>
       <p className="text-[11px] text-slate-500 mt-2">
         {weak
-          ? "단독 효과가 작아서 소진 시점(수익률 고정 기준)으로 비교했습니다. 여러 조정을 함께 적용해 보세요."
+          ? "단독 효과가 작아서 처음 부족해지는 나이(수익률 고정 기준)로 비교했습니다. 여러 조정을 함께 적용해 보세요."
           : `조정안별 성공확률은 같은 시장 시나리오 ${INSIGHT_MC_RUNS}회로 비교한 값이라 위 성공확률과 ±몇 %p 차이가 날 수 있습니다.`}
       </p>
     </div>
@@ -137,7 +143,7 @@ function ExploreCard({ scenario, result, isActive, onActivate }) {
       <div className={`text-sm font-bold ${toneText}`}>{v.icon} {v.text}</div>
       <div className="text-[11px] text-slate-500 mt-1 num">
         준비율 {result.readinessRatio}%
-        {result.depletionAge && ` · 소진 ${result.depletionAge}세`}
+        {result.depletionAge && ` · 부족 ${shortfallRanges(result)}`}
       </div>
     </button>
   );

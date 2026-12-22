@@ -72,6 +72,20 @@ function healthInsuranceYearly({ earnedIncome = 0, pensionIncome = 0, houseValue
   return Math.min((incomePremium + propertyPremium) * (1 + hi.ltcRate), hi.annualCap);
 }
 
+function shortfallPeriodsOf(years) {
+  const periods = [];
+  for (const { age, financialAssets } of years) {
+    if (!(financialAssets < 0)) continue;
+    const last = periods[periods.length - 1];
+    if (last && last.endAge === age - 1) {
+      last.endAge = age;
+      last.maxShortfall = Math.max(last.maxShortfall, -financialAssets);
+    } else periods.push({ startAge: age, endAge: age, maxShortfall: -financialAssets });
+  }
+  const endAge = years[years.length - 1]?.age;
+  return periods.map(p => ({ ...p, recovers: p.endAge < endAge }));
+}
+
 // ============================================================
 // 핵심 시뮬레이션 (v4 — 본인/배우자 분리, 명목→실질 변환)
 // ============================================================
@@ -147,7 +161,6 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let jeonseYearsSinceRenewal = 0;
   let yearsSinceShock = 0;
 
-  let depletionAge = null;
   let bridgeShortfall = 0;
   let totalAssetsAtRetirement = 0;
   let severancePaid = !input.includeSeveranceLumpSum;
@@ -519,11 +532,9 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     });
   }
 
-  // 자산 고갈 나이: 끝까지 회복하지 못한 음수 구간의 시작 (퇴직 전 파산 포함)
-  for (let k = years.length - 1; k >= 0; k--) {
-    if (years[k].financialAssets > 0) break;
-    depletionAge = years[k].age;
-  }
+  // 금융자산이 마이너스인 해를 이어진 구간으로 묶는다. 0은 부족이 아니다 (수입으로 충당되는 경우).
+  const shortfallPeriods = shortfallPeriodsOf(years);
+  const depletionAge = shortfallPeriods[0]?.startAge ?? null;   // 처음 부족해지는 나이 (퇴직 전 포함)
 
   const bridgeYears = Math.max(0, input.selfPensionStartAge - input.retireAge);
 
@@ -534,9 +545,10 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     readinessRatio = Math.min(assumptions.assetRules.readinessMaxRatio,
       100 + (totalAssetsAtRetirement > 0 ? (margin / totalAssetsAtRetirement) * 100 : 0));
   } else {
-    const survived = Math.max(0, depletionAge - input.retireAge);
+    // 퇴직 후 기간 중 부족하지 않은 해의 비율. 부족이 한 번이라도 있으면 100%가 되지 않는다.
     const need = simEndAge - input.retireAge;  // 부부 최대 수명 기준
-    readinessRatio = need > 0 ? (survived / need) * 100 : 0;
+    const shortYears = years.filter(y => y.age >= input.retireAge && y.financialAssets < 0).length;
+    readinessRatio = need > 0 ? Math.min(99, ((need + 1 - shortYears) / need) * 100) : 0;
   }
 
   const lastYear = years[years.length - 1] || {};
@@ -555,6 +567,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     spouseNpMonthly:  Math.round(spouseNpMonthly),
     readinessRatio: Math.round(readinessRatio),
     depletionAge,
+    shortfallPeriods,
     simEndAge,
     childEventList: lite ? [] : childEvents(input),
     downsizeEvents,

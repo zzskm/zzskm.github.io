@@ -8,6 +8,8 @@ const holds=r=>r.depletionAge===null;
 // Bounded bisection in whole 만원, verified with the actual projection.
 export function retirementReadinessInvestmentTarget(input, base = calculateScenario(input)) {
  if (holds(base)) return {additionalAtRetirement:0,targetAtRetirement:base.totalAssetsAtRetirement,readinessBefore:base.readinessRatio};
+ // Extra money at retirement cannot close a gap that happens earlier.
+ if (base.depletionAge<input.retireAge) return {additionalAtRetirement:null,targetAtRetirement:null,readinessBefore:base.readinessRatio,shortBeforeRetirement:true};
  const meets=amount=>holds(calculateScenario(input,undefined,undefined,{retirementTopUp:amount}));
  const maxTopUp=1000000; // 100억원 bound, avoid pretending arbitrarily large targets are feasible
  let hi=1000;

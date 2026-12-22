@@ -108,7 +108,7 @@ function AssumptionsModal({ onClose }) {
             <H3>시퀀스 리스크 · 몬테카를로</H3>
             <table className="w-full">
               <tbody>
-                <Row label="몬테카를로" value={`${a.monteCarlo.runs.toLocaleString()}회 · 로그정규`} note="입력 수익률을 연복리(중앙값)로 보고 매년 수익률을 무작위 추출(표준편차=변동성, 고정 시드, 투자성 자산만). 그래서 '중간 시나리오'가 몬테카를로의 중앙 경로와 같습니다. 성공확률 = 수명까지 자산이 유지된 비율." />
+                <Row label="몬테카를로" value={`${a.monteCarlo.runs.toLocaleString()}회 · 로그정규`} note="입력 수익률을 연복리(중앙값)로 보고 매년 수익률을 무작위 추출(표준편차=변동성, 고정 시드, 투자성 자산만). 그래서 '중간 시나리오'가 몬테카를로의 중앙 경로와 같습니다. 성공확률 = 수명까지 한 해도 자금이 부족하지 않은 비율." />
                 <Row label="경미 (Mild)" value="−5%p, 3년" note="퇴직 직후 3년간 수익률 -5%p. 2001년 닷컴 버블 수준." />
                 <Row label="중간 (Severe)" value="−10%p, 5년" note="퇴직 직후 5년간 수익률 -10%p. 2008년 금융위기 장기 침체 수준." />
                 <Row label="2008 스타일" value="−30% → +10% 2년" note="첫해 -30%p 폭락, 이후 2년 +10%p 반등, 이후 정상. 최악의 순서 리스크." />

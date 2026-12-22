@@ -43,6 +43,6 @@ export function findInsights(input,baseSuccessRate) {
 export function insightMetric(ins,mode) {
  if(mode==='relax')return `동일 표본에서 성공 비율 ${ins.newRate}%`;
  if(ins.meaningful&&ins.delta>0)return `성공 비율 +${ins.delta}%p → ${ins.newRate}%`;
- if(ins.depletionFrom!=null&&(ins.depletionTo==null||ins.depletionTo>ins.depletionFrom))return ins.depletionTo==null?`소진 ${ins.depletionFrom}세 → 계획 수명까지 유지`:`소진 ${ins.depletionFrom}세 → ${ins.depletionTo}세`;
+ if(ins.depletionFrom!=null&&(ins.depletionTo==null||ins.depletionTo>ins.depletionFrom))return `처음 부족해지는 나이 ${ins.depletionFrom}세 → ${ins.depletionTo==null?'부족 없음':`${ins.depletionTo}세`}`;
  return ins.shortfallDelta>0?`계획 종료 부족액 약 ${Math.round(ins.shortfallDelta).toLocaleString()}만원 감소`:`준비율 +${ins.readinessDelta}%p · 확률 차이는 표본 오차 범위일 수 있음`;
 }

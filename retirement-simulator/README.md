@@ -9,6 +9,9 @@
 세후 연 소득이 코어의 기준이며 세전/월 입력은 UI에서 변환한다.
 `calculateScenario(input)`은 `yearlyAssetFlow`, `depletionAge`, `bridgeShortfall`,
 `assetBucketsAtEnd`, `readinessRatio`, `assumptionVersion`을 반환한다.
+`depletionAge`는 금융자산이 처음 마이너스가 되는 나이(퇴직 전 포함)이고, `shortfallPeriods`는 부족한 구간마다
+시작·끝 나이, 가장 큰 부족액, 이후 회복 여부를 담는다. 자산이 0이어도 지출이 충당되면 부족이 아니다.
+준비율은 부족이 있으면 퇴직 후 기간 중 부족하지 않은 해의 비율(최대 99%)이다.
 모델 필드는 `src/model/defaults.js`, 마이그레이션은 `src/state/migration.js`를 참고한다.
 기본값의 통계 기준은 `src/model/defaultBenchmarks.js`와 화면의 '중위 수준 참고 기본값'에 기록한다.
 2025년 가계금융복지조사의 전국 가구 세전 소득 중위값 5,800만원(2024년 소득),

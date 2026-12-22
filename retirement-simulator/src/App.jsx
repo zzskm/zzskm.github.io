@@ -10,6 +10,7 @@ import { ASSUMPTIONS, CURRENT_YEAR } from "./model/assumptions.js";
 import { UI_RANGES, KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { autoPensionStartAge, pensionClaimFactor, autoNpYears, npYearsFor } from "./model/pension.js";
 import { ageFactor } from "./model/cashflow.js";
+import { shortfallKind, shortfallRanges, shortfallSentences, maxShortfall } from "./insights/shortfall.js";
 import { STRESS_PRESETS } from "./model/scenarios.js";
 import { validateInput } from "./model/validation.js";
 import { insightMetric } from "./insights/recommendations.js";
@@ -900,13 +901,15 @@ function App() {
               title="퇴직하는 해에 가진 저축성+투자성 금융자산(주택 제외). 퇴직금 일시금을 켠 경우 포함됩니다."
             />
             <SummaryCard
-              label="자산 소진 시점"
+              label="자금이 처음 부족해지는 나이"
               value={activeResult.depletionAge ? `${activeResult.depletionAge}세` : "없음"}
               color={activeResult.depletionAge ? "red" : "green"}
               sub={activeResult.depletionAge
-                ? `수명(${activeResult.simEndAge}세)보다 ${activeResult.simEndAge - activeResult.depletionAge}년 일찍`
+                ? shortfallKind(activeResult) === "lasting"
+                  ? `수명(${activeResult.simEndAge}세)보다 ${activeResult.simEndAge - activeResult.depletionAge}년 일찍 · 최대 ${fmt만원(maxShortfall(activeResult))} 부족`
+                  : `${shortfallRanges(activeResult)} 부족 · 최대 ${fmt만원(maxShortfall(activeResult))}${shortfallKind(activeResult) === "temporary" ? " · 이후 회복" : ""}`
                 : `${activeResult.simEndAge}세까지 유지 (준비율 ${activeResult.readinessRatio}%)`}
-              title="중간 시나리오(고정 수익률)에서 금융자산이 바닥나는 나이. 준비율은 100% 이상이면 수명까지 유지, 미만이면 수명 대비 버틴 비율입니다. 수익률 변동을 고려한 확률은 위 성공확률을 보세요."
+              title="중간 시나리오(고정 수익률)에서 금융자산이 처음 마이너스가 되는 나이. 준비율은 100% 이상이면 부족한 해가 없고, 미만이면 퇴직 후 기간 중 부족하지 않은 해의 비율입니다. 수익률 변동을 고려한 확률은 위 성공확률을 보세요."
             />
             <SummaryCard
               label="브릿지 기간"
@@ -1038,7 +1041,7 @@ function App() {
                       <ReferenceDot key={`dep-${s.id}`}
                         x={res.depletionAge} y={0} r={5}
                         fill={s.color} stroke="#fff" strokeWidth={2}
-                        label={{ value: `⚠ ${res.depletionAge}세 소진`, position: "top", fontSize: 11, fill: s.color }}
+                        label={{ value: `⚠ ${res.depletionAge}세 ${res.shortfallPeriods[0].recovers ? "부족" : "소진"}`, position: "top", fontSize: 11, fill: s.color }}
                       />
                     );
                   })}
@@ -1201,7 +1204,9 @@ function App() {
             <ul className="text-sm text-slate-700 space-y-1.5 leading-relaxed">
               <li>• 브릿지 기간 <b>{activeResult.bridgeYears}년</b> 동안 자산에서 인출 필요: <b className="text-red-600">{fmt만원(activeResult.bridgeShortfall)}</b> <span className="text-xs text-slate-500">(생활비 충당을 위한 금융자산 인출액)</span></li>
               {targets?.readinessInvestmentTarget && <li>
-                • <b>{i.retireAge}세 시점 준비율 100% 달성에 필요한 투자자산:</b> {targets.readinessInvestmentTarget.additionalAtRetirement === null
+                • <b>{i.retireAge}세 시점 준비율 100% 달성에 필요한 투자자산:</b> {targets.readinessInvestmentTarget.shortBeforeRetirement
+                  ? "퇴직 전에 이미 부족해 퇴직 시점의 추가 자산으로는 해결 불가"
+                  : targets.readinessInvestmentTarget.additionalAtRetirement === null
                   ? "탐색 상한(100억원) 내에서 달성 불가"
                   : targets.readinessInvestmentTarget.additionalAtRetirement === 0
                     ? `이미 충족 (퇴직 시 예상 금융자산 ${fmt만원(targets.readinessInvestmentTarget.targetAtRetirement)})`
@@ -1217,16 +1222,16 @@ function App() {
               </li>}
               {i.allowAutoHousingConversion === true && i.housingMode==="own" && <li>• <b className="text-amber-700">자동 주거 전환 활성:</b> 금융자산 부족 시 주택 처분과 전세·월세 이동을 가정합니다. 실제 이사 의사가 없다면 고급 주거 설정에서 해제하세요.</li>}
               {activeResult.depletionAge ? (
-                <li>• <b className="text-red-600">⚠ {activeResult.depletionAge}세 자산소진</b> — 수명({activeResult.simEndAge}세)까지 <b>{activeResult.simEndAge - activeResult.depletionAge}년</b> 부족{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""}</li>
+                shortfallSentences(activeResult).map(text => <li key={text}>• <b className="text-red-600">⚠ {text}</b>{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""}</li>)
               ) : (
                 <li>• <span className="text-emerald-700">✓ 수명({activeResult.simEndAge}세)까지 자산이 유지됩니다.</span>{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""} 수익률 비관 시나리오에서도 확인 권장.</li>
               )}
               {activeBand.pessimistic.depletionAge && !activeResult.depletionAge && (
-                <li>• 비관 시나리오(수익률 −{i.scenarioBandSpread}%p)에서는 <b className="text-amber-600">{activeBand.pessimistic.depletionAge}세 소진</b> — 시장 변동성에 취약합니다.</li>
+                <li>• 비관 시나리오(수익률 −{i.scenarioBandSpread}%p)에서는 <b className="text-amber-600">{activeBand.pessimistic.depletionAge}세부터 부족</b> — 시장 변동성에 취약합니다.</li>
               )}
               {activeBand.sequenceShock && i.stressTest !== "none" && (
                 activeBand.sequenceShock.depletionAge
-                  ? <li>• <b className="text-red-700">⚡ {STRESS_PRESETS[i.stressTest]?.label}</b>: <b className="text-red-700">{activeBand.sequenceShock.depletionAge}세 자산소진</b> (준비율 {activeBand.sequenceShock.readinessRatio}%) — {STRESS_PRESETS[i.stressTest]?.desc}</li>
+                  ? <li>• <b className="text-red-700">⚡ {STRESS_PRESETS[i.stressTest]?.label}</b>: <b className="text-red-700">{activeBand.sequenceShock.depletionAge}세부터 자금 부족</b> (준비율 {activeBand.sequenceShock.readinessRatio}%) — {STRESS_PRESETS[i.stressTest]?.desc}</li>
                   : !activeResult.depletionAge && <li>• <span className="text-emerald-700">충격({STRESS_PRESETS[i.stressTest]?.label}) 시나리오에서도 자산이 유지됩니다.</span> (준비율 {activeBand.sequenceShock.readinessRatio}%)</li>
               )}
               {activeResult.selfNpMonthly > 0 && (
@@ -1288,8 +1293,8 @@ function App() {
             <details>
               <summary className="cursor-pointer select-none text-slate-600 hover:text-slate-800">용어·계산 방식 자세히</summary>
               <div className="mt-2 space-y-1.5">
-                <p><b className="text-slate-600">성공확률</b>: 몬테카를로 {ASSUMPTIONS.monteCarlo.runs.toLocaleString()}회에서 수명까지 금융자산이 유지된 비율. 수익률 변동성은 고급 {'>'} 시장 가정에서 조정합니다.</p>
-                <p><b className="text-slate-600">준비율</b>: 중간(고정 수익률) 시나리오에서 수명까지 자산이 남으면 100%+(남는 자산 비율에 따라 최대 300%), 중간에 바닥나면 수명 대비 버틴 비율. 100%를 위한 추가 투자액은 퇴직 시 한 번 보유한다고 가정한 금액이며, 현재 시점의 추가 투자금이나 100% 성공확률이 아닙니다.</p>
+                <p><b className="text-slate-600">성공확률</b>: 몬테카를로 {ASSUMPTIONS.monteCarlo.runs.toLocaleString()}회에서 수명까지 한 해도 자금이 부족하지 않은 비율. 수익률 변동성은 고급 {'>'} 시장 가정에서 조정합니다.</p>
+                <p><b className="text-slate-600">준비율</b>: 중간(고정 수익률) 시나리오에서 부족한 해가 없으면 100%+(남는 자산 비율에 따라 최대 300%), 부족한 해가 있으면 퇴직 후 기간 중 부족하지 않은 해의 비율(최대 99%). 100%를 위한 추가 투자액은 퇴직 시 한 번 보유한다고 가정한 금액이며, 현재 시점의 추가 투자금이나 100% 성공확률이 아닙니다.</p>
                 <p><b className="text-slate-600">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
                 <p><b className="text-slate-600">주거 전환</b>: 기본적으로 집을 임의로 매도하지 않습니다. 고급 설정을 켜면 금융자산 부족 시 자가→전세→월세 자동 전환을 가정하므로 실제 거주 계획과 다를 수 있습니다.</p>
                 <p><b className="text-slate-600">브릿지</b>: 퇴직 후 국민연금 개시 전까지 근로소득·연금이 모두 없는 기간.</p>

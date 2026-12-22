@@ -13,8 +13,8 @@ export function DecisionAnalysis({input,result,targets,onCompare,canCompare}) {
   ['지금 추가할 금융자산',targets.additionalAssets===null?'탐색한 범위에서 필요 자산 후보를 찾지 못함':`현재가치 저축성 자산 ${fmt만원(targets.additionalAssets)} 추가`,targets.patches.assets],
   ['월 저축 목표',targets.monthlySaving===null?'현재 생활비 조정 범위에서 후보를 찾지 못함':`근로기 지출 월 ${targets.monthlySaving}만원 절감·저축`,targets.patches.saving],
   ['노후 지출 여력',targets.spending===null?'탐색한 생활비에서 유지 조건을 찾지 못함':`탐색한 후보 중 월 ${targets.spending}만원까지 유지`,targets.patches.spending],
-  ['장수 위험',targets.longevity.depletionAge?`${targets.longevity.endAge}세 계획 시 ${targets.longevity.depletionAge}세 소진`:`${targets.longevity.endAge}세 계획에서도 유지`,targets.longevity.patch],
-  ['퇴직 초기 시장 충격',targets.shock.depletionAge?`중간 충격 가정에서 ${targets.shock.depletionAge}세 소진`:'중간 충격 가정에서도 유지',targets.shock.patch],
+  ['장수 위험',targets.longevity.depletionAge?`${targets.longevity.endAge}세 계획 시 ${targets.longevity.depletionAge}세부터 부족`:`${targets.longevity.endAge}세 계획에서도 유지`,targets.longevity.patch],
+  ['퇴직 초기 시장 충격',targets.shock.depletionAge?`중간 충격 가정에서 ${targets.shock.depletionAge}세부터 부족`:'중간 충격 가정에서도 유지',targets.shock.patch],
  ]:[];
  return <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3" aria-label="위험 원인과 조정 범위">
   <h2 className="text-sm font-semibold">계획 진단 → 원인 → 조정 범위</h2>
@@ -23,7 +23,9 @@ export function DecisionAnalysis({input,result,targets,onCompare,canCompare}) {
   <p className="text-xs">연금 전 누적 자산 인출 {fmt만원(risk.bridgeShortfall)} · 계획 종료 부족액 {fmt만원(risk.finalShortfall)}</p>
   {target&&<div className="rounded-lg border border-blue-200 bg-blue-50 p-3" role="status">
     <h3 className="text-sm font-semibold">퇴직 {input.retireAge}세 · 준비율 100% 목표</h3>
-    <p className="text-sm mt-1">{target.additionalAtRetirement===null
+    <p className="text-sm mt-1">{target.shortBeforeRetirement
+      ? `퇴직 전인 ${result.depletionAge}세에 이미 자금이 부족합니다. 퇴직 시점에 자산을 더해도 해결되지 않으니 근로기 지출과 저축을 먼저 조정해 주세요.`
+      : target.additionalAtRetirement===null
       ? "탐색 한도(추가 100억원) 안에서 목표를 달성하지 못했습니다."
       : target.additionalAtRetirement===0
         ? `현재 추정 퇴직 금융자산 ${fmt만원(target.targetAtRetirement)}으로 100% 기준을 충족합니다.`
