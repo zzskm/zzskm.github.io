@@ -1,29 +1,29 @@
 import { cachedScenarioBand } from "./model/cache.js";
 import { useAnalysis } from "./features/analysis/useAnalysis.js";
-import { DecisionAnalysis } from "./features/results/DecisionAnalysis.jsx";
 import { serializeBackup, parseBackup } from "./state/backup.js";
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
 import React, { useState, useMemo, useEffect } from "react";
-import { ResponsiveContainer, ComposedChart, Area, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea, ReferenceLine, ReferenceDot } from "recharts";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./model/assumptions.js";
 import { UI_RANGES, KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { autoPensionStartAge, pensionClaimFactor, autoNpYears, npYearsFor } from "./model/pension.js";
-import { chartPhases } from "./features/results/chartPhases.js";
-import { isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode, severancePatch } from "./model/effectiveInput.js";
-import { shortfallKind, shortfallRanges, shortfallSentences, maxShortfall } from "./insights/shortfall.js";
+import { isAlreadyRetired, serviceYearsAtRetirement, severanceMode, severancePatch } from "./model/effectiveInput.js";
+import { mcVerdict, statusText } from "./insights/conclusion.js";
 import { STRESS_PRESETS } from "./model/scenarios.js";
 import { validateInput } from "./model/validation.js";
-import { insightMetric } from "./insights/recommendations.js";
-import { availableExplorePresets } from "./features/comparison/presets.js";
+import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { HouseholdPresetPicker } from "./features/comparison/HouseholdPresetPicker.jsx";
 import { QuickEditor } from "./components/QuickEditor.jsx";
 import { HOUSEHOLD_PRESETS, createHouseholdPresetInput } from "./features/comparison/householdPresets.js";
 import { fmt만원, fmt만원월 } from "./utils/formatting.js";
 import { useDebugMode, useIsMobile } from "./components/hooks.js";
 import { FieldContext, Slider, NumberInput, SalaryInput } from "./components/NumericField.jsx";
-import { Toggle, Section, SummaryCard } from "./components/Section.jsx";
-import { getVerdict, mcVerdict, ResultBanner, ActionSuggestions, ExploreCard } from "./features/results/Results.jsx";
+import { Toggle, Section } from "./components/Section.jsx";
+import { Conclusion } from "./features/results/Conclusion.jsx";
+import { Adjustments } from "./features/results/Adjustments.jsx";
+import { AssetChart } from "./features/results/AssetChart.jsx";
+import { AgeTable } from "./features/results/AgeTable.jsx";
+import { ResultDetails } from "./features/results/ResultDetails.jsx";
 import { AssumptionsModal } from "./components/Modal.jsx";
 import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
@@ -46,7 +46,6 @@ function App() {
   const [editorMode, setEditorMode] = useState(() => readFlag("retirement-sim-editor-mode") === "full" ? "full" : "quick");
   const [showWizard, setShowWizard] = useState(() => initial.isNew);
   const [wizardSeen, setWizardSeen] = useState(() => readFlag(WIZARD_KEY) === "1");
-  const [showSeqShock, setShowSeqShock] = useState(false);
   const [showAssumptions, setShowAssumptions] = useState(false); // C7
   const [activePresetId, setActivePresetId] = useState(null);
   const [resetArmed, setResetArmed] = useState(false);
@@ -119,28 +118,20 @@ function App() {
     setInputField("children")(active.input.children.filter(c => c.id !== id));
   };
 
-  const addScenario = () => {
+  // 비교할 퇴직 나이는 +5, −5, +10 순으로 제안한다
+  const nextRetireAge = (() => {
+    const { currentAge, retireAge } = active.input;
+    const age = Math.min(75, Math.max(currentAge + 1, 25, retireAge + ([5, -5, 10][scenarios.length - 1] ?? 5)));
+    return age === retireAge ? null : age;
+  })();
+  const addPlan = (name, input) => {
     if (scenarios.length >= SCENARIO_COLORS.length) return;
-    if (isAlreadyRetired(active.input)) {   // 지난 퇴직 나이를 바꾸는 비교는 뜻이 없으므로 그대로 복사해 고치게 한다
-      const copy = makeScenario(`${active.name} 복사`, active.input, scenarios.length);
-      setScenarios(prev => [...prev, copy]);
-      setActiveId(copy.id);
-      return;
-    }
-    // 활성 시나리오의 퇴직나이 기준으로 +5, −5, +10 순으로 비교 시나리오 생성
-    const base = active.input.retireAge;
-    const offsets = [5, -5, 10];
-    const off = offsets[scenarios.length - 1] ?? 5;
-    const minRetire = Math.max(active.input.currentAge + 1, 25);
-    const newRetire = Math.min(75, Math.max(minRetire, base + off));
-    const next = makeScenario(
-      `퇴직 ${newRetire}세`,
-      { ...active.input, retireAge: newRetire },
-      scenarios.length,
-    );
+    const next = makeScenario(name, input, scenarios.length);
     setScenarios(prev => [...prev, next]);
     setActiveId(next.id);
   };
+  const addRetirementPlan = () => addPlan(`퇴직 ${nextRetireAge}세`, { ...active.input, retireAge: nextRetireAge });
+  const copyPlan = () => addPlan(`${active.name} 복사`, active.input);
 
   const removeScenario = (id) => {
     if (scenarios.length <= 1) return;
@@ -241,7 +232,7 @@ function App() {
   const activeResult = activeBand.mid;
 
   // C10: 몬테카를로 + 개선 제안 — 렌더 밖에서 디바운스 계산 (입력 안정화 300ms 후 1회, 활성 시나리오만).
-  // 계산 중에는 직전 결과를 흐리게 유지해 입력 때마다 배너가 깜빡이거나 높이가 바뀌지 않게 한다.
+  // 결론 문장은 바로 바뀌고, 성공확률과 조정안만 계산 중이라고 표시한다.
   const analysis = useAnalysis(active.input);
   const mcState = analysis.state;
   const mcStale = analysis.stale;
@@ -305,69 +296,6 @@ function App() {
     console.groupEnd();
   }, [activeResult, debugMode, active.name, i]);
 
-  // 자산흐름 차트 데이터 결합
-  const chartData = useMemo(() => {
-    const map = new Map();
-    const ages = activeBand.mid.yearlyAssetFlow.map(y => y.age);
-    for (const age of ages) map.set(age, { age });
-    for (const s of scenarios) {
-      const band = bandsById.get(s.id);
-      band.mid.yearlyAssetFlow.forEach((y, idx) => {
-        const row = map.get(y.age) || { age: y.age };
-        // 금융자산 실선 (주요 라인)
-        row[`mid_${s.id}`] = y.financialAssets;
-        row[`pess_${s.id}`] = band.pessimistic.yearlyAssetFlow[idx]?.financialAssets;
-        row[`opt_${s.id}`] = band.optimistic.yearlyAssetFlow[idx]?.financialAssets;
-        if (s.id === active.id) {
-          // 밴드는 금융자산 기준
-          row[`band_${s.id}`] = [
-            band.pessimistic.yearlyAssetFlow[idx]?.financialAssets,
-            band.optimistic.yearlyAssetFlow[idx]?.financialAssets,
-          ];
-          // C1: 시퀀스 리스크 라인
-          row["seq_shock"] = band.sequenceShock?.yearlyAssetFlow[idx]?.financialAssets ?? undefined;
-          // 순자산 점선 (활성 시나리오 중간 시나리오만)
-          row["net_worth"] = y.netWorth;
-        }
-        map.set(y.age, row);
-      });
-    }
-    return Array.from(map.values()).sort((a, b) => a.age - b.age);
-  }, [scenarios, bandsById, active.id]);
-
-  // 자산 구성 변화 차트 데이터 (활성 시나리오)
-  const bucketData = useMemo(() =>
-    activeResult.yearlyAssetFlow.map(y => ({
-      age:    y.age,
-      "저축성 자산":  Math.max(0, y.financialSavings),
-      "투자성 자산":  Math.max(0, y.financialInvestments),
-      "주택":         Math.max(0, y.houseValue),
-      "보증금":       Math.max(0, y.deposit),
-      "대출":        -Math.max(0, y.mortgage) - y.homePensionLoan,
-    })),
-  [activeResult]);
-
-  // 현금흐름 차트 데이터 (Step 6 — 라벨 표준화)
-  const cashflowData = activeResult.yearlyAssetFlow.map(y => ({
-    age:            y.age,
-    "본인 근로":      y.selfSalaryMonthly,
-    "배우자 근로":    y.spouseSalaryMonthly,
-    "본인 국민연금":  y.selfPensionMonthly,
-    "배우자 국민연금": y.spousePensionMonthly,
-    "기초연금":       y.basicPensionMonthly ?? 0,
-    "주택연금":       y.homePensionMonthly,
-    "브릿지 월소득":  y.bridgeSideMonthly,
-    "생활비":       -y.livingMonthly,
-    "양육비":       -y.childMonthly,
-    "대출 상환":    -y.mortgageMonthly,
-    "건강보험료":   -y.healthInsMonthly,
-    "의료비":      -(y.medicalMonthly - y.careMonthly),
-    "간병비":      -y.careMonthly,
-    "관리비·주거":  -(y.maintMonthlyOut ?? 0) - (y.rentMonthlyOut ?? 0),
-    "추가저축":     -(y.extraSavingMonthly ?? 0),
-    "순현금흐름":    y.cashflowMonthly,
-  }));
-
   // 입력 모드·시나리오가 바뀌면 (세로 배치일 때) 화면 맨 위에서 시작
   const switchMobileView = (view) => {
     setMobileView(view);
@@ -383,7 +311,7 @@ function App() {
   const householdNet = i.selfCurrentSalary + (i.spouseEnabled ? (i.spouseCurrentSalary ?? 0) : 0);
 
   const fieldErrors = {};
-  const alreadyRetired = isAlreadyRetired(i), retireStart = retirementStartAge(i);
+  const alreadyRetired = isAlreadyRetired(i);
   if (i.selfLifeExpectancy <= Math.max(i.currentAge, i.retireAge)) fieldErrors.selfLifeExpectancy = '계획 수명은 현재·퇴직 나이보다 커야 합니다.';
   if (i.spouseEnabled && i.spouseLifeExpectancy <= i.spouseCurrentAge) fieldErrors.spouseLifeExpectancy = '배우자 계획 수명을 확인해주세요.';
   const resetFields = fields => {
@@ -432,7 +360,7 @@ function App() {
           <div className="flex items-baseline gap-3 flex-wrap justify-between">
             <div className="flex items-baseline gap-3">
               <h1 className="text-base font-semibold">은퇴 현금흐름 시뮬레이터</h1>
-              <span className="text-xs text-slate-500 hidden md:inline">브릿지 위험과 국민연금 효과를 시각화</span>
+              <span className="text-xs text-slate-500 hidden md:inline">노후에 돈이 모자라지 않는지 미리 확인</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -469,38 +397,24 @@ function App() {
             </div>
           )}
           {/* 시나리오 탭 */}
-          <div className="mt-1.5 flex items-center gap-1 overflow-x-auto -mb-px">
-            {scenarios.map(s => {
-              const res = bandsById?.get(s.id)?.mid;
-              const baseRes = bandsById?.get(scenarios[0]?.id)?.mid;
-              const deltaR = res && baseRes && s.id !== scenarios[0]?.id
-                ? Math.round(res.readinessRatio - baseRes.readinessRatio) : null;
-              return (
+          <div className="mt-1.5 flex items-center gap-1 -mb-px">
+            <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+              {scenarios.map(s => (
                 <div key={s.id} className={`scenario-tab flex items-center gap-1 px-2 py-1 rounded-t border-b-2 transition-colors shrink-0 ${s.id === activeId ? 'border-current bg-slate-50' : 'border-transparent hover:bg-slate-50'}`} style={{ color: s.color }}>
                   <button
                     onClick={() => setActiveId(s.id)}
                     aria-current={s.id === activeId ? "true" : undefined}
                     className="text-xs font-medium"
                   >{isMobile && s.name.length > 6 ? s.name.slice(0, 6) + '…' : s.name}</button>
-                  {deltaR !== null && (
-                    <span className={`text-[10px] px-1 rounded-full font-medium ${deltaR >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`} data-readiness-delta
-                      title="첫 번째 시나리오 대비 준비율 차이">
-                      {deltaR >= 0 ? "+" : ""}{deltaR}%p
-                    </span>
-                  )}
+                  {scenarios.length > 1 && <span className="text-xs text-slate-700 whitespace-nowrap" data-plan-status>{statusText(bandsById.get(s.id).mid)}</span>}
                   {scenarios.length > 1 && (
                     <button onClick={() => removeScenario(s.id)} className="text-xs text-slate-500 hover:text-red-500 px-0.5" title="삭제" aria-label={`${s.name} 시나리오 삭제`}>×</button>
                   )}
                 </div>
-              );
-            })}
-            {scenarios.length < SCENARIO_COLORS.length && (
-              <button
-                onClick={addScenario}
-                className="text-xs px-2.5 py-1 text-slate-500 hover:text-slate-700 border border-dashed border-slate-300 hover:border-slate-400 rounded-md ml-1 transition-colors shrink-0"
-                title={alreadyRetired ? "현재 시나리오를 복사해 비교 시나리오 추가" : "현재 시나리오의 퇴직 나이를 ±5세 바꾼 비교 시나리오 추가"}
-              >+ 비교</button>
-            )}
+              ))}
+            </div>
+            <CompareMenu input={i} scenarios={scenarios} nextRetireAge={nextRetireAge} activePresetId={activePresetId}
+              onAddRetirement={addRetirementPlan} onCopy={copyPlan} onPreset={applyPreset} onClearPreset={clearPreset} />
           </div>
         </div>
       </header>
@@ -827,7 +741,7 @@ function App() {
           id="results-panel"
           role={isStacked ? "tabpanel" : undefined}
           aria-labelledby={isStacked ? "results-tab" : undefined}
-          className={`lg:col-span-8 xl:col-span-9 space-y-5 min-w-0 ${isStacked && mobileView !== "results" ? "hidden" : ""}`}
+          className={`lg:col-span-8 xl:col-span-9 space-y-4 min-w-0 break-keep ${isStacked && mobileView !== "results" ? "hidden" : ""}`}
         >
 
           {/* 마이그레이션 토스트 */}
@@ -857,7 +771,7 @@ function App() {
           {debugMode && (
             <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-700 font-mono space-y-0.5">
               <div className="font-semibold mb-1">🛠 Debug Mode</div>
-              <div>준비율: {activeResult.readinessRatio}% | 자산소진: {activeResult.depletionAge ?? "없음"}</div>
+              <div>처음 부족: {activeResult.depletionAge ?? "없음"}</div>
               <div>퇴직시자산: {fmt만원(activeResult.totalAssetsAtRetirement)} | 브릿지인출: {fmt만원(activeResult.bridgeShortfall)}</div>
               <div>시뮬종료나이: {activeResult.simEndAge} | 가입연수: {npYearsFor(i)}년</div>
               <div>MC 성공확률: {mcResult ? `${mcResult.successRate}%` : "계산 중"} | 실패 중앙 고갈: {mcResult?.medianDepletionAge ?? "없음"} | P50 최종: {fmt만원(mcResult?.p50Final)}</div>
@@ -865,403 +779,12 @@ function App() {
             </div>
           )}
 
-          <div className={`transition-opacity ${mcStale ? "opacity-60" : ""}`} aria-busy={mcStale}>
-            <ResultBanner input={i} result={activeResult} npMonthly={activeResult.selfNpMonthly} mc={mcResult} onApplyLife90={() => applyLifespan(90)} />
-          </div>
-
-          {/* 조정 제안 — 결론 바로 아래에서 행동으로 이어지도록 */}
-          {insights && insights.items.length > 0 && (
-            <div className={`transition-opacity ${mcStale ? "opacity-60" : ""}`}>
-              <ActionSuggestions insights={insights} onExplore={applyInsightAsNewScenario} scenarioCount={scenarios.length} />
-            </div>
-          )}
-
-          {/* 요약 카드 */}
-          <div className="grid grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">
-            <SummaryCard
-              label={alreadyRetired ? "현재 금융자산" : "퇴직 시 금융자산"}
-              value={fmt만원(activeResult.totalAssetsAtRetirement)}
-              color={(() => { const w = getVerdict(activeResult).weight; return w === "strong" ? "blue" : w === "ok" ? "green" : (w === "tight" || w === "marginal") ? "amber" : "red"; })()}
-              sub={alreadyRetired ? `${i.currentAge}세 · 이미 은퇴한 계획` : `${i.retireAge}세 시점 · 오늘 가치 기준`}
-              large
-              title={alreadyRetired ? "지금 가진 저축성+투자성 금융자산(주택 제외)입니다." : "퇴직하는 해에 가진 저축성+투자성 금융자산(주택 제외). 퇴직급여로 퇴직금을 고른 경우 포함됩니다."}
-            />
-            <SummaryCard
-              label="자금이 처음 부족해지는 나이"
-              value={activeResult.depletionAge ? `${activeResult.depletionAge}세` : "없음"}
-              color={activeResult.depletionAge ? "red" : "green"}
-              sub={activeResult.depletionAge
-                ? shortfallKind(activeResult) === "lasting"
-                  ? `수명(${activeResult.simEndAge}세)보다 ${activeResult.simEndAge - activeResult.depletionAge}년 일찍 · 최대 ${fmt만원(maxShortfall(activeResult))} 부족`
-                  : `${shortfallRanges(activeResult)} 부족 · 최대 ${fmt만원(maxShortfall(activeResult))}${shortfallKind(activeResult) === "temporary" ? " · 이후 회복" : ""}`
-                : `${activeResult.simEndAge}세까지 유지 (준비율 ${activeResult.readinessRatio}%)`}
-              title="중간 시나리오(고정 수익률)에서 금융자산이 처음 마이너스가 되는 나이. 준비율은 100% 이상이면 부족한 해가 없고, 미만이면 퇴직 후 기간 중 부족하지 않은 해의 비율입니다. 수익률 변동을 고려한 확률은 위 성공확률을 보세요."
-            />
-            <SummaryCard
-              label="브릿지 기간"
-              value={`${activeResult.bridgeYears}년`}
-              color={activeResult.bridgeYears >= 10 ? "red" : activeResult.bridgeYears >= 5 ? "amber" : "green"}
-              sub={alreadyRetired && !activeResult.bridgeYears ? "이미 연금을 받는 나이입니다" : `${retireStart}세 → ${i.selfPensionStartAge}세 · 자산 인출 ${fmt만원(activeResult.bridgeShortfall)}`}
-              title="퇴직 후 국민연금이 시작되기 전까지 근로소득·연금이 모두 없는 공백 기간입니다. 인출액은 이 기간 생활비를 충당하느라 금융자산에서 빠져나가는 누적 금액입니다."
-            />
-            <SummaryCard
-              label="본인 국민연금"
-              value={fmt만원월(activeResult.selfNpMonthly)}
-              color="blue"
-              sub={`${i.selfPensionStartAge}세 개시 · 가입 ${npYearsFor(i)}년${i.spouseEnabled ? ` · 배우자 ${fmt만원월(activeResult.spouseNpMonthly)}` : ""}`}
-              title="오늘 가치 기준 월 수령액 추정(2026 소득대체율 43%). 연금소득세 반영 전 금액입니다."
-            />
-          </div>
-
-          {/* 탐색 프리셋 칩 */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs text-slate-600 shrink-0">비교 탐색</span>
-            {availableExplorePresets(i).map(p => (
-              <button key={p.id}
-                onClick={() => activePresetId === p.id ? clearPreset() : applyPreset(p)}
-                title={p.description}
-                aria-pressed={activePresetId === p.id}
-                className={`text-xs px-3 py-1.5 rounded-full border transition-all ${
-                  activePresetId === p.id
-                    ? "bg-slate-900 text-white border-slate-900"
-                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"
-                }`}>
-                {p.label}
-              </button>
-            ))}
-            {activePresetId && (
-              <button onClick={clearPreset}
-                className="text-xs text-slate-500 hover:text-slate-700 ml-1">✕ 초기화</button>
-            )}
-          </div>
-
-          {/* 자산흐름 그래프 */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="flex items-baseline justify-between mb-2 flex-wrap gap-2">
-              <h2 className="text-sm font-semibold">자산 흐름 <span className="font-normal text-slate-500">금융자산 실선 / 순자산 점선 · 오늘 가치 기준</span></h2>
-              <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500"></span>근로기</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-400"></span>
-                  <span title="퇴직 후 국민연금 개시 전까지 근로소득·연금이 모두 없는 공백 기간">브릿지 <span className="cursor-help opacity-60">ⓘ</span></span>
-                </span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-400"></span>연금기</span>
-                <span className="text-slate-300">|</span>
-                <span className="text-slate-500">음영 = ±{i.scenarioBandSpread}%p 밴드</span>
-                {i.stressTest !== "none" && (
-                  <label className="inline-flex items-center gap-1 cursor-pointer select-none">
-                    <input type="checkbox" checked={showSeqShock} onChange={e => setShowSeqShock(e.target.checked)}
-                      className="w-3 h-3 rounded accent-red-600" />
-                    <span style={{ color: STRESS_PRESETS[i.stressTest]?.color ?? "#ef4444" }}
-                      title={STRESS_PRESETS[i.stressTest]?.desc ?? ""}>
-                      {STRESS_PRESETS[i.stressTest]?.label ?? "시퀀스 리스크"}
-                    </span>
-                  </label>
-                )}
-              </div>
-            </div>
-            <div style={{ width: "100%", height: isMobile ? 220 : 360 }} role="img" aria-label="자산 흐름 차트">
-              <ResponsiveContainer>
-                <ComposedChart data={chartData} margin={{ top: 10, right: 16, bottom: 0, left: 0 }}>
-                  <CartesianGrid stroke="#f1f5f9" />
-                  <XAxis dataKey="age" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={v => fmt만원(v)} width={60} />
-
-                  {chartPhases(i, activeResult.simEndAge).map(p => (
-                    <ReferenceArea key={p.phase} x1={p.x1} x2={p.x2} fill={p.fill} fillOpacity={p.opacity} />
-                  ))}
-
-                  {activeResult.childEventList.map((e, idx) => (
-                    <ReferenceLine key={`c${idx}`} x={e.age} stroke="#cbd5e1" strokeDasharray="3 3" />
-                  ))}
-                  {activeResult.downsizeEvents.map((e, idx) => (
-                    <ReferenceLine key={`d${idx}`} x={e.age} stroke="#8b5cf6" strokeDasharray="4 2" />
-                  ))}
-
-                  <Tooltip
-                    formatter={(v, name) => [fmt만원(v), name]}
-                    labelFormatter={(age) => `${age}세`}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-
-                  {/* 활성 시나리오 밴드 */}
-                  <Area type="monotone" dataKey={`band_${active.id}`} name="수익률 밴드"
-                    stroke="none" fill={active.color} fillOpacity={0.10} />
-
-                  {/* 시나리오별 중간 라인 */}
-                  {scenarios.map(s => (
-                    <Line key={s.id}
-                      type="monotone"
-                      dataKey={`mid_${s.id}`}
-                      name={s.name}
-                      stroke={s.color}
-                      strokeWidth={s.id === active.id ? 2.5 : 1.5}
-                      strokeDasharray={s.id === active.id ? undefined : "5 3"}
-                      dot={false}
-                    />
-                  ))}
-
-                  {/* C1: 시퀀스 리스크 라인 — 토글 ON + stressTest !== none 시에만 */}
-                  {showSeqShock && i.stressTest !== "none" && activeBand.sequenceShock && (
-                    <Line type="monotone" dataKey="seq_shock"
-                      name={`충격: ${STRESS_PRESETS[i.stressTest]?.label ?? ""}`}
-                      stroke={STRESS_PRESETS[i.stressTest]?.color ?? "#dc2626"}
-                      strokeWidth={1.5} strokeDasharray="3 3" dot={false} />
-                  )}
-
-                  {/* 순자산 점선 (활성 시나리오만, 주택+보증금 포함) */}
-                  <Line type="monotone" dataKey="net_worth"
-                    name="순자산(주택 포함)"
-                    stroke={active.color}
-                    strokeWidth={1.2}
-                    strokeDasharray="4 3"
-                    strokeOpacity={0.45}
-                    dot={false}
-                    legendType="none"
-                  />
-
-                  {scenarios.map(s => {
-                    const res = bandsById.get(s.id).mid;
-                    if (!res.depletionAge) return null;
-                    return (
-                      <ReferenceDot key={`dep-${s.id}`}
-                        x={res.depletionAge} y={0} r={5}
-                        fill={s.color} stroke="#fff" strokeWidth={2}
-                        label={{ value: `⚠ ${res.depletionAge}세 ${res.shortfallPeriods[0].recovers ? "부족" : "소진"}`, position: "top", fontSize: 11, fill: s.color }}
-                      />
-                    );
-                  })}
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-            {/* 이벤트 타임라인 strip */}
-            {(activeResult.childEventList.length > 0 || activeResult.downsizeEvents.length > 0) && (
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-                <span className="font-medium text-slate-500 mr-1">이벤트</span>
-                {activeResult.childEventList.map((e, idx) => (
-                  <span key={`tc${idx}`} className="inline-flex items-center gap-1">
-                    <span className="text-slate-300">│</span>
-                    <span className="text-[11px] font-medium text-slate-700">{e.age}세</span>
-                    <span>{e.label}</span>
-                  </span>
-                ))}
-                {activeResult.downsizeEvents.map((e, idx) => (
-                  <span key={`td${idx}`} className="inline-flex items-center gap-1">
-                    <span className="text-slate-300">│</span>
-                    <span className="text-[11px] font-medium text-violet-700">{e.age}세</span>
-                    <span className="text-violet-600">🏠 {e.label.replace(/^주택 /, "")}</span>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {analysis.error && <div role="alert" className="text-sm text-amber-800 border rounded p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
-          {i.projectionStress === true && <p role="status" className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-3">기본 결과·그래프·성공 비율에 시장 충격({STRESS_PRESETS[i.stressTest]?.label ?? "없음"})을 반영한 비교 계획입니다.</p>}
-          <DecisionAnalysis input={i} result={activeResult} targets={targets} onCompare={applyInsightAsNewScenario} canCompare={scenarios.length < SCENARIO_COLORS.length} />
-
-          {/* 자산 구성 변화 차트 */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="flex items-baseline justify-between mb-2 flex-wrap gap-2">
-              <h2 className="text-sm font-semibold">자산 구성 변화 — <span style={{color: active.color}}>{active.name}</span></h2>
-              <div className="flex items-center gap-3 text-[11px] text-slate-500 flex-wrap">
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-slate-400"></span>저축성</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500"></span>투자성</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400"></span>주택</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-teal-400"></span>보증금</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500"></span>대출</span>
-              </div>
-            </div>
-            <div style={{ width: "100%", height: isMobile ? 200 : 320 }} role="img" aria-label="자산 구성 변화 차트">
-              <ResponsiveContainer>
-                <ComposedChart data={bucketData} margin={{ top: 10, right: 16, bottom: 0, left: 0 }} stackOffset="sign">
-                  <CartesianGrid stroke="#f1f5f9" />
-                  <XAxis dataKey="age" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={v => fmt만원(v)} width={60} />
-                  <Tooltip
-                    content={({ active, payload, label }) => {
-                      if (!active || !payload) return null;
-                      const items = payload.filter(p => p.value !== 0);
-                      if (items.length === 0) return null;
-                      return (
-                        <div className="bg-white border border-slate-200 rounded-lg shadow-lg p-2 text-xs">
-                          <div className="font-semibold text-slate-700 mb-1">{label}세</div>
-                          {items.map(p => (
-                            <div key={p.dataKey} className="flex justify-between gap-4">
-                              <span style={{color: p.color}}>{p.dataKey}</span>
-                              <span className="num">{fmt만원(Math.abs(p.value))}</span>
-                            </div>
-                          ))}
-                        </div>
-                      );
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Area type="monotone" dataKey="저축성 자산"  stackId="b" stroke="#64748b" fill="#94a3b8" fillOpacity={0.8} />
-                  <Area type="monotone" dataKey="투자성 자산"  stackId="b" stroke="#2563eb" fill="#3b82f6" fillOpacity={0.8} />
-                  <Area type="monotone" dataKey="주택"         stackId="b" stroke="#d97706" fill="#f59e0b" fillOpacity={0.8} />
-                  <Area type="monotone" dataKey="보증금"       stackId="b" stroke="#0d9488" fill="#2dd4bf" fillOpacity={0.8} />
-                  {/* 따로 쌓는다. 같은 스택에서는 다 갚은 뒤의 0이 자산 맨 위에 그려진다 */}
-                  <Area type="monotone" dataKey="대출"         stackId="loan" stroke="#dc2626" fill="#ef4444" fillOpacity={0.7} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* 시나리오 비교 카드 */}
-          {scenarios.length > 1 && (
-            <div className="space-y-2">
-              <h2 className="text-sm font-semibold">시나리오 비교</h2>
-              <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
-                {scenarios.map(s => {
-                  const res = bandsById.get(s.id)?.mid;
-                  if (!res) return null;
-                  return (
-                    <ExploreCard
-                      key={s.id}
-                      scenario={s}
-                      result={res}
-                      isActive={s.id === activeId}
-                      onActivate={() => setActiveId(s.id)}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 월 현금흐름 */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <h2 className="text-sm font-semibold mb-2">월 현금흐름 — <span style={{color: active.color}}>{active.name}</span></h2>
-            <div style={{ width: "100%", height: isMobile ? 180 : 300 }} role="img" aria-label="월 현금흐름 차트">
-              <ResponsiveContainer>
-                <ComposedChart data={cashflowData} margin={{ top: 10, right: 16, bottom: 0, left: 0 }} stackOffset="sign">
-                  <CartesianGrid stroke="#f1f5f9" />
-                  <XAxis dataKey="age" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} width={50} />
-                  <Tooltip
-                    content={({ active, payload, label }) => {
-                      if (!active || !payload) return null;
-                      const items = payload.filter(p => p.value !== 0 && p.dataKey !== "순현금흐름");
-                      const cfLine = payload.find(p => p.dataKey === "순현금흐름");
-                      return (
-                        <div className="bg-white border border-slate-200 rounded-lg shadow-lg p-2 text-xs">
-                          <div className="font-semibold text-slate-700 mb-1">{label}세</div>
-                          {items.map(p => (
-                            <div key={p.dataKey} className="flex justify-between gap-4">
-                              <span style={{color: p.color}}>{p.dataKey}</span>
-                              <span className="num">{Math.abs(p.value).toLocaleString()}만</span>
-                            </div>
-                          ))}
-                          {cfLine && (
-                            <div className="flex justify-between gap-4 border-t border-slate-100 mt-1 pt-1 font-semibold">
-                              <span>순현금흐름</span>
-                              <span className="num">{cfLine.value.toLocaleString()}만</span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <ReferenceLine y={0} stroke="#94a3b8" />
-                  <Bar dataKey="본인 근로"      stackId="a" fill="#10b981" />
-                  <Bar dataKey="배우자 근로"    stackId="a" fill="#34d399" />
-                  <Bar dataKey="본인 국민연금"  stackId="a" fill="#3b82f6" />
-                  <Bar dataKey="배우자 국민연금" stackId="a" fill="#60a5fa" />
-                  <Bar dataKey="기초연금"      stackId="a" fill="#818cf8" />
-                  <Bar dataKey="주택연금"      stackId="a" fill="#8b5cf6" />
-                  <Bar dataKey="브릿지 월소득"  stackId="a" fill="#06b6d4" />
-                  <Bar dataKey="생활비"        stackId="a" fill="#f59e0b" />
-                  <Bar dataKey="양육비"        stackId="a" fill="#a855f7" />
-                  <Bar dataKey="대출 상환"      stackId="a" fill="#64748b" />
-                  <Bar dataKey="건강보험료"     stackId="a" fill="#ef4444" />
-                  <Bar dataKey="의료비"        stackId="a" fill="#dc2626" />
-                  <Bar dataKey="간병비"        stackId="a" fill="#be185d" />
-                  <Bar dataKey="관리비·주거"    stackId="a" fill="#78716c" />
-                  <Bar dataKey="추가저축"      stackId="a" fill="#0ea5e9" />
-                  <Line type="monotone" dataKey="순현금흐름" stroke="#0f172a" strokeWidth={2} dot={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* 자동 인사이트 */}
-          <details className="bg-white rounded-xl border border-slate-200">
-            <summary className="text-sm font-semibold p-4 cursor-pointer select-none">자동 인사이트 (상세)</summary>
-            <div className="px-4 pb-4">
-            <ul className="text-sm text-slate-700 space-y-1.5 leading-relaxed">
-              <li>• 브릿지 기간 <b>{activeResult.bridgeYears}년</b> 동안 자산에서 인출 필요: <b className="text-red-600">{fmt만원(activeResult.bridgeShortfall)}</b> <span className="text-xs text-slate-500">(생활비 충당을 위한 금융자산 인출액)</span></li>
-              {targets?.readinessInvestmentTarget && <li>
-                • <b>{alreadyRetired ? "지금" : `${i.retireAge}세 시점`} 준비율 100% 달성에 필요한 투자자산:</b> {targets.readinessInvestmentTarget.shortBeforeRetirement
-                  ? "퇴직 전에 이미 부족해 퇴직 시점의 추가 자산으로는 해결 불가"
-                  : targets.readinessInvestmentTarget.additionalAtRetirement === null
-                  ? "탐색 상한(100억원) 내에서 달성 불가"
-                  : targets.readinessInvestmentTarget.additionalAtRetirement === 0
-                    ? `이미 충족 (${alreadyRetired ? "현재" : "퇴직 시 예상"} 금융자산 ${fmt만원(targets.readinessInvestmentTarget.targetAtRetirement)})`
-                    : `${alreadyRetired ? "지금" : "퇴직 시"} 추가 ${fmt만원(targets.readinessInvestmentTarget.additionalAtRetirement)} · 총 금융자산 ${fmt만원(targets.readinessInvestmentTarget.targetAtRetirement)} 필요`}
-                <span className="text-xs text-slate-500"> (고정 수익률·현재가치, 몬테카를로 성공확률 100%를 뜻하지 않음)</span>
-              </li>}
-              {i.hasMortgage && i.housingMode==="own" && <li>
-                • <b>퇴직 후 대출 상환:</b> {{
-                  scheduled:"정기 원리금만 상환",
-                  surplus:"잉여현금 우선 상환",
-                  buffered:"잉여현금 + 24개월 예비자금 초과 예금 상환",
-                }[i.mortgagePriority ?? "surplus"]} · 대출 소멸 예상 {activeResult.yearlyAssetFlow.find(y=>y.age>=i.retireAge&&y.mortgage===0)?.age ?? "계획 기간 내 없음"}세
-              </li>}
-              {i.allowAutoHousingConversion === true && i.housingMode==="own" && <li>• <b className="text-amber-700">자동 주거 전환 활성:</b> 금융자산 부족 시 주택 처분과 전세·월세 이동을 가정합니다. 실제 이사 의사가 없다면 고급 주거 설정에서 해제하세요.</li>}
-              {activeResult.depletionAge ? (
-                shortfallSentences(activeResult).map(text => <li key={text}>• <b className="text-red-600">⚠ {text}</b>{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""}</li>)
-              ) : (
-                <li>• <span className="text-emerald-700">✓ 수명({activeResult.simEndAge}세)까지 자산이 유지됩니다.</span>{i.spouseEnabled ? " (부부 최대 수명 기준)" : ""} 수익률 비관 시나리오에서도 확인 권장.</li>
-              )}
-              {activeBand.pessimistic.depletionAge && !activeResult.depletionAge && (
-                <li>• 비관 시나리오(수익률 −{i.scenarioBandSpread}%p)에서는 <b className="text-amber-600">{activeBand.pessimistic.depletionAge}세부터 부족</b> — 시장 변동성에 취약합니다.</li>
-              )}
-              {activeBand.sequenceShock && i.stressTest !== "none" && (
-                activeBand.sequenceShock.depletionAge
-                  ? <li>• <b className="text-red-700">⚡ {STRESS_PRESETS[i.stressTest]?.label}</b>: <b className="text-red-700">{activeBand.sequenceShock.depletionAge}세부터 자금 부족</b> (준비율 {activeBand.sequenceShock.readinessRatio}%) — {STRESS_PRESETS[i.stressTest]?.desc}</li>
-                  : !activeResult.depletionAge && <li>• <span className="text-emerald-700">충격({STRESS_PRESETS[i.stressTest]?.label}) 시나리오에서도 자산이 유지됩니다.</span> (준비율 {activeBand.sequenceShock.readinessRatio}%)</li>
-              )}
-              {activeResult.selfNpMonthly > 0 && (
-                <li>• 본인 국민연금 예상: <b className="text-blue-700">{fmt만원월(activeResult.selfNpMonthly)}</b>
-                  {activeResult.spouseNpMonthly > 0 && <span> / 배우자: <b className="text-blue-500">{fmt만원월(activeResult.spouseNpMonthly)}</b></span>}
-                </li>
-              )}
-              {insights && insights.items.length > 0 && (
-                <li className="pt-2 mt-2 border-t border-slate-100">
-                  <div className="text-xs text-slate-500 mb-1.5">
-                    {insights.mode === "relax" ? "▷ 여유가 있을 때의 선택지 (성공확률):" : "▷ 가장 효과적인 개선책:"}
-                  </div>
-                  <div className="space-y-1">
-                    {insights.items.map(ins => (
-                      <div key={ins.key} className="flex items-center justify-between gap-2 text-sm">
-                        <span>{ins.label}</span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className={`num font-medium ${insights.mode === "relax" ? "text-slate-700" : "text-emerald-600"}`}>
-                            {insightMetric(ins, insights.mode)}
-                          </span>
-                          {scenarios.length < SCENARIO_COLORS.length && (
-                            <button
-                              onClick={() => applyInsightAsNewScenario(ins)}
-                              className="text-xs px-1.5 py-0.5 rounded border border-emerald-200 text-emerald-700 hover:bg-emerald-50 whitespace-nowrap"
-                              title="이 조건으로 새 시나리오 추가"
-                            >+ 추가</button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </li>
-              )}
-              {scenarios.length > 1 && !alreadyRetired && (
-                <li className="pt-2 mt-2 border-t border-slate-100 text-xs text-slate-500">
-                  탭의 <b className="text-slate-700">+ 비교</b> 버튼은 퇴직 나이를 +5세 → −5세 → +10세 순으로 바꾼 시나리오를 추가합니다. 편집 중인 시나리오 이름을 눌러 이름도 바꿀 수 있어요.
-                </li>
-              )}
-            </ul>
-            </div>
-          </details>
+          <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} onApplyLife90={() => applyLifespan(90)} />
+          {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
+          <Adjustments input={i} insights={insights} targets={targets} failed={!!analysis.error} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
+          <AssetChart scenarios={scenarios} bandsById={bandsById} active={active} isMobile={isMobile} onActivate={setActiveId} />
+          <AgeTable input={i} result={activeResult} />
+          <ResultDetails input={i} band={activeBand} mc={mcResult} targets={targets} isMobile={isMobile} />
 
           <footer className="text-xs text-slate-500 pb-8 leading-relaxed space-y-2">
             <p>
@@ -1278,12 +801,13 @@ function App() {
               <summary className="cursor-pointer select-none text-slate-600 hover:text-slate-800">용어·계산 방식 자세히</summary>
               <div className="mt-2 space-y-1.5">
                 <p><b className="text-slate-600">성공확률</b>: 몬테카를로 {ASSUMPTIONS.monteCarlo.runs.toLocaleString()}회에서 수명까지 한 해도 자금이 부족하지 않은 비율. 수익률 변동성은 고급 {'>'} 시장 가정에서 조정합니다.</p>
-                <p><b className="text-slate-600">준비율</b>: 중간(고정 수익률) 시나리오에서 부족한 해가 없으면 100%+(남는 자산 비율에 따라 최대 300%), 부족한 해가 있으면 퇴직 후 기간 중 부족하지 않은 해의 비율(최대 99%). 100%를 위한 추가 투자액은 퇴직 시 한 번 보유한다고 가정한 금액이며, 현재 시점의 추가 투자금이나 100% 성공확률이 아닙니다.</p>
+                <p><b className="text-slate-600">몇 세까지 버팁니다</b>: 수익률이 매년 같다고 볼 때 금융자산이 마이너스가 되지 않는 마지막 나이입니다.</p>
+                <p><b className="text-slate-600">매달 부족액</b>: 퇴직 후 월 생활비를 이만큼 줄이면 부족한 해가 없어지는 가장 작은 금액입니다. 연금을 받기 전과 받는 동안의 생활비를 똑같이 줄인다고 보고 찾습니다.</p>
                 <p><b className="text-slate-600">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
                 <p><b className="text-slate-600">주거 전환</b>: 기본적으로 집을 임의로 매도하지 않습니다. 고급 설정을 켜면 금융자산 부족 시 자가→전세→월세 자동 전환을 가정하므로 실제 거주 계획과 다를 수 있습니다.</p>
                 <p><b className="text-slate-600">주택연금</b>: 살던 집을 담보로 매달 받는 돈입니다. 고급 {'>'} 노후 집 활용에서 고릅니다. 받은 돈과 이자는 빚으로 쌓이고 마지막에 집값으로 갚습니다.</p>
                 <p><b className="text-slate-600">브릿지</b>: 퇴직 후 국민연금 개시 전까지 근로소득·연금이 모두 없는 기간.</p>
-                <p><b className="text-slate-600">시퀀스 리스크</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(-5%p, 3년) / 중간(-10%p, 5년) / 2008(-30%→반등) 중 선택, 차트에서 토글.</p>
+                <p><b className="text-slate-600">시퀀스 리스크</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(-5%p, 3년) / 중간(-10%p, 5년) / 2008(-30%→반등) 중 고르고, 자산 그래프에서 겹쳐 봅니다.</p>
                 <p><b className="text-slate-600">인출 순서</b>: 부족한 돈은 저축성 자산에서 먼저 꺼내고, 모자라면 투자성 자산에서 꺼냅니다.</p>
                 <p><b className="text-slate-600">본인·배우자 최대 수명</b> 기준으로 계산합니다. 디버그: URL에 ?debug=1 추가 시 상세 로그.</p>
               </div>
@@ -1299,8 +823,8 @@ function App() {
           <div className={`min-w-0 transition-opacity ${mcStale ? "opacity-60" : ""}`}>
             {mcResult ? (
               <>
-                <span className="text-xl font-bold num align-middle">{mcResult.successRate}%</span>
-                <span className="text-xs text-slate-600 ml-1.5 align-middle">성공확률 · {mcVerdict(mcResult.successRate).text}</span>
+                <span className="block text-base font-bold text-slate-900">{statusText(activeResult)}</span>
+                <span className="block text-[13px] text-slate-600">성공확률 <span className="num">{mcResult.successRate}%</span> · {mcVerdict(mcResult.successRate).text}</span>
               </>
             ) : (
               <span className="text-xs text-slate-500">성공확률 계산 중…</span>

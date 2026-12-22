@@ -6,9 +6,9 @@ import { normalizeInput } from '../../src/state/migration.js';
 import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { retirementReadinessInvestmentTarget } from '../../src/insights/targets.js';
-import { analyzeRisk } from '../../src/insights/analyzer.js';
+import { buildConclusion } from '../../src/insights/conclusion.js';
 import { shortfallKind, shortfallRanges, shortfallSentences } from '../../src/insights/shortfall.js';
-import { insightMetric } from '../../src/insights/recommendations.js';
+import { adjustmentOutcome } from '../../src/insights/adjustments.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[{id:'c',birthYear:CURRENT_YEAR-8}],...patch});
 const negatives=r=>r.yearlyAssetFlow.filter(y=>y.financialAssets<0);
@@ -73,7 +73,7 @@ test('texts separate a recovered gap from one that lasts',()=>{
 });
 test('diagnosis and suggestions use the first shortfall',()=>{
  const input=once(),r=calculateScenario(input);
- assert.match(analyzeRisk(input,r).title,/부족했다가 회복/);
- assert.match(analyzeRisk(twice(),calculateScenario(twice())).title,/57~69세, \d+~92세에 금융자산이 부족/);
- assert.equal(insightMetric({depletionFrom:57,depletionTo:null}),'처음 부족해지는 나이 57세 → 부족 없음');
+ assert.match(buildConclusion(input,r).details.join(' '),/부족합니다.*회복합니다/);
+ assert.match(buildConclusion(twice(),calculateScenario(twice())).headline,/57~69세, \d+~92세에 돈이 모자랍니다/);
+ assert.deepEqual(adjustmentOutcome({depletionFrom:57,depletionTo:null},'improve-weak'),[{label:'처음 부족',from:'57세',to:'없음'}]);
 });

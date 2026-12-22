@@ -10,6 +10,7 @@ export function shortfallKind(result) {
 }
 export function shortfallRanges(result) { return (result.shortfallPeriods??[]).map(range).join(', '); }
 export function maxShortfall(result) { return Math.max(0,...(result.shortfallPeriods??[]).map(p=>p.maxShortfall)); }
+export function shortYears(result) { return (result.shortfallPeriods??[]).reduce((sum,p)=>sum+p.endAge-p.startAge+1,0); }
 export function shortfallSentences(result) {
  return (result.shortfallPeriods??[]).map(p=>{
   const amount=`자금이 부족합니다(최대 ${fmt만원(p.maxShortfall)}).`;

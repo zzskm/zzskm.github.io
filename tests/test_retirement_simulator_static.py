@@ -33,8 +33,9 @@ def test_policy_constants():
 
 def test_accessibility_and_sections():
     code = (SRC / 'App.jsx').read_text()
-    for label in ['자산 흐름 차트', '자산 구성 변화 차트', '월 현금흐름 차트']:
-        assert f'aria-label="{label}"' in code
+    charts = {'AssetChart': '자산 흐름 차트', 'CompositionChart': '자산 구성 변화 차트', 'CashflowChart': '월 현금흐름 차트'}
+    for file, label in charts.items():
+        assert f'aria-label="{label}"' in (SRC / f'features/results/{file}.jsx').read_text()
     assert 'role="tablist"' in code
     assert '<Section title="가구"' in code
     assert '<Section title="주거"' in code

@@ -3,6 +3,7 @@ import {KR_DEFAULTS} from '../../src/model/defaults.js';
 import {normalizeInput} from '../../src/state/migration.js';
 import {runScenarioBand} from '../../src/model/scenarios.js';
 import {runMonteCarlo} from '../../src/model/monteCarlo.js';
+import {buildConclusion,statusText} from '../../src/insights/conclusion.js';
 import {ASSUMPTIONS} from '../../src/model/assumptions.js';
 const base={id:'base',name:'기본 계획',color:'#3b82f6',input:KR_DEFAULTS};
 test.beforeEach(async({page})=>{
@@ -13,13 +14,15 @@ test.beforeEach(async({page})=>{
 });
 async function inputPanel(page){const tab=page.getByRole('tab',{name:'입력',exact:true});if(await tab.isVisible())await tab.click();const full=page.getByRole('button',{name:'전체',exact:true});if(await full.isVisible())await full.click();}
 async function resultsPanel(page){const tab=page.getByRole('tab',{name:'결과',exact:true});if(await tab.isVisible())await tab.click();}
+async function openDetails(page){await page.locator('[data-result-details] > summary').click();}
+async function compareWith(page,name){await page.getByRole('button',{name:'+ 비교',exact:true}).click();await page.getByRole('group',{name:'비교 계획 만들기'}).getByRole('button',{name}).click();}
 async function stored(page){return page.evaluate(()=>JSON.parse(localStorage.getItem('retirement-sim-v5')));}
 test('old URL preserves settings, query and fragment and boots the built app',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/retirement_simulator.html?source=legacy#plan');
  await expect(page).toHaveURL(/retirement-simulator\/\?source=legacy#plan/);
  await expect(page.getByRole('heading',{name:'은퇴 현금흐름 시뮬레이터'})).toBeVisible();
- await expect(page.getByText('이 모델의 표본에서', {exact:false})).toBeVisible();
+ await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);
  expect((await stored(page)).scenarios[0].input.investmentBalance).toBe(KR_DEFAULTS.investmentBalance);
  expect(errors).toEqual([]);
 });
@@ -77,24 +80,26 @@ test('JSON import adds a comparison and keeps existing input intact',async({page
  const plans=(await stored(page)).scenarios;expect(plans[0].input.retireAge).toBe(60);expect(plans[1].input.retireAge).toBe(64);
  const download=page.waitForEvent('download');await page.getByRole('button',{name:'JSON 백업 내보내기'}).click();expect((await download).suggestedFilename()).toBe('retirement-scenarios.json');
 });
-test('diagnosis creates a comparison and stays within the mobile viewport',async({page})=>{
+test('a suggestion creates a comparison and stays within the mobile viewport',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
- const panel=page.getByRole('region',{name:'위험 원인과 조정 범위'});await expect(panel).toBeVisible();
- await panel.getByRole('button',{name:'비교 시나리오 만들기'}).first().click();
+ const panel=page.getByRole('region',{name:'조정해 보기'});await expect(panel.locator('[data-adjustment]')).toHaveCount(3);
+ const card=panel.locator('[data-adjustment]').first(),promised=(await card.getByText(/→ \d+%/).textContent()).match(/→ (\d+%)/)[1];
+ await card.getByRole('button',{name:/비교 만들기$/}).click();
  await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2);
  expect((await stored(page)).scenarios[0].input.retireAge).toBe(60);
+ await expect(page.locator('[data-success-rate]')).toHaveText(promised);   // the new plan has exactly the rate the card promised
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
-test('shock diagnosis creates a comparison whose primary result applies the shock',async({page})=>{
+test('the shock comparison creates a plan whose primary result applies the shock',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
- const panel=page.getByRole('region',{name:'위험 원인과 조정 범위'}),shock=panel.getByText('퇴직 초기 시장 충격',{exact:true}).locator('..');
- await shock.getByRole('button',{name:'비교 시나리오 만들기'}).click();
- await expect.poll(async()=>(await stored(page)).scenarios[1]?.input.projectionStress).toBe(true);
+ await compareWith(page,/위기 대응 비교/);
+ await expect.poll(async()=>(await stored(page)).scenarios.map(s=>[s.input.stressTest,!!s.input.projectionStress])).toEqual([['severe',false],['mild',true],['severe',true],['2008',true]]);
+ await page.getByRole('list',{name:'계획 비교'}).getByRole('button',{name:/중간 충격/}).click();
  expect((await stored(page)).scenarios[0].input.projectionStress).not.toBe(true);
  const input=normalizeInput({...KR_DEFAULTS,projectionStress:true,stressTest:'severe'}),expected=runScenarioBand(input).mid,mc=runMonteCarlo(input);
- await expect(page.getByText(new RegExp(`선택한 시장 충격을 반영한 경로.*준비율 ${expected.readinessRatio}%`))).toBeVisible();
- await expect(page.getByText(/성공확률 —/).locator('..').getByText(`${mc.successRate}%`,{exact:true})).toBeVisible();
- await expect(page.getByText(/기본 결과·그래프·성공 비율에 시장 충격/)).toBeVisible();await page.reload();await expect(page.getByText(/기본 결과·그래프·성공 비율에 시장 충격/)).toBeVisible();
+ await expect(page.locator('[data-headline]')).toContainText(buildConclusion(input,expected).headline);
+ await expect(page.locator('[data-success-rate]')).toHaveText(`${mc.successRate}%`);
+ const included=page.getByText(/모든 결과에 시장 충격 중간.*반영했습니다/);await expect(included).toBeVisible();await page.reload();await expect(included).toBeVisible();
 });
 test('hidden invalid wizard fields do not block other steps or household choices',async({page})=>{
  await page.goto('/retirement-simulator/');await page.getByRole('button',{name:'🪄 빠른 설정'}).click();
@@ -130,7 +135,7 @@ test('branch Pages entry serves compiled modules with JavaScript MIME types',asy
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/published-retirement-simulator/');
  await expect(page.getByRole('heading',{name:'은퇴 현금흐름 시뮬레이터'})).toBeVisible();
- await expect(page.getByText('이 모델의 표본에서',{exact:false})).toBeVisible();
+ await expect(page.locator('#results-panel')).toContainText(/성공확률 \d+%|\d+%\D{0,4}성공확률/);   // published files may still be the previous build
  const scripts=await page.locator('script[src]').evaluateAll(nodes=>nodes.map(n=>n.src));expect(scripts.length).toBeGreaterThan(0);
  for(const src of scripts){expect(new URL(src).pathname).toMatch(/\/assets\/[^/]+\.js$/);const response=await request.get(src);expect(response.ok()).toBe(true);expect(response.headers()['content-type']).toMatch(/javascript/);}
  expect(errors).toEqual([]);
@@ -219,7 +224,7 @@ test('a plan saved in 2026 moves its ages once in later years and asks for new b
   await page.goto('/retirement-simulator/');await expect(notice).toBeVisible();
   const input=(await stored(page)).scenarios[0].input;
   expect(input).toMatchObject({asOfYear:year,currentAge:self,spouseCurrentAge:spouse,retireAge:KR_DEFAULTS.retireAge,selfLifeExpectancy:KR_DEFAULTS.selfLifeExpectancy});
-  await page.reload();await expect(page.getByText('이 모델의 표본에서',{exact:false})).toBeVisible();await expect(notice).toHaveCount(0);
+  await page.reload();await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);await expect(notice).toHaveCount(0);
   expect((await stored(page)).scenarios[0].input.currentAge).toBe(self);
   await inputPanel(page);await expect(page.locator('[data-birth-year-for="currentAge"]')).toContainText('1986년생');
  }
@@ -238,12 +243,16 @@ test('switching the housing type and back keeps the home price and loan',async({
 test('an already retired plan shows current assets and no advice about the retirement age',async({page})=>{
  await page.addInitScript(input=>localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:[{id:'base',name:'은퇴한 계획',color:'#3b82f6',input}],activeId:'base'})),{...KR_DEFAULTS,currentAge:62,retireAge:58,children:[],spouseEnabled:false});
  await page.goto('/retirement-simulator/');
- await expect(page.getByText('현재 금융자산',{exact:true}).first()).toBeVisible();
+ await expect(page.locator('[data-headline]')).toContainText('지금부터 매달');
+ await openDetails(page);await expect(page.getByText('현재 금융자산',{exact:true})).toBeVisible();
  await expect(page.getByText('퇴직 시 금융자산',{exact:true})).toHaveCount(0);
- await expect(page.getByText('지금부터 시장 충격',{exact:true})).toBeVisible();
- await expect(page.getByText('퇴직 연령 탐색',{exact:true})).toHaveCount(0);
+ await expect(page.getByText(/^지금부터 시장 충격/)).toBeVisible();
+ await expect(page.getByText('퇴직 나이',{exact:true}).and(page.locator('#results-panel *'))).toHaveCount(0);
+ await expect(page.locator('[data-adjustment]').getByText(/퇴직 \d년/)).toHaveCount(0);
+ await page.getByRole('button',{name:'+ 비교',exact:true}).click();
  await expect(page.getByText('생활비 비교',{exact:false}).first()).toBeVisible();
  await expect(page.getByText('은퇴 시점 비교',{exact:false})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/^퇴직 \d+세 계획$/})).toHaveCount(0);await page.keyboard.press('Escape');
  await inputPanel(page);
  await expect(page.locator('[data-field-key="retireAge"]')).toHaveValue('58'); // a changed field has a mark in its label
  await expect(page.getByText('이미 은퇴한 계획으로 계산합니다.',{exact:false}).first()).toBeVisible();
@@ -261,7 +270,7 @@ test('toggles keep a 44px target around a normally shaped track',async({page})=>
 });
 test('the loan area stays at zero after the loan ends',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
- const chart=page.getByRole('img',{name:'자산 구성 변화 차트'});await chart.scrollIntoViewIfNeeded();
+ await openDetails(page);const chart=page.getByRole('img',{name:'자산 구성 변화 차트'});await chart.scrollIntoViewIfNeeded();
  const line=chart.locator('path.recharts-area-curve[stroke="#dc2626"]');await expect(line).toHaveCount(1);
  // Animation draws the curve progressively, so read the finished path.
  await expect.poll(async()=>{
@@ -270,10 +279,52 @@ test('the loan area stays at zero after the loan ends',async({page})=>{
   return zero!==null&&Math.min(...ys)>=zero-0.5;
  }).toBe(true);
 });
-test('the comparison tab badge shows readiness in percentage points',async({page})=>{
+test('every tab says when its plan falls short, so plans can be compared without a score',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
- await page.getByRole('button',{name:'+ 비교'}).click();
- await expect(page.locator('[data-readiness-delta]').first()).toHaveText(/^[+−-]?\d+%p$/);
+ await expect(page.locator('[data-plan-status]')).toHaveCount(0);
+ await compareWith(page,/은퇴 시점 비교/);await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(4);
+ const expected=(await stored(page)).scenarios.map(s=>statusText(runScenarioBand(normalizeInput(s.input)).mid));
+ await expect(page.locator('[data-plan-status]')).toHaveText(expected);
+ await expect(page.getByRole('list',{name:'계획 비교'}).getByRole('listitem')).toHaveCount(4);
+ await expect(page.locator('#results-panel')).not.toContainText('준비율');
+});
+test('the first result fits its size goals and keeps comparison buttons in two places',async({page},info)=>{
+ await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);
+ const order=await page.locator('#results-panel > section, #results-panel > details').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')??'자세히'));
+ expect(order).toEqual(['결론','조정해 보기','자산 그래프','연령대별 월 수입·지출','자세히']);
+ const names=await page.getByRole('button').evaluateAll(els=>els.filter(e=>e.getClientRects().length).map(e=>(e.getAttribute('aria-label')??e.textContent).trim()));
+ expect(names.filter(n=>/비교|시나리오 추가/.test(n)).length).toBeLessThanOrEqual(5);
+ const screens=await page.evaluate(()=>document.documentElement.scrollHeight/(innerWidth<640?844:900));
+ // The goals are 2 and 3 screens. Fonts differ between machines, so allow a tenth more here.
+ if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((info.project.name==='mobile'?3:2)*1.1);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+test('the age table shows income, spending and their difference for each stretch',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ const table=page.getByRole('region',{name:'연령대별 월 수입·지출'}).getByRole('table'),number=text=>Number(text.replace('−','-').replace(/[+,]/g,''));
+ await expect(table.locator('[data-age-band]')).toHaveCount(5);
+ for(const row of await table.locator('[data-age-band] > tr:first-child').all()){
+  const [income,expense,net]=(await row.getByRole('cell').allTextContents()).map(number);expect(income-expense).toBe(net);
+ }
+ await expect(table.locator('[data-age-band="60"]')).toContainText('60세 퇴직');
+ const box=await table.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width);
+});
+test('the details hold a cash flow chart with at most seven groups and its numbers in text',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);await expect(page.getByRole('img',{name:'월 현금흐름 차트'})).toHaveCount(0);
+ await openDetails(page);const legend=page.getByRole('img',{name:'월 현금흐름 차트'}).locator('.recharts-legend-item-text');
+ await expect(legend).toHaveText(['근로','연금','생활','주거·대출','의료·건보','자녀','차이(수입−지출)']);
+ await expect(page.getByRole('list',{name:'연령대별 월 수입·지출 항목'}).getByRole('listitem')).toHaveCount(5);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+test('the comparison menu closes with Escape, stops at four plans and can undo a group',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ const plus=page.getByRole('button',{name:'+ 비교',exact:true}),menu=page.getByRole('group',{name:'비교 계획 만들기'});
+ await plus.click();await expect(menu).toBeInViewport({ratio:1});await page.keyboard.press('Escape');await expect(menu).toHaveCount(0);await expect(plus).toBeFocused();
+ await compareWith(page,'퇴직 65세 계획');await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.input.retireAge)).toEqual([60,65]);
+ await compareWith(page,/위기 대응 비교/);await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(4);
+ await plus.click();await expect(menu).toContainText('4개까지 비교할 수 있습니다');await expect(menu.getByRole('button',{name:'지금 계획 복사해서 고치기'})).toBeDisabled();
+ await expect(page.locator('[data-adjustment]').getByRole('button')).toHaveCount(0);
+ await menu.getByRole('button',{name:'묶음 비교 지우기'}).click();await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2);
 });
 
 test('people with plans from the older model see the change once, new people never do',async({page})=>{
@@ -288,7 +339,7 @@ test('people with plans from the older model see the change once, new people nev
  await notice.getByRole('button',{name:'확인했습니다'}).click();await expect(notice).toHaveCount(0);
  const seen=await page.evaluate(()=>localStorage.getItem('retirement-sim-assumptions-version'));expect(seen).toBe(ASSUMPTIONS.version);
  await page.evaluate(v=>sessionStorage.setItem('seen',v),seen);await page.reload();await resultsPanel(page);
- await expect(page.getByText('이 모델의 표본에서',{exact:false})).toBeVisible();await expect(notice).toHaveCount(0);
+ await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);await expect(notice).toHaveCount(0);
 });
 test('a new visitor gets no comparison and does not load the old model',async({browser})=>{
  const context=await browser.newContext(),page=await context.newPage(),loaded=[];page.on('request',r=>loaded.push(r.url()));

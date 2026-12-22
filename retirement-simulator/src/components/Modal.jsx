@@ -61,6 +61,18 @@ function AssumptionsModal({ onClose }) {
 
         <div className="space-y-4">
           <DefaultReference />
+          {/* 결과 읽는 법 */}
+          <div>
+            <H3>결과를 읽는 방법</H3>
+            <table className="w-full">
+              <tbody>
+                <Row label="버티는 나이" value="수익률 고정" note="입력한 수익률이 매년 같다고 볼 때 금융자산이 마이너스가 되지 않는 마지막 나이입니다. 집은 팔지 않습니다." />
+                <Row label="매달 부족액" value="줄여야 할 생활비" note="퇴직 후 월 생활비를 이만큼 줄이면 부족한 해가 하나도 없어지는 가장 작은 금액입니다(1만원 단위). 연금 받기 전과 받는 동안의 생활비를 똑같이 줄여 다시 계산해 찾습니다. 이미 은퇴했으면 지금부터 줄이는 금액입니다. 퇴직 전에 이미 부족하거나 생활비를 0으로 해도 부족하면 금액을 표시하지 않습니다." />
+                <Row label="성공확률" value={`${a.monteCarlo.runs.toLocaleString()}회 모의`} note="수익률이 해마다 오르내릴 때 끝까지 한 해도 부족하지 않은 비율입니다. 그래서 수익률이 일정하면 부족이 없는 계획도 100%가 아닐 수 있습니다." />
+                <Row label="연령대별 월평균" value="구간 평균" note="퇴직, 국민연금 시작, 생활비를 줄이는 나이, 마지막 간병 기간에서 구간을 나눕니다. 월 투자 적립은 지출이 아니라 옮겨 담는 돈이라 뺐습니다." />
+              </tbody>
+            </table>
+          </div>
           {/* 국민연금 */}
           <div>
             <H3>국민연금·기초연금 (2026 기준)</H3>
@@ -105,7 +117,6 @@ function AssumptionsModal({ onClose }) {
                 <Row label="주택연금" value={`대출 연 ${(a.homePension.loanGrowthRate * 100).toFixed(2)}%`} note="2026년 6월 월지급금 일람표(종신·정액형)를 씁니다. 받는 금액은 고정이라 물가만큼 가치가 줄어듭니다. 공시가격은 시세의 69%로 봅니다. 월지급금은 소득으로 보지 않습니다. 기초연금은 받은 돈을 빚으로 빼 주고, 건강보험료는 집을 재산에 그대로 넣습니다." />
                 <Row label="주택대출" value="명목 금리·고정 원리금" note="입력 금리로 이자가 붙고 월 원리금은 명목 고정이라, 물가가 오르면 실질 부담은 줄어듭니다." />
                 <Row label="건강보험료 추정" value="지역가입자 단순 근사" note={`퇴직 후 (소득+연금소득×${hi.pensionIncomeRatio * 100}%)×${(hi.rate * 100).toFixed(2)}% + 재산(시세×${hi.propertyAssessRatio} → 1억 공제 후 점수×${hi.pointValue}원), 장기요양 +${(hi.ltcRate * 100).toFixed(2)}%. 배우자가 근로 중이고 소득 ${hi.dependentIncomeLimit.toLocaleString()}만·재산 ${(hi.dependentPropertyLimit / 10000).toFixed(1)}억 이하면 피부양자(0원). 재산 점수는 공식 표의 근사치입니다.`} />
-                <Row label="준비율 최대 표시" value={`${ar.readinessMaxRatio}%`} note="수명까지 자산이 남을 경우 최대 300%로 캡핑." />
               </tbody>
             </table>
           </div>

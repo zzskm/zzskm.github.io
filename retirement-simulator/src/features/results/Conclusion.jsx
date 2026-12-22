@@ -1,0 +1,38 @@
+import React, { useMemo } from "react";
+import { buildConclusion, chanceSentence, mcVerdict } from "../../insights/conclusion.js";
+import { STRESS_PRESETS } from "../../model/scenarios.js";
+
+const BOX = { emerald: "bg-emerald-50 border-emerald-200", amber: "bg-amber-50 border-amber-200", red: "bg-red-50 border-red-200", slate: "bg-white border-slate-200" };
+const ICON = { emerald: "✓", amber: "!", red: "⚠", slate: "" };
+const RANK = ["emerald", "amber", "red"];
+
+// 결론은 하나다. 성공확률은 바로 아래에서 그 결론이 얼마나 흔들리는지 보여준다
+export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
+  const c = useMemo(() => buildConclusion(input, result), [input, result]);
+  const chance = mc ? mcVerdict(mc.successRate) : null;
+  // 색은 두 값 가운데 더 나쁜 쪽을 따른다
+  const tone = [c.tone, chance?.tone].filter(Boolean).sort((a, b) => RANK.indexOf(b) - RANK.indexOf(a))[0] ?? "slate";
+  return (
+    <section aria-label="결론" aria-busy={stale} className={`rounded-xl border p-4 ${BOX[tone]}`}>
+      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline>
+        {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{c.headline}
+      </h2>
+      <p className="mt-1 text-sm text-slate-800">{c.details.join(" ")}</p>
+      <div className="mt-3 pt-3 border-t border-slate-300/60 min-h-[3.75rem]" role="status">
+        {mc ? <>
+          <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {chance.text}</p>
+          <p className="text-sm text-slate-700">{chanceSentence(result, mc)}</p>
+        </> : <p className="text-sm text-slate-600">성공확률 계산 중…</p>}
+      </div>
+      {input.projectionStress === true && (
+        <p className="mt-2 text-sm text-slate-800">모든 결과에 시장 충격 {STRESS_PRESETS[input.stressTest]?.label ?? "없음"}을 반영했습니다.</p>
+      )}
+      {input.selfLifeExpectancy < 88 && (
+        <div className="mt-2 text-sm text-slate-700 flex items-center gap-2 flex-wrap">
+          <span>계획 수명 {input.selfLifeExpectancy}세는 평균 수준입니다. 더 오래 사는 경우도 확인해 보세요.</span>
+          <button type="button" onClick={onApplyLife90} className="px-3 rounded border border-slate-300 bg-white hover:bg-slate-50 whitespace-nowrap">90세로 확인</button>
+        </div>
+      )}
+    </section>
+  );
+}

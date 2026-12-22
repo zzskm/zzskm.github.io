@@ -23,6 +23,7 @@ export function useAnalysis(input) {
     worker.onmessage=({data})=>{
      if(cancelled||data.requestId!==sequence.current||data.key!==key)return;
      if(data.error){setError(`분석 계산 실패: ${data.error}`);worker.terminate();return;}
+     if(data.partial){setState(data);return;}
      cache.set(key,data);setState(data);worker.terminate();
     };
     worker.onerror=()=>{if(!cancelled)setError('분석을 불러오지 못했습니다. 다시 계산해주세요.');worker.terminate();};

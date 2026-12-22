@@ -44,42 +44,4 @@ function Section({ title, summary, defaultOpen, children }) {
   );
 }
 
-function SummaryCard({ label, value, color, sub, title, large }) {
-  const colorMap = {
-    red:   "bg-red-50 border-red-200 text-red-900",
-    amber: "bg-amber-50 border-amber-200 text-amber-900",
-    green: "bg-emerald-50 border-emerald-200 text-emerald-900",
-    blue:  "bg-blue-50 border-blue-200 text-blue-900",
-    slate: "bg-slate-50 border-slate-200 text-slate-900",
-  };
-  return (
-    <div className={`rounded-lg border p-3 ${colorMap[color] || colorMap.slate}`} title={title || undefined}>
-      <div className="text-xs opacity-80 mb-1 flex items-center gap-1">
-        <span>{label}</span>
-        {title && <span className="opacity-70 cursor-help" role="img" aria-label={`설명: ${title}`}>ⓘ</span>}
-      </div>
-      <div className={`font-semibold num ${large ? "text-3xl" : "text-xl"}`}>{value}</div>
-      {sub && <div className="text-xs opacity-80 mt-1">{sub}</div>}
-    </div>
-  );
-}
-
-function readinessColor(ratio) {
-  if (ratio < 80) return "red";
-  if (ratio < 110) return "amber";
-  if (ratio < 150) return "green";
-  return "blue";
-}
-function readinessLabel(ratio) {
-  if (ratio < 80) return "위험";
-  if (ratio < 110) return "경계";
-  if (ratio < 150) return "안정";
-  return "매우 안정";
-}
-
-// ============================================================
-// Verdict 시스템 — 결론·진단의 공통 기반
-// ============================================================
-
-
-export { Toggle, Section, SummaryCard, readinessColor, readinessLabel };
+export { Toggle, Section };
