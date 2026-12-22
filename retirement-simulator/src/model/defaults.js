@@ -12,38 +12,38 @@ const UI_RANGES = {
   spouseRetireAge:          { min: 40, max: 75, step: 1, unit: "세" },
   selfNpYears:              { min: 0, max: 40, step: 1, unit: "년" },
   spouseNpYears:            { min: 0, max: 40, step: 1, unit: "년" },
-  selfNpManualMonthly:      { min: 0, max: 300, step: 1, unit: "만/월" },
-  spouseNpManualMonthly:    { min: 0, max: 300, step: 1, unit: "만/월" },
+  selfNpManualMonthly:      { min: 0, max: 300, step: 1, unit: "만원/월" },
+  spouseNpManualMonthly:    { min: 0, max: 300, step: 1, unit: "만원/월" },
   selfCurrentSalary:        { min: 0, max: 30000, step: 100, unit: "만원" },
   spouseCurrentSalary:      { min: 0, max: 30000, step: 100, unit: "만원" },
   salaryGrowthRate:         { min: 0, max: 8, step: 0.1, unit: "%" },   // 명목 %
-  postRetireSideIncome:     { min: 0, max: 500, step: 10, unit: "만/월", typedMax: 2000 },
+  postRetireSideIncome:     { min: 0, max: 500, step: 10, unit: "만원/월", typedMax: 2000 },
   investmentBalance:        { min: 0, max: 50000, step: 500, unit: "만원", typedMax: 1000000 },
   savingsBalance:           { min: 0, max: 50000, step: 500, unit: "만원", typedMax: 1000000 },
-  monthlyAddSaving:         { min: 0, max: 300, step: 10, unit: "만/월", typedMax: 2000 },
+  monthlyAddSaving:         { min: 0, max: 300, step: 10, unit: "만원/월", typedMax: 2000 },
   savingsReturnRate:        { min: 0, max: 8, step: 0.1, unit: "%" },  // 명목 %
   housePrice:               { min: 0, max: 300000, step: 1000, unit: "만원", typedMax: 2000000 },
   houseInflationRate:       { min: 0, max: 10, step: 0.1, unit: "%" },  // 명목 %
   mortgageBalance:          { min: 0, max: 100000, step: 500, unit: "만원", typedMax: 1000000 },
-  monthlyMortgagePayment:   { min: 0, max: 500, step: 10, unit: "만/월", typedMax: 3000 },
+  monthlyMortgagePayment:   { min: 0, max: 500, step: 10, unit: "만원/월", typedMax: 3000 },
   mortgageRate:             { min: 0, max: 10, step: 0.1, unit: "%" },  // 명목 %
-  housingMaintenance:       { min: 0, max: 100, step: 1, unit: "만/월", typedMax: 500 },   // 만/월
-  monthlyRent:              { min: 0, max: 300, step: 5, unit: "만/월", typedMax: 1000 },   // 만/월
+  housingMaintenance:       { min: 0, max: 100, step: 1, unit: "만원/월", typedMax: 500 },   // 만/월
+  monthlyRent:              { min: 0, max: 300, step: 5, unit: "만원/월", typedMax: 1000 },   // 만/월
   deposit:                  { min: 0, max: 200000, step: 1000, unit: "만원", typedMax: 2000000 }, // 만원
   investmentReturnRate:     { min: 0, max: 12, step: 0.1, unit: "%" },  // 명목 %
   inflationRate:            { min: 0, max: 8, step: 0.1, unit: "%" },
   scenarioBandSpread:       { min: 0, max: 4, step: 0.1, unit: "%p" },
   returnVolatility:         { min: 0, max: 30, step: 0.5, unit: "%p" },  // 명목 %p — 몬테카를로 표준편차
-  workingLivingCost:        { min: 50, max: 800, step: 10, unit: "만/월", typedMax: 3000 },
-  bridgeLivingCost:         { min: 50, max: 800, step: 10, unit: "만/월", typedMax: 3000 },
-  retirementLivingCost:     { min: 50, max: 600, step: 10, unit: "만/월", typedMax: 3000 },
+  workingLivingCost:        { min: 50, max: 800, step: 10, unit: "만원/월", typedMax: 3000 },
+  bridgeLivingCost:         { min: 50, max: 800, step: 10, unit: "만원/월", typedMax: 3000 },
+  retirementLivingCost:     { min: 50, max: 600, step: 10, unit: "만원/월", typedMax: 3000 },
   lateLifeSpendingCut:      { min: 0, max: 50, step: 1, unit: "%" },
   childCostMultiplier:      { min: 0.5, max: 2.0, step: 0.1, unit: "×" },
   downsizeAge:              { min: 40, max: 105, step: 1, unit: "세" },
   downsizeRatio:            { min: 0, max: 1, step: 0.05, unit: "" },
   homePensionAge:           { min: 55, max: 105, step: 1, unit: "세" },
   careYears:                { min: 0, max: 15, step: 1, unit: "년" },
-  careMonthlyCost:          { min: 0, max: 600, step: 10, unit: "만/월", typedMax: 2000 },
+  careMonthlyCost:          { min: 0, max: 600, step: 10, unit: "만원/월", typedMax: 2000 },
   serviceYears:             { min: 0, max: 45, step: 1, unit: "년" },
   medicalCostMultiplier:    { min: 0.5, max: 3.0, step: 0.1, unit: "×" },
 };
@@ -136,7 +136,7 @@ const PRESETS = {
 };
 
 const KR_DEFAULTS = PRESETS.krDefault;
-const SCENARIO_COLORS = ["#3b82f6", "#0ea5e9", "#f59e0b", "#8b5cf6"];
+const SCENARIO_COLORS = ["#2563eb", "#ea580c", "#059669", "#86198f"];
 
 export { UI_RANGES, PRESETS, KR_DEFAULTS, SCENARIO_COLORS };
 

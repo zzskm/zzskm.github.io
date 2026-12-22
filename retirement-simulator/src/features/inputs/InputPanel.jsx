@@ -10,7 +10,7 @@ import { HomePlanFields, homePlanSummary } from "../../components/HomePlanFields
 import { LateLifeCutField, CareFields } from "../../components/LaterLifeFields.jsx";
 import { Num, Note, Choice, FamilyFields, IncomeFields, PensionFields, SpendingFields, AssetFields, HousingFields } from "./CoreFields.jsx";
 
-const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만`).join(" · ");
+const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만원`).join(" · ");
 const percent = v => `${v.toFixed(1)}%`;
 
 // 하나뿐인 입력 화면. 자주 고치는 값은 바로 보이고 나머지는 묶음마다 '세부 설정'에 접혀 있다.

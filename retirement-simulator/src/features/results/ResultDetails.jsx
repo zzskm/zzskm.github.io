@@ -3,7 +3,7 @@ import { STRESS_PRESETS } from "../../model/scenarios.js";
 import { isAlreadyRetired, retirementStartAge } from "../../model/effectiveInput.js";
 import { npYearsFor } from "../../model/pension.js";
 import { analyzeRisk } from "../../insights/analyzer.js";
-import { fmt만원, fmt만원월 } from "../../utils/formatting.js";
+import { fmt만원, fmt월만원 } from "../../utils/formatting.js";
 import { CashflowChart } from "./CashflowChart.jsx";
 import { CompositionChart } from "./CompositionChart.jsx";
 
@@ -31,9 +31,9 @@ function numberRows(input, result, mc) {
   return [
     [retired ? "현재 금융자산" : "퇴직 시 금융자산", fmt만원(result.totalAssetsAtRetirement), retired ? "집은 뺀 금액입니다" : `${input.retireAge}세, 집은 뺀 금액입니다`],
     ["퇴직 후 연금 받기 전", `${result.bridgeYears}년`, result.bridgeYears ? `${start}~${input.selfPensionStartAge}세 · 모아 둔 돈에서 ${fmt만원(result.bridgeShortfall)} 꺼내 씁니다` : null],
-    ["본인 국민연금", fmt만원월(result.selfNpMonthly), `${input.selfPensionStartAge}세부터${input.selfNpInputMode === "manual" ? "" : ` · 가입 ${npYearsFor(input)}년`}`],
-    input.spouseEnabled && ["배우자 국민연금", fmt만원월(result.spouseNpMonthly), `배우자 ${input.spousePensionStartAge}세부터`],
-    risk.worstAge !== null && ["적자가 가장 큰 해", `월 ${risk.worstMonthly.toLocaleString()}만`, `${risk.worstAge}세`],
+    ["본인 국민연금", fmt월만원(result.selfNpMonthly), `${input.selfPensionStartAge}세부터${input.selfNpInputMode === "manual" ? "" : ` · 가입 ${npYearsFor(input)}년`}`],
+    input.spouseEnabled && ["배우자 국민연금", fmt월만원(result.spouseNpMonthly), `배우자 ${input.spousePensionStartAge}세부터`],
+    risk.worstAge !== null && ["적자가 가장 큰 해", `월 ${risk.worstMonthly.toLocaleString()}만원`, `${risk.worstAge}세`],
     mc && [`${result.simEndAge}세 금융자산 범위`, `${fmt만원(mc.p10Final)} ~ ${fmt만원(mc.p90Final)}`, `나쁜 쪽·좋은 쪽 10%씩 뺀 범위 · 가운데 ${fmt만원(mc.p50Final)}${mc.p10Final < 0 ? " · 음수는 부족액" : ""}`],
   ];
 }
@@ -44,8 +44,8 @@ function conditionRows(input, result, t) {
     !t.alreadyRetired && ["퇴직 나이", t.earliest === null ? "75세까지 없음" : `${t.earliest}세부터`],
     ["지금 더 있어야 할 예금", t.additionalAssets === null ? "찾지 못함" : t.additionalAssets === 0 ? "없음" : fmt만원(t.additionalAssets)],
     !t.alreadyRetired && ["퇴직할 때 더 있어야 할 투자자산", target.shortBeforeRetirement ? "해결 안 됨" : target.additionalAtRetirement === null ? "찾지 못함" : target.additionalAtRetirement === 0 ? "없음" : fmt만원(target.additionalAtRetirement), target.shortBeforeRetirement ? "퇴직 전에 이미 부족합니다" : null],
-    !t.alreadyRetired && ["퇴직 전에 줄여야 할 월 지출", t.monthlySaving === null ? "찾지 못함" : t.monthlySaving === 0 ? "없음" : `${t.monthlySaving}만`],
-    ["연금 받는 동안의 월 생활비", t.spending === null ? "찾지 못함" : `${t.spending.toLocaleString()}만까지`],
+    !t.alreadyRetired && ["퇴직 전에 줄여야 할 월 지출", t.monthlySaving === null ? "찾지 못함" : t.monthlySaving === 0 ? "없음" : `${t.monthlySaving.toLocaleString()}만원`],
+    ["연금 받는 동안의 월 생활비", t.spending === null ? "찾지 못함" : `${t.spending.toLocaleString()}만원까지`],
   ];
 }
 
@@ -79,7 +79,7 @@ export function ResultDetails({ input, band, mc, targets, isMobile }) {
   return (
     <details className="bg-white rounded-xl border border-slate-200" data-result-details onToggle={e => setOpen(e.currentTarget.open)}>
       <summary className="p-4 select-none flex items-baseline gap-2 flex-wrap">
-        <span aria-hidden="true" className="chev text-slate-500 text-xs">▶</span>
+        <span aria-hidden="true" className="chev text-slate-600 text-[13px]">▶</span>
         <span className="text-base font-semibold">자세히</span>
         <span className="text-[13px] text-slate-600">그래프, 버티는 조건, 나쁜 경우</span>
       </summary>

@@ -3,7 +3,7 @@ import { useAnalysis } from "./features/analysis/useAnalysis.js";
 import { serializeBackup, parseBackup } from "./state/backup.js";
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { ASSUMPTIONS } from "./model/assumptions.js";
 import { KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { npYearsFor } from "./model/pension.js";
@@ -12,7 +12,8 @@ import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { InputPanel } from "./features/inputs/InputPanel.jsx";
 import { MoreMenu } from "./components/MoreMenu.jsx";
-import { fmt만원, fmt만원월 } from "./utils/formatting.js";
+import { TERMS } from "./insights/terms.js";
+import { fmt만원, fmt월만원 } from "./utils/formatting.js";
 import { useDebugMode, useIsMobile } from "./components/hooks.js";
 import { FieldContext } from "./components/NumericField.jsx";
 import { Conclusion } from "./features/results/Conclusion.jsx";
@@ -24,7 +25,7 @@ import { AssumptionsModal } from "./components/Modal.jsx";
 import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
 import { AGES_UPDATED_NOTICE } from "./state/planYear.js";
-import { LS_KEY, uid, makeScenario, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
+import { LS_KEY, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { UpgradeNotice } from "./features/upgrade/UpgradeNotice.jsx";
 
@@ -99,7 +100,7 @@ function App() {
   })();
   const addPlan = (name, input) => {
     if (scenarios.length >= SCENARIO_COLORS.length) return;
-    const next = makeScenario(name, input, scenarios.length);
+    const next = makeScenario(name, input, scenarios);
     setScenarios(prev => [...prev, next]);
     setActiveId(next.id);
   };
@@ -130,14 +131,8 @@ function App() {
     const maxNew = Math.max(0, SCENARIO_COLORS.length - manual.length);
     const trimmed = generated.slice(0, maxNew);
     if (trimmed.length === 0) return;
-    const newScenarios = trimmed.map((g, idx) => ({
-      id: uid(),
-      name: g.suffix,
-      color: SCENARIO_COLORS[(manual.length + idx) % SCENARIO_COLORS.length],
-      input: normalizeInput({ ...baseInput, ...g.patch }),
-      origin: `preset:${preset.id}`,
-    }));
-    setScenarios([...manual, ...newScenarios]);
+    const newScenarios = trimmed.map(g => ({ ...makeScenario(g.suffix, { ...baseInput, ...g.patch }), color: null, origin: `preset:${preset.id}` }));
+    setScenarios(withPlanColors([...manual, ...newScenarios]));
     setActivePresetId(preset.id);
   };
 
@@ -147,12 +142,7 @@ function App() {
   };
 
   const applyInsightAsNewScenario = (ins) => {
-    if (scenarios.length >= SCENARIO_COLORS.length) return;
-    const newInput = normalizeInput({ ...active.input, ...(typeof ins.patch === "function" ? ins.patch(active.input) : ins.patch) });
-    const nextColor = SCENARIO_COLORS[scenarios.length];
-    const newId = uid();
-    setScenarios(prev => [...prev, { id: newId, name: ins.label, color: nextColor, input: newInput }]);
-    setActiveId(newId);
+    addPlan(ins.label, { ...active.input, ...(typeof ins.patch === "function" ? ins.patch(active.input) : ins.patch) });
   };
 
   const markWizardSeen = () => { writeFlag(WIZARD_KEY, "1"); setWizardSeen(true); };
@@ -207,16 +197,16 @@ function App() {
       시뮬종료나이: activeResult.simEndAge + "세",
       퇴직시금융자산: fmt만원(activeResult.totalAssetsAtRetirement),
       브릿지인출: fmt만원(activeResult.bridgeShortfall),
-      본인연금월: fmt만원월(activeResult.selfNpMonthly),
-      배우자연금월: fmt만원월(activeResult.spouseNpMonthly),
+      본인연금월: fmt월만원(activeResult.selfNpMonthly),
+      배우자연금월: fmt월만원(activeResult.spouseNpMonthly),
       스트레스테스트: i.stressTest,
       주거모드: i.housingMode,
       "종료_저축성": fmt만원(bEnd.savings) + (bTotal > 0 ? ` (${Math.round(bEnd.savings/bTotal*100)}%)` : ""),
       "종료_투자성": fmt만원(bEnd.investments) + (bTotal > 0 ? ` (${Math.round(bEnd.investments/bTotal*100)}%)` : ""),
       "종료_순자산": fmt만원(lastY.netWorth ?? 0),
       "종료_금융자산": fmt만원(lastY.financialAssets ?? 0),
-      "퇴직시_관리비월": fmt만원월(retireY.maintMonthly ?? 0),
-      "퇴직시_주거비월": fmt만원월(retireY.rentMonthly ?? 0),
+      "퇴직시_관리비월": fmt월만원(retireY.maintMonthly ?? 0),
+      "퇴직시_주거비월": fmt월만원(retireY.rentMonthly ?? 0),
       cascade이벤트: activeResult.downsizeEvents.length + "건",
     });
     if (activeResult.downsizeEvents.length > 0) {
@@ -237,6 +227,24 @@ function App() {
   const switchMobileView = (view) => {
     setMobileView(view);
     try { window.scrollTo({ top: 0 }); } catch {}
+  };
+
+  // 고른 계획의 탭이 좁은 화면 밖에 있으면 탭 줄만 옆으로 옮긴다
+  const tabStrip = useRef(null);
+  useEffect(() => {
+    const strip = tabStrip.current, tab = strip?.querySelector("[aria-current]")?.parentElement;
+    if (!tab) return;
+    const a = strip.getBoundingClientRect(), b = tab.getBoundingClientRect();
+    if (b.left < a.left || b.width > a.width) strip.scrollLeft += b.left - a.left;
+    else if (b.right > a.right) strip.scrollLeft += b.right - a.right;
+  }, [activeId, scenarios.length]);
+
+  const moveTab = e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const view = mobileView === "results" ? "inputs" : "results";
+    switchMobileView(view);
+    document.getElementById(`${view}-tab`)?.focus();
   };
 
   const applyLifespan = (age) => setInputPatch({
@@ -263,8 +271,8 @@ function App() {
       if(file.size>2_000_000) throw new Error('백업 파일은 2MB 이하여야 합니다.');
       const restored=parseBackup(await file.text());
       // Import appends instead of replacing the current plans.
-      const additions=restored.scenarios.map(s=>({...s,id:uid()}));
-      setScenarios(prev=>[...prev,...additions]); setActiveId(additions[0].id); setStorageBlocked(false);
+      const additions=restored.scenarios.map(s=>({...s,id:uid(),color:null}));
+      setScenarios(prev=>withPlanColors([...prev,...additions])); setActiveId(additions[0].id); setStorageBlocked(false);
       setToast(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.olderModel?' 예전 계산 방식으로 만든 백업이라 결과가 달라질 수 있습니다.':''}${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`);
     } catch(error) { setToast(`가져오기 실패: ${error.message}`); }
   };
@@ -285,60 +293,37 @@ function App() {
 
       {storageBlocked && <p role="alert" className="max-w-7xl mx-auto px-4 py-2 text-sm text-red-700">저장 원본 보호를 위해 자동 저장이 중단되었습니다. 오른쪽 위 ⋯ 메뉴에서 JSON으로 백업해주세요.</p>}
       <header className="border-b border-slate-200 bg-white sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 py-2.5">
-          <div className="flex items-baseline gap-3 flex-wrap justify-between">
-            <div className="flex items-baseline gap-3">
-              <h1 className="text-base font-semibold">은퇴 현금흐름 시뮬레이터</h1>
-              <span className="text-xs text-slate-500 hidden md:inline">노후에 돈이 모자라지 않는지 미리 확인</span>
+        <div className="max-w-7xl mx-auto px-4 pt-1.5">
+          <div className="flex items-center gap-2 sm:gap-3 justify-between">
+            <div className="flex items-baseline gap-3 min-w-0">
+              <h1 className="text-sm tracking-tight sm:text-base sm:tracking-normal font-semibold truncate">은퇴 현금흐름 시뮬레이터</h1>
+              <span className="text-[13px] text-slate-600 hidden md:inline">노후에 돈이 모자라지 않는지 미리 확인</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => setShowAssumptions(true)}
-                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
-                title="시뮬레이션에 사용된 가정과 상수를 확인합니다"
+                className="hidden sm:block text-sm px-3 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
               >ⓘ 가정</button>
               <button
                 onClick={openWizard}
-                className={`text-sm px-3 py-1.5 rounded-lg font-medium transition-all bg-slate-900 text-white hover:bg-slate-700 shadow-sm ${!wizardSeen ? "ring-2 ring-amber-300 ring-offset-2 animate-pulse" : ""}`}
-                title="세 단계만 답하면 계획이 채워집니다"
+                className={`text-sm px-2 sm:px-3 rounded-lg font-medium transition-all bg-slate-900 text-white hover:bg-slate-700 shadow-sm ${!wizardSeen ? "ring-2 ring-amber-300 ring-offset-2 animate-pulse motion-reduce:animate-none" : ""}`}
               >🪄 빠른 설정</button>
-              <MoreMenu onExport={exportJSON} onImport={importJSON} />
+              <MoreMenu onExport={exportJSON} onImport={importJSON} onAssumptions={() => setShowAssumptions(true)} />
             </div>
           </div>
-          {/* 입력/결과가 세로로 쌓이는 화면(<1024px): 결과/입력 토글 */}
-          {isStacked && (
-            <div className="mt-1.5 flex gap-1 text-xs bg-slate-100 rounded-lg p-0.5 w-fit" role="tablist" aria-label="화면 전환">
-              <button
-                id="results-tab"
-                role="tab"
-                aria-selected={mobileView === "results"}
-                aria-controls="results-panel"
-                onClick={() => switchMobileView("results")}
-                className={`px-4 py-1.5 rounded-md transition-all ${mobileView === "results" ? 'bg-white shadow text-slate-900 font-medium' : 'text-slate-500'}`}
-              >결과</button>
-              <button
-                id="inputs-tab"
-                role="tab"
-                aria-selected={mobileView === "inputs"}
-                aria-controls="inputs-panel"
-                onClick={() => switchMobileView("inputs")}
-                className={`px-4 py-1.5 rounded-md transition-all ${mobileView === "inputs" ? 'bg-white shadow text-slate-900 font-medium' : 'text-slate-500'}`}
-              >입력</button>
-            </div>
-          )}
           {/* 시나리오 탭 */}
-          <div className="mt-1.5 flex items-center gap-1 -mb-px">
-            <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+          <div className="mt-1 flex items-center gap-1 -mb-px">
+            <div ref={tabStrip} className="flex items-center gap-1 overflow-x-auto min-w-0">
               {scenarios.map(s => (
-                <div key={s.id} className={`scenario-tab flex items-center gap-1 px-2 py-1 rounded-t border-b-2 transition-colors shrink-0 ${s.id === activeId ? 'border-current bg-slate-50' : 'border-transparent hover:bg-slate-50'}`} style={{ color: s.color }}>
+                <div key={s.id} className={`scenario-tab flex items-center gap-1.5 pl-2 pr-1 rounded-t border-b-2 transition-colors shrink-0 ${s.id === activeId ? 'bg-slate-100' : 'hover:bg-slate-50'}`} style={{ borderColor: s.id === activeId ? s.color : "transparent" }}>
                   <button
                     onClick={() => setActiveId(s.id)}
                     aria-current={s.id === activeId ? "true" : undefined}
-                    className="text-xs font-medium"
-                  >{isMobile && s.name.length > 6 ? s.name.slice(0, 6) + '…' : s.name}</button>
-                  {scenarios.length > 1 && <span className="text-xs text-slate-700 whitespace-nowrap" data-plan-status>{statusText(bandsById.get(s.id).mid)}</span>}
+                    className={`flex items-center gap-1.5 pr-1 text-sm text-slate-900 ${s.id === activeId ? "font-semibold" : ""}`}
+                  ><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} /><span className="truncate max-w-[7.5rem] sm:max-w-[12rem]">{s.name}</span></button>
+                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap" data-plan-status>{statusText(bandsById.get(s.id).mid)}</span>}
                   {scenarios.length > 1 && (
-                    <button onClick={() => removeScenario(s.id)} className="text-xs text-slate-500 hover:text-red-500 px-0.5" title="삭제" aria-label={`${s.name} 시나리오 삭제`}>×</button>
+                    <button onClick={() => removeScenario(s.id)} className="w-8 text-base text-slate-600 hover:text-red-700" aria-label={`${s.name} 시나리오 삭제`}>×</button>
                   )}
                 </div>
               ))}
@@ -349,7 +334,7 @@ function App() {
         </div>
       </header>
 
-      <main className={`max-w-7xl mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 ${isStacked && mobileView === "inputs" ? "pb-24" : ""}`}>
+      <main className={`max-w-7xl mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 ${isStacked ? "pb-28" : ""}`}>
         {/* 입력 패널 */}
         <aside
           id="inputs-panel"
@@ -357,12 +342,12 @@ function App() {
           aria-labelledby={isStacked ? "inputs-tab" : undefined}
           className={`lg:col-span-4 xl:col-span-3 ${isStacked && mobileView !== "inputs" ? "hidden" : ""}`}
         >
-          <div className="lg:sticky lg:top-24 bg-white rounded-xl border border-slate-200 p-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
+          <div className="lg:sticky lg:top-28 bg-white rounded-xl border border-slate-200 p-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
             <div className="mb-3 pb-2 border-b border-slate-100">
               <ScenarioNameEditor key={active.id} name={active.name} color={active.color} onRename={(n) => renameScenario(active.id, n)} />
             </div>
             <InputPanel key={`inputs-${active.id}`} input={i} result={activeResult} onChange={setInputField} onPatch={setInputPatch} onLifespan={applyLifespan} />
-            <p className="mt-4 text-[13px] leading-snug text-slate-600">처음 들어 있는 값은 중위 수준의 예시입니다. <button type="button" className="underline" onClick={() => setShowAssumptions(true)}>출처 보기</button></p>
+            <p className="mt-4 text-[13px] leading-snug text-slate-600">처음 들어 있는 값은 중위 수준의 예시입니다. <button type="button" className="in-text underline" onClick={() => setShowAssumptions(true)}>출처 보기</button></p>
             <button
               onClick={resetActive}
               className={`w-full mt-2 px-3 py-2 text-[13px] rounded-md border transition-colors ${resetArmed ? "border-red-300 bg-red-50 text-red-700 font-medium" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
@@ -380,10 +365,10 @@ function App() {
 
           {/* 마이그레이션 토스트 */}
           {toast && (
-            <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800" role="status" aria-live="polite">
+            <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-[13px] text-blue-900" role="status" aria-live="polite">
               <span className="shrink-0 font-bold">ℹ</span>
               <span className="flex-1">{toast}</span>
-              <button onClick={() => setToast(null)} aria-label="알림 닫기" className="text-blue-500 hover:text-blue-700 text-base leading-none shrink-0 w-6 h-6">×</button>
+              <button onClick={() => setToast(null)} aria-label="알림 닫기" className="text-blue-800 hover:text-blue-950 text-base leading-none shrink-0 w-11 -my-3 -mr-3">×</button>
             </div>
           )}
 
@@ -393,7 +378,7 @@ function App() {
           {validationWarnings.length > 0 && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-1" role="alert" aria-live="polite">
               {validationWarnings.map(w => (
-                <div key={w.key} className={`flex items-start gap-2 text-xs ${w.level === "error" ? "text-red-700" : "text-amber-800"}`}>
+                <div key={w.key} className={`flex items-start gap-2 text-[13px] ${w.level === "error" ? "text-red-700" : "text-amber-800"}`}>
                   <span className="shrink-0 font-bold">{w.level === "error" ? "⚠" : "!"}</span>
                   <span>{w.msg}</span>
                 </div>
@@ -403,13 +388,13 @@ function App() {
 
           {/* C9: 디버그 배너 */}
           {debugMode && (
-            <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-700 font-mono space-y-0.5">
+            <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-[13px] text-violet-800 font-mono space-y-0.5">
               <div className="font-semibold mb-1">🛠 Debug Mode</div>
               <div>처음 부족: {activeResult.depletionAge ?? "없음"}</div>
               <div>퇴직시자산: {fmt만원(activeResult.totalAssetsAtRetirement)} | 브릿지인출: {fmt만원(activeResult.bridgeShortfall)}</div>
               <div>시뮬종료나이: {activeResult.simEndAge} | 가입연수: {npYearsFor(i)}년</div>
               <div>MC 성공확률: {mcResult ? `${mcResult.successRate}%` : "계산 중"} | 실패 중앙 고갈: {mcResult?.medianDepletionAge ?? "없음"} | P50 최종: {fmt만원(mcResult?.p50Final)}</div>
-              <div className="text-violet-400">console에 상세 데이터 출력됨 (F12)</div>
+              <div className="text-violet-800">console에 상세 데이터 출력됨 (F12)</div>
             </div>
           )}
 
@@ -420,56 +405,52 @@ function App() {
           <AgeTable input={i} result={activeResult} />
           <ResultDetails input={i} band={activeBand} mc={mcResult} targets={targets} isMobile={isMobile} />
 
-          <footer className="text-xs text-slate-500 pb-8 leading-relaxed space-y-2">
+          <footer className="text-[13px] text-slate-600 pb-8 leading-relaxed space-y-2">
             <p>
-              ※ 모든 금액은 <b className="text-slate-600">현재가치(오늘 돈)</b> 기준입니다. 수익률·연봉상승률·주택상승률·대출금리는 연 % 명목 값으로 입력하며 내부에서 물가를 반영해 환산합니다.
+              ※ 모든 금액은 <b className="text-slate-800">현재가치(오늘 돈)</b> 기준입니다. 수익률·연봉상승률·주택상승률·대출금리는 연 % 명목 값으로 입력하며 내부에서 물가를 반영해 환산합니다.
             </p>
             <p>
-              국민연금(2026 개혁안 소득대체율 43%)·기초연금·건강보험료·세금은 모두 <b className="text-slate-600">단순화한 추정</b>이며 실제와 다를 수 있습니다.
-              세부 가정과 반영하지 않은 항목은 <button type="button" onClick={() => setShowAssumptions(true)} className="underline hover:text-slate-700">ⓘ 가정</button>에서 확인하세요.
+              국민연금(2026 개혁안 소득대체율 43%)·기초연금·건강보험료·세금은 모두 <b className="text-slate-800">단순화한 추정</b>이며 실제와 다를 수 있습니다.
+              세부 가정과 반영하지 않은 항목은 <button type="button" onClick={() => setShowAssumptions(true)} className="in-text underline hover:text-slate-900">ⓘ 가정</button>에서 확인하세요.
             </p>
             <p>
               이 도구는 교육·참고용이며 투자·세무·연금 자문이 아닙니다. 중요한 결정 전에는 국민연금공단 '내 연금 알아보기'와 전문가 상담으로 확인하세요.
             </p>
             <details>
-              <summary className="cursor-pointer select-none text-slate-600 hover:text-slate-800">용어·계산 방식 자세히</summary>
+              <summary className="cursor-pointer select-none py-3 text-slate-700 underline decoration-dotted hover:text-slate-900">용어·계산 방식 자세히</summary>
               <div className="mt-2 space-y-1.5">
-                <p><b className="text-slate-600">성공확률</b>: 몬테카를로 {ASSUMPTIONS.monteCarlo.runs.toLocaleString()}회에서 수명까지 한 해도 자금이 부족하지 않은 비율. 수익률이 흔들리는 폭은 가진 돈의 세부 설정에서 조정합니다.</p>
-                <p><b className="text-slate-600">몇 세까지 버팁니다</b>: 수익률이 매년 같다고 볼 때 금융자산이 마이너스가 되지 않는 마지막 나이입니다.</p>
-                <p><b className="text-slate-600">매달 부족액</b>: 퇴직 후 월 생활비를 이만큼 줄이면 부족한 해가 없어지는 가장 작은 금액입니다. 연금을 받기 전과 받는 동안의 생활비를 똑같이 줄인다고 보고 찾습니다.</p>
-                <p><b className="text-slate-600">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
-                <p><b className="text-slate-600">주거 전환</b>: 기본적으로 집을 임의로 매도하지 않습니다. 집과 대출의 세부 설정에서 켜면 금융자산 부족 시 자가→전세→월세 자동 전환을 가정하므로 실제 거주 계획과 다를 수 있습니다.</p>
-                <p><b className="text-slate-600">주택연금</b>: 살던 집을 담보로 매달 받는 돈입니다. 집과 대출의 세부 설정에서 고릅니다. 받은 돈과 이자는 빚으로 쌓이고 마지막에 집값으로 갚습니다.</p>
-                <p><b className="text-slate-600">연금 받기 전</b>: 퇴직한 뒤 국민연금이 나올 때까지의 기간.</p>
-                <p><b className="text-slate-600">시장 충격</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(-5%p, 3년) / 중간(-10%p, 5년) / 2008(-30%→반등) 중 고르고, 자산 그래프에서 겹쳐 봅니다.</p>
-                <p><b className="text-slate-600">인출 순서</b>: 부족한 돈은 저축성 자산에서 먼저 꺼내고, 모자라면 투자성 자산에서 꺼냅니다.</p>
-                <p><b className="text-slate-600">본인·배우자 최대 수명</b> 기준으로 계산합니다. 디버그: URL에 ?debug=1 추가 시 상세 로그.</p>
+                <p><b className="text-slate-800">성공확률</b>: {TERMS.chance}</p>
+                <p><b className="text-slate-800">몇 세까지 버팁니다</b>: 수익률이 매년 같다고 볼 때 금융자산이 마이너스가 되지 않는 마지막 나이입니다.</p>
+                <p><b className="text-slate-800">매달 부족액</b>: {TERMS.gap}</p>
+                <p><b className="text-slate-800">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
+                <p><b className="text-slate-800">주거 전환</b>: 기본적으로 집을 임의로 매도하지 않습니다. 집과 대출의 세부 설정에서 켜면 금융자산 부족 시 자가→전세→월세 자동 전환을 가정하므로 실제 거주 계획과 다를 수 있습니다.</p>
+                <p><b className="text-slate-800">주택연금</b>: 살던 집을 담보로 매달 받는 돈입니다. 집과 대출의 세부 설정에서 고릅니다. 받은 돈과 이자는 빚으로 쌓이고 마지막에 집값으로 갚습니다.</p>
+                <p><b className="text-slate-800">연금 받기 전</b>: 퇴직한 뒤 국민연금이 나올 때까지의 기간.</p>
+                <p><b className="text-slate-800">시장 충격</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(-5%p, 3년) / 중간(-10%p, 5년) / 2008(-30%→반등) 중 고르고, 자산 그래프에서 겹쳐 봅니다.</p>
+                <p><b className="text-slate-800">인출 순서</b>: 부족한 돈은 저축성 자산에서 먼저 꺼내고, 모자라면 투자성 자산에서 꺼냅니다.</p>
+                <p><b className="text-slate-800">본인·배우자 최대 수명</b> 기준으로 계산합니다. 디버그: URL에 ?debug=1 추가 시 상세 로그.</p>
               </div>
             </details>
           </footer>
         </section>
       </main>
 
-      {/* 세로 배치(<1024px) 입력 화면 하단 바 — 입력하면서 결과 변화를 바로 확인 */}
-      {isStacked && mobileView === "inputs" && (
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-4 pt-2.5 flex items-center justify-between gap-3"
-          style={{ paddingBottom: "max(0.625rem, env(safe-area-inset-bottom))" }}>
-          <div className={`min-w-0 transition-opacity ${mcStale ? "opacity-60" : ""}`}>
-            {mcResult ? (
-              <>
-                <span className="block text-base font-bold text-slate-900">{statusText(activeResult)}</span>
-                <span className="block text-[13px] text-slate-600">성공확률 <span className="num">{mcResult.successRate}%</span> · {mcVerdict(mcResult.successRate).text}</span>
-              </>
-            ) : (
-              <span className="text-xs text-slate-500">성공확률 계산 중…</span>
-            )}
+      {/* 입력과 결과가 세로로 쌓이는 화면(<1024px): 엄지가 닿는 아래쪽에서 바꾸고, 입력하면서 결과를 바로 본다 */}
+      {isStacked && (
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-4 pt-1.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar
+          style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
+          {mobileView === "inputs" && (
+            <p className={`pb-1.5 text-center text-sm text-slate-700 ${mcStale ? "opacity-60" : ""}`}>
+              <b className="text-slate-900">{statusText(activeResult)}</b> · {mcResult ? <>성공확률 <span className="num">{mcResult.successRate}%</span> ({mcVerdict(mcResult.successRate).text})</> : "성공확률 계산 중…"}
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 max-w-md mx-auto" role="tablist" aria-label="화면 전환" onKeyDown={moveTab}>
+            {[["results", "결과"], ["inputs", "입력"]].map(([view, label]) => (
+              <button key={view} id={`${view}-tab`} type="button" role="tab" aria-selected={mobileView === view} aria-controls={`${view}-panel`} tabIndex={mobileView === view ? 0 : -1}
+                onClick={() => switchMobileView(view)}
+                className={`rounded-md text-sm ${mobileView === view ? "bg-white shadow text-slate-900 font-semibold" : "text-slate-700"}`}>{label}</button>
+            ))}
           </div>
-          <button
-            onClick={() => switchMobileView("results")}
-            className="shrink-0 bg-slate-900 text-white rounded-full px-5 py-2.5 text-sm font-semibold shadow-lg flex items-center gap-2 active:scale-95 transition-transform"
-          >
-            결과 보기 →
-          </button>
         </div>
       )}
     </div>

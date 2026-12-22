@@ -13,7 +13,7 @@ export function CompareMenu({ input, scenarios, nextRetireAge, activePresetId, o
   const full = scenarios.length >= limit;
   // 묶음 비교는 앞서 만든 묶음을 바꿔 넣으므로, 직접 만든 계획만 센다
   const roomForPreset = scenarios.filter(s => !s.origin?.startsWith("preset:")).length < limit;
-  const item = "w-full text-left px-3 py-2 text-sm rounded-md text-slate-800 hover:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-transparent";
+  const item = "w-full text-left px-3 py-2 text-sm rounded-md text-slate-800 hover:bg-slate-100 disabled:text-slate-500 disabled:hover:bg-transparent";
   return (
     <div ref={root} className="relative shrink-0">
       <button ref={trigger} type="button" aria-expanded={open} aria-controls="compare-menu" onClick={toggle}

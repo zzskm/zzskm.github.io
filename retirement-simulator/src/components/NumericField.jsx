@@ -44,7 +44,7 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
         onChange={e => { setDraft(e.target.value); setError(''); context.onValidityChange?.(fieldKey ?? label, !parseNumericDraft(e.target.value, {value,min,max:hardMax,scale,integer:isInteger}).valid); }} onBlur={commit}
         onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); cancelled.current = true; context.onValidityChange?.(fieldKey ?? label, false); setDraft(String(value / scale)); e.currentTarget.blur(); } }}
         className="num w-full min-w-0 border border-slate-300 rounded-md px-3 py-2 text-right focus:ring-2 focus:ring-blue-500" />
-      {unit === '만원' ? <select data-unit-key={fieldKey} aria-label={`${label} 금액 단위`} value={scale} onChange={e => { setScale(Number(e.target.value)); setFocused(false); setError(''); }} className="border rounded px-1 py-2"><option value="1">만원</option><option value="10000">억원</option></select> : <span className="text-xs whitespace-nowrap">{unit}</span>}
+      {unit === '만원' ? <select data-unit-key={fieldKey} aria-label={`${label} 금액 단위`} value={scale} onChange={e => { setScale(Number(e.target.value)); setFocused(false); setError(''); }} className="border rounded px-1 py-2"><option value="1">만원</option><option value="10000">억원</option></select> : <span className="text-[13px] text-slate-700 whitespace-nowrap">{unit}</span>}
     </div>
     <div id={`${id}-help`} className="text-[13px] leading-snug mt-1 text-slate-600" aria-live="polite">
       {(error || externalError) && <p role="alert" className="text-red-700">{error || externalError}</p>}
@@ -70,7 +70,7 @@ export function SalaryInput({ name, netAnnual, basis, onChangeNet, onChangeBasis
     if (nextBasis !== basis) onChangeBasis(nextBasis);
   };
   return <NumericField key={mode} label={`${name} 소득`} value={Math.round(annual / months * 100) / 100}
-    onChange={v => onChangeNet(basisAnnualToNet(v * months, basis))} max={months === 1 ? 1000000 : 100000} unit={months === 1 ? '만원' : '만/월'}
+    onChange={v => onChangeNet(basisAnnualToNet(v * months, basis))} max={months === 1 ? 1000000 : 100000} unit={months === 1 ? '만원' : '만원/월'}
     aside={<select aria-label={`${name} 소득 입력 방식`} value={mode} onChange={choose} className="border border-slate-300 rounded-md px-2 text-[13px] bg-white">
       {SALARY_MODES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
     </select>}

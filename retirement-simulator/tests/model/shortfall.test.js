@@ -64,9 +64,9 @@ test('a gap that reaches the end of the plan is reported as lasting',()=>{
 test('texts separate a recovered gap from one that lasts',()=>{
  const make=shortfallPeriods=>({simEndAge:92,depletionAge:shortfallPeriods[0]?.startAge??null,shortfallPeriods,yearlyAssetFlow:[]});
  const gap={startAge:57,endAge:69,maxShortfall:31478,recovers:true},single={startAge:64,endAge:64,maxShortfall:2170,recovers:true},end={startAge:89,endAge:92,maxShortfall:12389,recovers:false};
- assert.deepEqual(shortfallSentences(make([gap])),['57~69세에 자금이 부족합니다(최대 3.1억). 이후에는 회복합니다.']);
- assert.deepEqual(shortfallSentences(make([single])),['64세에 자금이 부족합니다(최대 2,170만). 이후에는 회복합니다.']);
- assert.deepEqual(shortfallSentences(make([end])),['89세부터 계획이 끝나는 92세까지 자금이 부족합니다(최대 1.2억).']);
+ assert.deepEqual(shortfallSentences(make([gap])),['57~69세에 자금이 부족합니다(최대 3.1억원). 이후에는 회복합니다.']);
+ assert.deepEqual(shortfallSentences(make([single])),['64세에 자금이 부족합니다(최대 2,170만원). 이후에는 회복합니다.']);
+ assert.deepEqual(shortfallSentences(make([end])),['89세부터 계획이 끝나는 92세까지 자금이 부족합니다(최대 1.2억원).']);
  assert.equal(shortfallSentences(make([gap,end])).length,2);
  assert.deepEqual(shortfallSentences(make([])),[]);
  assert.equal(shortfallRanges(make([gap,end])),'57~69세, 89~92세');

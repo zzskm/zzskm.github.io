@@ -44,7 +44,7 @@ export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
   const left=result.yearlyAssetFlow.at(-1)?.financialAssets??0;
   return {kind,gap:0,tone:null,
    headline:shock?`시장 충격이 와도 ${result.simEndAge}세까지 버팁니다`:`수익률이 일정하면 ${result.simEndAge}세까지 버팁니다`,
-   details:[`${result.simEndAge}세에 금융자산 ${fmt만원(left)}원이 남습니다(오늘 돈 기준).`]};
+   details:[`${result.simEndAge}세에 금융자산 ${fmt만원(left)}이 남습니다(오늘 돈 기준).`]};
  }
  const until=kind!=='lasting'?`${shortfallRanges(result)}에 돈이 모자랍니다`
   :result.depletionAge<=input.currentAge?'올해부터 돈이 모자랍니다':`${result.depletionAge-1}세까지 버팁니다`;

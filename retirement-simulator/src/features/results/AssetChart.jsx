@@ -2,7 +2,9 @@ import React, { useMemo, useState } from "react";
 import { ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea, ReferenceLine, ReferenceDot } from "recharts";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
 import { statusText } from "../../insights/conclusion.js";
-import { fmt만원 } from "../../utils/formatting.js";
+import { fmt만원, fmt축 } from "../../utils/formatting.js";
+import { TERMS } from "../../insights/terms.js";
+import { Help } from "../../components/Help.jsx";
 import { chartPhases } from "./chartPhases.js";
 
 const PHASE_LABEL = [["bg-emerald-500", "일하는 동안"], ["bg-red-400", "연금 받기 전"], ["bg-blue-400", "연금 받는 동안"]];
@@ -36,12 +38,12 @@ export function AssetChart({ scenarios, bandsById, active, isMobile, onActivate 
       <div className="flex items-baseline justify-between mb-2 flex-wrap gap-x-4 gap-y-1">
         <h2 className="text-base font-semibold">자산 흐름 <span className="text-[13px] font-normal text-slate-600">실선 금융자산 · 흐린 점선 집 포함 순자산</span></h2>
         <div className="flex items-center gap-x-3 text-[13px] text-slate-600 flex-wrap">
-          <span>옅은 띠 수익률 ±{input.scenarioBandSpread}%p</span>
+          <span>옅은 띠 수익률 ±{input.scenarioBandSpread}%p <Help term="옅은 띠">{TERMS.band}</Help></span>
           {PHASE_LABEL.map(([color, label]) => (
             <span key={label} className="inline-flex items-center gap-1"><span aria-hidden="true" className={`w-2 h-2 rounded-full ${color}`} />{label}</span>
           ))}
           {stress && (
-            <label className="inline-flex items-center gap-1 cursor-pointer select-none">
+            <label className="inline-flex items-center gap-1.5 min-h-[44px] cursor-pointer select-none">
               <input type="checkbox" checked={showShock} onChange={e => setShowShock(e.target.checked)} className="w-4 h-4 accent-red-600" />
               시장 충격 {stress.label} 보기
             </label>
@@ -52,8 +54,8 @@ export function AssetChart({ scenarios, bandsById, active, isMobile, onActivate 
         <ResponsiveContainer>
           <ComposedChart data={data} margin={{ top: 16, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="#f1f5f9" />
-            <XAxis dataKey="age" tick={{ fontSize: 12 }} />
-            <YAxis tick={{ fontSize: 12 }} tickFormatter={v => fmt만원(v)} width={60} />
+            <XAxis dataKey="age" interval="preserveStartEnd" tick={{ fontSize: 13 }} />
+            <YAxis tick={{ fontSize: 13 }} tickFormatter={fmt축} width={60} />
             {chartPhases(input, result.simEndAge).map(p => (
               <ReferenceArea key={p.phase} x1={p.x1} x2={p.x2} fill={p.fill} fillOpacity={p.opacity} />
             ))}
@@ -74,7 +76,7 @@ export function AssetChart({ scenarios, bandsById, active, isMobile, onActivate 
               const res = bandsById.get(s.id).mid;
               return res.depletionAge && (
                 <ReferenceDot key={`dep-${s.id}`} x={res.depletionAge} y={0} r={5} fill={s.color} stroke="#fff" strokeWidth={2}
-                  label={{ value: `⚠ ${res.depletionAge}세 부족`, position: res.depletionAge > lastAge - (lastAge - input.currentAge) * 0.2 ? "left" : "top", fontSize: 12, fill: "#334155" }} />
+                  label={{ value: `⚠ ${res.depletionAge}세${isMobile ? "" : " 부족"}`, position: res.depletionAge > lastAge - (lastAge - input.currentAge) * 0.2 ? "left" : "top", fontSize: 13, fill: "#334155" }} />
               );
             })}
           </ComposedChart>
