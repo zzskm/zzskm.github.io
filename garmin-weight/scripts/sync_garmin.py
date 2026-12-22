@@ -146,7 +146,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help=f"Days to resync, ending on --date (1-{MAX_BACKFILL_DAYS}). "
                              f"{PROTECT_FROM_DAYS} or more turns --protect-existing on.")
     parser.add_argument("--date", default=None, help="Last day to resync (YYYY-MM-DD, KST). Default: today. Not in the future.")
-    parser.add_argument("--skip-garmin", action="store_true", help="Only rebuild summary from CSV.")
+    parser.add_argument("--skip-garmin", action="store_true",
+                        help="Only rebuild summary from the stored history. Fails when there is none; never writes it.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Fetch from Garmin but write neither CSV nor summary; print call statistics as JSON.")
     parser.add_argument("--stats-output", default=None, help="With --dry-run, write the JSON report here instead of stdout.")
@@ -193,20 +194,68 @@ KNOWN_CONFIG_KEYS = frozenset({
 })
 
 
+CONFIG_NUMBER_KEYS = ("startWeightKg", "checkpointWeightKg", "targetWeightKg", "extendedTargetWeightKg", "heightCm",
+                      "dampingGamma", "kcalToKgFactor", "etaToleranceKg")
+CONFIG_OBJECT_KEYS = ("features", "scenarioExercisePctDelta", "excludedBodyComposition")
+
+
+class ConfigFormatError(ValueError):
+    """설정을 쓸 수 없다. 메시지는 공개 로그에 그대로 나가므로 코드에 있는 키 이름만 넣고 값은 넣지 않는다."""
+
+
+def _is_config_number(value: Any) -> bool:
+    return not isinstance(value, bool) and parse_float(value) is not None
+
+
+def _check_config_values(config: dict[str, Any]) -> None:
+    """값의 형식을 확인한다. 비어 있는 값(null, "")은 없는 것으로 보고, 모르는 키는 보지 않는다."""
+    def given(source: dict[str, Any], name: str) -> bool:
+        return source.get(name) not in ("", None)
+
+    for name in CONFIG_NUMBER_KEYS:
+        if given(config, name) and not _is_config_number(config[name]):
+            raise ConfigFormatError(f"{name} must be a number")
+    window = config.get("exerciseTrendWindow")
+    if given(config, "exerciseTrendWindow"):
+        try:
+            # build_summary가 int()로 읽는다. 0은 기본값을 쓴다는 뜻으로 받아 왔다.
+            valid = _is_config_number(window) and int(window) == float(window) and int(window) >= 0
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ConfigFormatError("exerciseTrendWindow must be a whole number of days above 0")
+    dose_change = config.get("doseChangeDate")
+    if given(config, "doseChangeDate") and (not isinstance(dose_change, str) or parse_iso_date_str(dose_change) is None):
+        raise ConfigFormatError("doseChangeDate must be a YYYY-MM-DD date")
+    for name in CONFIG_OBJECT_KEYS:
+        if given(config, name) and not isinstance(config[name], dict):
+            raise ConfigFormatError(f"{name} must be an object")
+    deltas = config.get("scenarioExercisePctDelta") or {}
+    for name in ("optimistic", "conservative"):
+        if given(deltas, name) and not _is_config_number(deltas[name]):
+            raise ConfigFormatError(f"scenarioExercisePctDelta.{name} must be a number")
+    features = config.get("features") or {}
+    for name in FEATURE_DEFAULTS:
+        # "false"라는 글자는 참으로 읽혀 뜻이 뒤집힌다. 숫자 0과 1은 받아 왔으므로 그대로 받는다.
+        if given(features, name) and features[name] not in (True, False):
+            raise ConfigFormatError(f"features.{name} must be true or false")
+
+
 def validate_config(config: Any) -> dict[str, Any]:
-    """설정 JSON의 기본 형태를 확인한다. 잘못 봉인된 키 파일이나 전혀 다른 JSON을 빈 설정으로 넘기지 않는다."""
+    """설정 JSON의 형태를 확인한다. 잘못 봉인된 키 파일이나 전혀 다른 JSON을 빈 설정으로 넘기지 않는다."""
     if not isinstance(config, dict):
-        raise ValueError("config root must be an object")
+        raise ConfigFormatError("config root must be an object")
     if _vault.is_v2_envelope(config):
-        raise ValueError("config payload is still an envelope")
+        raise ConfigFormatError("config payload is still an envelope")
     scopes = config.get("scopes")
     if isinstance(scopes, dict) and (
         "_note" in config
         or any(isinstance(entry, dict) and "kid" in entry and "key" in entry for entry in scopes.values())
     ):
-        raise ValueError("config payload looks like a vault key file")
+        raise ConfigFormatError("config payload looks like a vault key file")
     if config and not (KNOWN_CONFIG_KEYS & config.keys()):
-        raise ValueError("config has no recognized garmin-weight keys")
+        raise ConfigFormatError("config has no recognized garmin-weight keys")
+    _check_config_values(config)
     return config
 
 
@@ -217,6 +266,11 @@ def load_maybe_encrypted_json(path: Path, vault_key: tuple[bytes, int] | None, *
             raise _vault.VaultEnvelopeError(f"VAULT_ME_KEY is required to read encrypted {name}")
         return _vault.decrypt_envelope(vault_key[0], raw, name=name)
     return raw
+
+
+def load_config(path: Path, vault_key: tuple[bytes, int] | None) -> dict[str, Any]:
+    """설정을 읽고(봉인돼 있으면 풀고) 확인한다. 수집과 model_audit.py가 같이 쓴다."""
+    return validate_config(load_maybe_encrypted_json(path, vault_key, name="garmin-weight/config.json"))
 
 
 def save_json(path: Path, payload: dict[str, Any]) -> None:
@@ -2431,7 +2485,10 @@ def main(argv: list[str] | None = None) -> int:
             annotate("notice", "garmin config sealed; dry-run uses default settings")
             config = {}
         else:
-            config = validate_config(load_maybe_encrypted_json(paths.config, vault_key, name="garmin-weight/config.json"))
+            config = load_config(paths.config, vault_key)
+    except ConfigFormatError as exc:
+        annotate("error", f"garmin config unreadable ({exc}); nothing written")
+        return 1
     except (_vault.VaultEnvelopeError, OSError, ValueError) as exc:
         annotate("error", f"garmin config unreadable ({type(exc).__name__}); nothing written")
         return 1
@@ -2448,12 +2505,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.skip_garmin:
+        if not paths.csv.exists() and not (paths.csv_enc is not None and paths.csv_enc.exists()):
+            # 이력 없이 만들면 빈 요약이 성공으로 나온다. 이력이 없는 첫 실행은 수집에만 있다.
+            annotate("error", "garmin history file not found; nothing written")
+            return 1
         rows = normalize_rows(existing_rows)
         summary = build_summary(rows, config, today=today_kst().isoformat())
         summary["sync"] = previous_sync  # 수집하지 않았으므로 직전 수집 기록을 그대로 둔다.
         save_maybe_encrypted_json(paths.summary, summary, vault_key, name="garmin-weight/data/summary.json")
-        if vault_key is not None and paths.csv_enc is not None:
-            write_rows_encrypted(paths.csv_enc, existing_rows, vault_key)
         LOGGER.info("rebuilt %s from %s rows", paths.summary, len(rows))
         return 0
 
@@ -2485,6 +2544,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     # 스스로 넓힌 창도 4일 이상이면 보호 병합으로 받는다.
     protect = args.protect_existing or window_days >= PROTECT_FROM_DAYS
+    # 풀지 못하는 메모 파일은 사람이 긴 수집을 시켰을 때만 새로 만든다. 공백 때문에 넓어진 창으로 덮어쓰면
+    # 창보다 오래된 메모를 아무도 모르게 잃는다.
+    rebuild_private_log = args.backfill_days >= PROTECT_FROM_DAYS
 
     try:
         client, auth = build_client(args.token_dir)
@@ -2547,7 +2609,7 @@ def main(argv: list[str] | None = None) -> int:
             write_rows(paths.csv, result.rows)
         rows = normalize_rows(result.rows)
         update_private_log(client, Path(args.private_log), date.fromisoformat(days[0]), today, log,
-                           rebuild=protect, vault_key=vault_key)
+                           rebuild=rebuild_private_log, vault_key=vault_key)
     summary = build_summary(rows, config, today=today.isoformat())
     summary["sync"] = build_sync_block(log, auth, days, previous_sync, summary["generatedAt"],
                                        kept_days=[] if failed else result.kept_rows, today=today)

@@ -43,7 +43,7 @@ def build_audit(csv_path: Path, config_path: Path, csv_enc_path: Path | None = N
     sync_garmin = _load_sync_garmin()
     source = csv_enc_path if csv_enc_path is not None and csv_enc_path.exists() else csv_path
     rows = sync_garmin.normalize_rows(sync_garmin.load_existing_rows_encrypted(csv_enc_path, csv_path, vault_key))
-    config = sync_garmin.load_maybe_encrypted_json(config_path, vault_key, name="garmin-weight/config.json")
+    config = sync_garmin.load_config(config_path, vault_key)
     summary = sync_garmin.build_summary(rows, config, detail=True)
     diagnostics = summary.get("modelDiagnostics", {})
     return {
@@ -85,6 +85,8 @@ def main(argv: list[str] | None = None) -> None:
         if not csv_path.exists() and not csv_enc_path.exists():
             raise SystemExit(f"model_audit: no daily metrics at {csv_enc_path} or {csv_path}")
         payload = build_audit(csv_path, Path(args.config), csv_enc_path, vault_key)
+    except sync_garmin.ConfigFormatError as exc:
+        raise SystemExit(f"model_audit: cannot use the config ({exc})")
     except (sync_garmin._vault.VaultEnvelopeError, sync_garmin.CsvFormatError) as exc:
         raise SystemExit(f"model_audit: cannot read the sealed data ({exc}); set VAULT_ME_KEY to the me scope key")
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"

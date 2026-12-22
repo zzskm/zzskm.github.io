@@ -145,8 +145,21 @@ class FetchResult(NamedTuple):
     content_failed: int
 
 
-def fetch_notes(client: Any, months: list[tuple[int, int]], call: Call) -> FetchResult:
-    """달마다 캘린더를 읽어 메모를 모은다. 목록에는 내용이 없어 메모마다 한 번 더 받는다(probe 2026-12-03)."""
+def _note_month(note: Any) -> tuple[int, int] | None:
+    try:
+        return int(note["date"][:4]), int(note["date"][5:7])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def fetch_notes(client: Any, months: list[tuple[int, int]], call: Call,
+                previous: list[dict[str, Any]] | None = None) -> FetchResult:
+    """달마다 캘린더를 읽어 메모를 모은다. 목록에는 내용이 없어 메모마다 한 번 더 받는다(probe 2026-12-03).
+
+    previous(앞 파일의 메모)에 메모가 있던 달인데 목록이 통째로 비었거나 없으면 일시적인 빈 응답으로 보고 그 달을
+    실패로 센다. 다른 항목은 왔는데 메모만 없으면 사용자가 지운 것이므로 읽은 달이다.
+    """
+    months_with_notes = {_note_month(note) for note in previous or []}
     notes: dict[int, dict[str, Any]] = {}
     months_ok: set[tuple[int, int]] = set()
     months_failed = content_failed = 0
@@ -156,12 +169,17 @@ def fetch_notes(client: Any, months: list[tuple[int, int]], call: Call) -> Fetch
         if status == "failed":
             months_failed += 1
             continue
-        months_ok.add((year, month))
         items = value.get("calendarItems") if isinstance(value, dict) else None
-        for item in items if isinstance(items, list) else []:
+        if not isinstance(items, list):
+            items = []
+        if not items and (year, month) in months_with_notes:
+            months_failed += 1
+            continue
+        months_ok.add((year, month))
+        for item in items:
             note = _note_from_item(item) if isinstance(item, dict) else None
             # 앞뒤 달의 날이 목록에 섞여 올 수 있다. 그 날은 그 달을 읽을 때 센다.
-            if note is not None and (int(note["date"][:4]), int(note["date"][5:7])) == (year, month):
+            if note is not None and _note_month(note) == (year, month):
                 notes[note["id"]] = note
     for note in notes.values():
         path = f"/calendar-service/note/{note['id']}"
@@ -180,11 +198,8 @@ def merge_notes(previous: list[dict[str, Any]], fetched: FetchResult) -> list[di
     previous_by_id = {n.get("id"): n for n in previous if isinstance(n, dict)}
     merged: dict[int, dict[str, Any]] = {}
     for note in previous_by_id.values():
-        try:
-            month = (int(note["date"][:4]), int(note["date"][5:7]))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if month not in fetched.months_ok:
+        month = _note_month(note)
+        if month is not None and month not in fetched.months_ok:
             merged[note["id"]] = note
     for note_id, note in fetched.notes.items():
         if note["content"] is None:
@@ -194,30 +209,36 @@ def merge_notes(previous: list[dict[str, Any]], fetched: FetchResult) -> list[di
     return sorted(merged.values(), key=lambda n: (n["date"], n["id"]))
 
 
+def _read_status(fetched: FetchResult, complete: str) -> str:
+    """빠짐없이 읽었으면 complete, 못 읽은 달이나 내용이 있으면 partial."""
+    return complete if fetched.months_failed == 0 and fetched.content_failed == 0 else "partial"
+
+
 def update(path: Path, passphrase: str, client: Any, months: list[tuple[int, int]], call: Call,
            rebuild_on_bad_file: bool = False) -> str:
-    """파일을 고친다. 돌려주는 상태: updated, unchanged, failed, unreadable. 상태에는 개수나 날짜를 넣지 않는다."""
+    """파일을 고친다. 돌려주는 상태: updated, unchanged, partial, failed, unreadable. 상태에는 개수나 날짜를 넣지 않는다."""
     previous: dict[str, Any] | None = None
     if path.exists():
         try:
             previous = decrypt(json.loads(path.read_text(encoding="utf-8")), passphrase)
         except (PrivateLogError, ValueError):
             # 키가 바뀌었거나 파일이 상했다. 보통 실행은 지난 기록을 잃지 않게 손대지 않는다.
-            # backfill(긴 창)이면 받은 달로 새로 만든다: 키를 바꾼 뒤 기록을 다시 쌓는 길이다.
+            # 사람이 시킨 backfill(긴 창)이면 받은 달로 새로 만든다: 키를 바꾼 뒤 기록을 다시 쌓는 길이다.
             if not rebuild_on_bad_file:
                 return "unreadable"
-    fetched = fetch_notes(client, months, call)
+    previous_notes = previous["notes"] if previous else []
+    fetched = fetch_notes(client, months, call, previous_notes)
     if not fetched.months_ok:
         return "failed"
-    notes = merge_notes(previous["notes"] if previous else [], fetched)
+    notes = merge_notes(previous_notes, fetched)
     payload = {"v": FORMAT_VERSION, "notes": notes}
     if previous is not None and serialize_payload(previous) == serialize_payload(payload):
-        return "unchanged"
+        return _read_status(fetched, "unchanged")
     if previous is None and not notes and not path.exists():
-        return "unchanged"  # 메모가 없으면 빈 파일을 만들지 않는다
+        return _read_status(fetched, "unchanged")  # 메모가 없으면 빈 파일을 만들지 않는다
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(encrypt(payload, passphrase), indent=1) + "\n", encoding="utf-8")
-    return "updated" if fetched.months_failed == 0 and fetched.content_failed == 0 else "partial"
+    return _read_status(fetched, "updated")
 
 
 def update_vault(path: Path, key_bytes: bytes, kid: int, client: Any, months: list[tuple[int, int]], call: Call,
@@ -241,16 +262,17 @@ def update_vault(path: Path, key_bytes: bytes, kid: int, client: Any, months: li
         except (PrivateLogError, _vault.VaultEnvelopeError, ValueError):
             if not rebuild_on_bad_file:
                 return "unreadable"
-    fetched = fetch_notes(client, months, call)
+    previous_notes = previous["notes"] if previous else []
+    fetched = fetch_notes(client, months, call, previous_notes)
     if not fetched.months_ok:
         return "failed"
-    notes = merge_notes(previous["notes"] if previous else [], fetched)
+    notes = merge_notes(previous_notes, fetched)
     payload = {"v": FORMAT_VERSION, "notes": notes}
     if not was_v1 and previous is not None and serialize_payload(previous) == serialize_payload(payload):
-        return "unchanged"
+        return _read_status(fetched, "unchanged")
     if previous is None and not notes and not path.exists():
-        return "unchanged"
+        return _read_status(fetched, "unchanged")
     path.parent.mkdir(parents=True, exist_ok=True)
     envelope = _vault.encrypt_envelope(key_bytes, scope=scope, kid=kid, name=name, payload=payload)
     path.write_text(json.dumps(envelope, indent=1) + "\n", encoding="utf-8")
-    return "updated" if fetched.months_failed == 0 and fetched.content_failed == 0 else "partial"
+    return _read_status(fetched, "updated")

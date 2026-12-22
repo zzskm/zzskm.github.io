@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import csv
 import importlib.util
@@ -805,6 +806,89 @@ class MainTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(self.previous_sync, json.loads(self.summary.read_text(encoding="utf-8"))["sync"])
 
+    def test_skip_garmin_without_history_fails_and_writes_nothing(self) -> None:
+        self.csv.unlink()
+        before = {path.name: path.read_bytes() for path in self.tmp.iterdir()}
+        key = {"VAULT_ME_KEY": base64.b64encode(bytes(range(32))).decode("ascii")}
+        for env in ({}, key):
+            with self.subTest(sealed=bool(env)), mock.patch.dict(sync_garmin.os.environ, env):
+                code, out = self.run_main(None, "--skip-garmin")
+                self.assertEqual(1, code)
+                self.assertEqual("::error::garmin history file not found; nothing written\n", out)
+                self.assertEqual(before, {path.name: path.read_bytes() for path in self.tmp.iterdir()})
+
+    def test_first_collection_without_history_still_creates_it(self) -> None:
+        self.csv.unlink()
+        code, _ = self.run_main(FakeGarmin())
+        self.assertEqual(0, code)
+        self.assertEqual(["2026-11-22", "2026-11-23", DAY], self.csv_days())
+
+    def test_skip_garmin_does_not_reseal_the_history(self) -> None:
+        self.seal_config_and_csv()
+        sealed = self.csv.with_suffix(".enc.json")
+        before = sealed.read_bytes()
+        with mock.patch.dict(sync_garmin.os.environ, {"VAULT_ME_KEY": base64.b64encode(bytes(range(32))).decode("ascii")}):
+            code, out = self.run_main(None, "--skip-garmin")
+        self.assertEqual(0, code, out)
+        self.assertEqual(before, sealed.read_bytes())
+        self.assertTrue(sync_garmin._vault.is_v2_envelope(json.loads(self.summary.read_text(encoding="utf-8"))))
+
+    def test_only_a_requested_long_run_rebuilds_an_unreadable_private_log(self) -> None:
+        """공백 때문에 저절로 넓어진 창은 보호 병합만 켠다. 풀지 못하는 메모 파일은 backfill을 시켰을 때만 새로 만든다."""
+        self.seal_config_and_csv()
+        history = self.csv.with_suffix(".enc.json").read_bytes()
+        path = self.tmp / "private.enc.json"
+        new_key, vault = bytes(range(32)), sync_garmin._vault
+        name = "garmin-weight/data/private.enc.json"
+        old = json.dumps(vault.encrypt_envelope(bytes(range(1, 33)), scope="me", kid=1, name=name,
+                                                payload={"v": 1, "notes": []}))
+
+        class Calendar(FakeGarmin):
+            def connectapi(self, path):
+                if "/note/" in path:
+                    return {"noteName": "title", "content": "text"}
+                return {"calendarItems": [{"itemType": "note", "id": 5, "date": "2026-11-20", "title": "title"}]}
+
+        # (인자, 오늘, 새로 만드는가). 이력은 2026-11-24에서 끝난다.
+        cases = (
+            ((), "2026-11-25", False),
+            ((), "2026-11-30", False),  # 창이 7일로 넓어진다
+            (("--protect-existing",), "2026-11-25", False),
+            (("--backfill-days", "4"), "2026-11-25", True),
+            (("--backfill-days", "30"), "2026-11-30", True),  # 키를 바꾼 뒤 메모를 다시 쌓는 길
+            (("--backfill-days", "4"), "2026-11-30", True),  # 시킨 실행이 공백 때문에 더 넓어진 경우
+        )
+        env = {"VAULT_ME_KEY": base64.b64encode(new_key).decode("ascii")}
+        for args, today, rebuilt in cases:
+            with self.subTest(args=args, today=today), mock.patch.dict(sync_garmin.os.environ, env):
+                self.csv.with_suffix(".enc.json").write_bytes(history)
+                path.write_text(old, encoding="utf-8")
+                code, out, _ = self.run_args(*args, "--private-log", str(path), client=Calendar(), today=today)
+                self.assertEqual(0, code, out)
+                if args or today == "2026-11-30":
+                    self.assertIn("garmin protect=on", out)
+                if rebuilt:
+                    self.assertIn("::notice::garmin private log updated\n", out)
+                    notes = vault.decrypt_envelope(new_key, json.loads(path.read_text(encoding="utf-8")), name=name)["notes"]
+                    self.assertEqual([5], [note["id"] for note in notes])
+                else:
+                    self.assertIn("::warning::garmin private log unreadable\n", out)
+                    self.assertEqual(old, path.read_text(encoding="utf-8"))
+
+    def test_widened_window_still_creates_a_missing_private_log(self) -> None:
+        class Calendar(FakeGarmin):
+            def connectapi(self, path):
+                return {"noteName": "t", "content": "c"} if "/note/" in path else \
+                    {"calendarItems": [{"itemType": "note", "id": 5, "date": "2026-11-20", "title": "t"}]}
+
+        self.seal_config_and_csv()
+        path = self.tmp / "private.enc.json"
+        with mock.patch.dict(sync_garmin.os.environ, {"VAULT_ME_KEY": base64.b64encode(bytes(range(32))).decode("ascii")}):
+            code, out, _ = self.run_args("--private-log", str(path), client=Calendar(), today="2026-11-30")
+        self.assertEqual(0, code, out)
+        self.assertIn("::notice::garmin private log updated\n", out)
+        self.assertTrue(path.is_file())
+
     def seal_config_and_csv(self) -> None:
         """설정과 이력을 일회용 키로 봉인하고 평문 CSV를 지운다(운영 저장소의 모양)."""
         vault = sync_garmin._vault
@@ -847,15 +931,56 @@ class MainTests(unittest.TestCase):
             "v": 1,
             "scopes": {"me": {"kid": 1, "key": SECRET}, "family": {"kid": 1, "key": "other"}},
         }
-        for bad in (keyfile_payload, {"unrelated": True}):
+        cases = ((keyfile_payload, "config payload looks like a vault key file"),
+                 ({"unrelated": True}, "config has no recognized garmin-weight keys"))
+        for bad, message in cases:
             with self.subTest(keys=sorted(bad)):
                 self.config.write_text(json.dumps(bad), encoding="utf-8")
                 code, out = self.run_main(None, "--skip-garmin")
                 self.assertEqual(1, code)
-                self.assertIn("garmin config unreadable (ValueError)", out)
+                self.assertEqual(f"::error::garmin config unreadable ({message}); nothing written\n", out)
                 self.assertNotIn(SECRET, out)
                 self.assertEqual(summary_before, self.summary.read_text(encoding="utf-8"))
         self.assertEqual({}, sync_garmin.validate_config({}))
+
+    def test_malformed_config_values_name_the_key_but_not_the_value(self) -> None:
+        summary_before = self.summary.read_text(encoding="utf-8")
+        number, whole, day, table = "must be a number", "must be a whole number of days above 0", \
+            "must be a YYYY-MM-DD date", "must be an object"
+        cases = [({name: bad}, f"{name} {number}")
+                 for name in ("startWeightKg", "checkpointWeightKg", "targetWeightKg", "extendedTargetWeightKg", "heightCm",
+                              "dampingGamma", "kcalToKgFactor", "etaToleranceKg")
+                 for bad in (SECRET, True, [1], {"a": 1})]
+        cases += [({"exerciseTrendWindow": bad}, f"exerciseTrendWindow {whole}") for bad in (SECRET, "28.5", 28.5, -7, True, [28])]
+        cases += [({"doseChangeDate": bad}, f"doseChangeDate {day}") for bad in (SECRET, 20311301, "2031-02-31", ["2031-02-01"])]
+        cases += [({name: bad}, f"{name} {table}")
+                  for name in ("features", "scenarioExercisePctDelta", "excludedBodyComposition") for bad in (SECRET, 0.3, ["x"])]
+        cases += [
+            ({"scenarioExercisePctDelta": {"optimistic": SECRET}}, f"scenarioExercisePctDelta.optimistic {number}"),
+            ({"features": {"ratioDampingForecast": "false"}}, "features.ratioDampingForecast must be true or false"),
+        ]
+        for bad, message in cases:
+            with self.subTest(message=message, bad=str(bad)[:60]):
+                self.config.write_text(json.dumps({"targetWeightKg": 78, **bad}), encoding="utf-8")
+                code, out = self.run_main(None, "--skip-garmin")
+                self.assertEqual((1, f"::error::garmin config unreadable ({message}); nothing written\n"), (code, out))
+                self.assertEqual(summary_before, self.summary.read_text(encoding="utf-8"))
+
+    def test_config_forms_that_worked_before_are_still_accepted(self) -> None:
+        """멀쩡히 돌던 설정을 새 검사가 막지 않는다: 빈 값, 숫자 문자열, 모르는 키, 틀린 제외 날짜."""
+        for config in (
+            {"targetWeightKg": 78, "checkpointWeightKg": None, "startWeightKg": "", "heightCm": "170.5"},
+            {"targetWeightKg": 78, "exerciseTrendWindow": "28", "doseChangeDate": "", "etaToleranceKg": 0},
+            {"targetWeightKg": 78, "exerciseTrendWindow": 0, "features": None, "scenarioExercisePctDelta": None},
+            {"targetWeightKg": 78, "exerciseTrendWindow": 28.0, "doseChangeDate": " 2031-02-01 ", "displayName": 5},
+            {"targetWeightKg": 78, "features": {"trainingEndpoints": False, "ratioDampingForecast": 1, "later": "x"},
+             "scenarioExercisePctDelta": {"optimistic": 0.2, "conservative": None}, "unknown": [1],
+             "excludedBodyComposition": {"2031-01-02": "다른 체중계", "not-a-date": None}},
+        ):
+            with self.subTest(config=config):
+                self.assertIs(config, sync_garmin.validate_config(config))
+                self.config.write_text(json.dumps(config), encoding="utf-8")
+                self.assertEqual(0, self.run_main(None, "--skip-garmin")[0])
 
     def test_dry_run_writes_nothing_and_reports_counts_and_shapes(self) -> None:
         csv_before = self.csv.read_text(encoding="utf-8")
