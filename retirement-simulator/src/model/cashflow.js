@@ -1,5 +1,6 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
+import { effectiveHousing } from "./effectiveInput.js";
 import { netToGrossAnnual } from "./taxation.js";
 import { autoPensionStartAge, pensionClaimFactor, simEndAgeFor, estimatedPensionMonthlyFor } from "./pension.js";
 
@@ -131,22 +132,23 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let financialInvestments = input.investmentBalance;   // 투자성 (DC/IRP·주식·ETF, 스트레스 적용)
 
   // ── 주거 모드 초기화 (cascade로 변경 가능 — mutable 로컬 변수) ──
-  let simHousingMode = input.housingMode ?? "own";
+  const housing = effectiveHousing(input);   // 다른 주거 형태용으로 남겨 둔 값은 여기서 걸러진다
+  let simHousingMode = housing.housingMode;
   const isOwn    = () => simHousingMode === "own";
   const isRent   = () => simHousingMode === "monthly_rent";
   const isJeonse = () => simHousingMode === "jeonse";
 
-  let house    = isOwn() ? input.housePrice : 0;
+  let house    = housing.housePrice;
   // 주택대출: 금리·원리금은 명목 기준(월 원리금 고정 → 물가가 오르면 실질 부담은 줄어듦). 명목 잔액을 추적하고 실질로 환산해 보고
-  let mortgageNom = isOwn() && input.hasMortgage ? input.mortgageBalance : 0;
+  let mortgageNom = housing.mortgageBalance;
   let mortgage    = mortgageNom;   // 실질 잔액 (연말 기준)
   const mortgagePriority = input.mortgagePriority ?? 'surplus';
   const allowAutoHousingConversion = input.allowAutoHousingConversion === true;
 
   // 주거비 (현재가치 기준 real)
   let curMaintenance = input.housingMaintenance ?? 0;   // 만/월
-  let curMonthlyRent = input.monthlyRent ?? 0;          // 만/월
-  let curDeposit     = input.deposit ?? 0;              // 만원 (보증금)
+  let curMonthlyRent = housing.monthlyRent;         // 만/월
+  let curDeposit     = housing.deposit;           // 만원 (보증금)
 
   // 주거비 인플레이션 파라미터
   const hInfl    = assumptions.housingInflation;
@@ -243,9 +245,9 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const childAnnual = isAnyoneAlive ? childCostYearly(input, year, assumptions) : 0;
 
     // ── 대출 상환 (자가 모드만) — 명목 금리로 이자 부과 후 명목 고정 원리금 상환, 실질로 환산 ──
-    if (isOwn() && input.hasMortgage && mortgageNom > 0) mortgageNom *= (1 + (input.mortgageRate ?? 4) / 100);
-    const mortgagePaidNom = (isOwn() && input.hasMortgage)
-      ? Math.min(mortgageNom, input.monthlyMortgagePayment * 12) : 0;
+    if (isOwn() && housing.hasMortgage && mortgageNom > 0) mortgageNom *= (1 + (input.mortgageRate ?? 4) / 100);
+    const mortgagePaidNom = (isOwn() && housing.hasMortgage)
+      ? Math.min(mortgageNom, housing.monthlyMortgagePayment * 12) : 0;
     mortgageNom = Math.max(0, mortgageNom - mortgagePaidNom);
     const mortgagePaid = mortgagePaidNom / Math.pow(1 + inflRate, t);        // 해당 연도 실질 상환액
     mortgage = mortgageNom / Math.pow(1 + inflRate, t + 1);                  // 연말 실질 잔액 (house와 동일 시점)
@@ -289,16 +291,16 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const spouseOwnNpAnnual = spouseIsPension ? spouseNpMonthly * 12 : 0;
     let healthInsAnnual = 0;
     if (input.applyHealthInsurance) {
-      const housing = { houseValue: house, deposit: curDeposit, monthlyRent: isRent() ? curMonthlyRent : 0 };
+      const property = { houseValue: house, deposit: curDeposit, monthlyRent: isRent() ? curMonthlyRent : 0 };
       if (selfIsRetired) {
         healthInsAnnual = healthInsuranceYearly({
-          ...housing,
+          ...property,
           earnedIncome: bridgeSideAnnual,
           pensionIncome: selfOwnNpAnnual + (spouseIsWorking ? 0 : spouseOwnNpAnnual),
           spouseEmployed: spouseIsWorking,
         }, assumptions);
       } else if (!selfAlive && spouseAlive && !spouseIsWorking) {
-        healthInsAnnual = healthInsuranceYearly({ ...housing, pensionIncome: spouseOwnNpAnnual }, assumptions);
+        healthInsAnnual = healthInsuranceYearly({ ...property, pensionIncome: spouseOwnNpAnnual }, assumptions);
       }
     }
 
@@ -319,7 +321,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     }
 
     // ── 수동 다운사이징 (자가 모드만) ──
-    if (!downsizeDone && isOwn() && input.downsizeEnabled && age === input.downsizeAge) {
+    if (!downsizeDone && isOwn() && housing.downsizeEnabled && age === input.downsizeAge) {
       const liquidated = house * (1 - input.downsizeRatio);
       financialSavings += liquidated;
       house = house * input.downsizeRatio;

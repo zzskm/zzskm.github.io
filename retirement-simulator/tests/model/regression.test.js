@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { KR_DEFAULTS } from '../../src/model/defaults.js';
 import { CURRENT_YEAR } from '../../src/model/assumptions.js';
+import { effectiveHousing } from '../../src/model/effectiveInput.js';
 import { normalizeInput } from '../../src/state/migration.js';
 import { calculateScenario, healthInsuranceYearly } from '../../src/model/cashflow.js';
 import { runScenarioBand } from '../../src/model/scenarios.js';
@@ -48,7 +49,9 @@ for (const [idx,patch] of fixtures.entries()) {
   const legacyInput=legacy.normalizeInput(legacyPlan(patch));
   const input=normalizeInput({...legacyPlan(patch),mortgagePriority:'scheduled',allowAutoHousingConversion:true});
   const {mortgagePriority,allowAutoHousingConversion,asOfYear,...legacyShape}=input;
-  assert.deepEqual(legacyShape,legacyInput);
+  // A4: stored values now survive a housing type change; the calculated view still matches legacy.
+  const {hasMortgage:_,...housing}=effectiveHousing(input);
+  assert.deepEqual({...legacyShape,...housing},legacyInput);
   assertLegacyParity(input,legacyInput,CHANGED[idx]);
   assert.ok(calculateScenario(input).yearlyAssetFlow.every(r=>Object.values(r).every(v=>typeof v!=='number'||Number.isFinite(v))));
  });

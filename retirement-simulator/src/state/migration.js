@@ -87,17 +87,8 @@ function normalizeInput(raw = {}) {
   // 단순히 기존 값을 그대로 쓰되, 하위 호환성 이슈 최소화를 위해 정상 범위로 클램핑
   // (실질 3.5% → 명목 3.5%는 약간 낮지만 사용자가 다시 설정할 것)
 
-  const isOwn = input.housingMode === "own";
-  const normalized = {
-    ...input,
-    housePrice:            isOwn ? input.housePrice : 0,
-    mortgageBalance:       isOwn && input.hasMortgage ? input.mortgageBalance : 0,
-    monthlyMortgagePayment: isOwn && input.hasMortgage ? input.monthlyMortgagePayment : 0,
-    downsizeEnabled:       isOwn ? input.downsizeEnabled : false,
-    // 자가 아닌 모드에서 자가 전용 필드 무효화
-    deposit:               isOwn ? 0 : input.deposit,
-    monthlyRent:           input.housingMode === "monthly_rent" ? input.monthlyRent : 0,
-  };
+  // 지금 주거 형태에 쓰지 않는 값도 지우지 않는다. 계산할 때 effectiveHousing이 골라 쓴다.
+  const normalized = { ...input };
   // 레거시 필드 정리
   delete normalized.hasHouse;
   delete normalized.lifeExpectancy;

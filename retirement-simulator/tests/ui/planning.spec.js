@@ -224,3 +224,13 @@ test('a plan saved in 2026 moves its ages once in later years and asks for new b
   await inputPanel(page);await expect(page.locator('[data-birth-year-for="currentAge"]')).toContainText('1986년생');
  }
 });
+
+test('switching the housing type and back keeps the home price and loan',async({page})=>{
+ await page.goto('/retirement-simulator/');
+ const tab=page.getByRole('tab',{name:'입력',exact:true});if(await tab.isVisible())await tab.click();
+ const mode=page.getByLabel('주거 형태',{exact:true});
+ await mode.selectOption('jeonse');await expect(page.getByLabel('보증금',{exact:true})).toBeVisible();
+ await mode.selectOption('own');
+ await expect(page.getByLabel('주택 평가액',{exact:true})).toHaveValue(String(KR_DEFAULTS.housePrice));
+ await expect(page.getByLabel('대출 잔액',{exact:true})).toHaveValue(String(KR_DEFAULTS.mortgageBalance));
+});
