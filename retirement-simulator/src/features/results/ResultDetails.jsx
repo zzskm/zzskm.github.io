@@ -67,7 +67,7 @@ function notes(input, result) {
     list.push(`퇴직 후 대출은 ${how}. ${paid === undefined ? "계획 기간 안에 다 갚지 못합니다." : paid <= retirementStartAge(input) ? "퇴직할 때는 대출이 남지 않습니다." : `${paid}세에 다 갚습니다.`}`);
   }
   if (input.housingMode === "own") list.push(input.allowAutoHousingConversion === true
-    ? "금융자산이 부족하면 집을 팔고 전세·월세로 옮긴다고 봅니다. 그럴 생각이 없으면 고급 주거 설정에서 끄세요."
+    ? "금융자산이 부족하면 집을 팔고 전세·월세로 옮긴다고 봅니다. 그럴 생각이 없으면 집과 대출의 세부 설정에서 끄세요."
     : "집은 자동으로 팔지 않습니다. 직접 고른 집 축소와 주택연금만 반영합니다.");
   list.push("대출은 고정 금리로 1년 단위로 계산하고 중도상환수수료는 넣지 않았습니다. 연금계좌의 출금 가능 나이와 인출 세금도 따로 나누지 않습니다.");
   return list;

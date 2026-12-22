@@ -7,7 +7,7 @@ function birthYearForAge(age, year = CURRENT_YEAR) {
 
 function birthYearLabel(age, year = CURRENT_YEAR) {
   const birthYear = birthYearForAge(age, year);
-  return birthYear === null ? '' : `${birthYear}년생 · ${year}년 − 나이 (생일 미반영)`;
+  return birthYear === null ? '' : `${birthYear}년생 (생일 미반영)`;
 }
 
 export { birthYearForAge, birthYearLabel };

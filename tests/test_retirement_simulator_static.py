@@ -37,8 +37,9 @@ def test_accessibility_and_sections():
     for file, label in charts.items():
         assert f'aria-label="{label}"' in (SRC / f'features/results/{file}.jsx').read_text()
     assert 'role="tablist"' in code
-    assert '<Section title="가구"' in code
-    assert '<Section title="주거"' in code
+    panel = (SRC / 'features/inputs/InputPanel.jsx').read_text()
+    for title in ['나와 가족', '버는 돈', '쓰는 돈', '가진 돈', '집과 대출', '물가와 시장 충격']:
+        assert f'<Section title="{title}"' in panel
     for file in ['features/wizard/SetupWizard.jsx', 'components/Modal.jsx']:
         assert 'aria-modal="true"' in (SRC / file).read_text()
 

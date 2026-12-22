@@ -29,3 +29,7 @@
   button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
   .numeric-field input[type="range"] { min-height: 24px; }
   @media (max-width: 640px) { input[type="text"], select { font-size: 16px; } }
+  progress { -webkit-appearance: none; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: #e2e8f0; }
+  progress::-webkit-progress-bar { background: #e2e8f0; }
+  progress::-webkit-progress-value { background: #0f172a; }
+  progress::-moz-progress-bar { background: #0f172a; }

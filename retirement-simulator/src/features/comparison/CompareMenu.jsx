@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
+import { usePopover } from "../../components/hooks.js";
 import { SCENARIO_COLORS } from "../../model/defaults.js";
 import { isAlreadyRetired } from "../../model/effectiveInput.js";
 import { availableExplorePresets } from "./presets.js";
@@ -7,24 +8,7 @@ const MENU_WIDTH = 288;
 
 // 탭 옆의 +. 여기와 '조정해 보기'에서만 비교 계획을 만든다
 export function CompareMenu({ input, scenarios, nextRetireAge, activePresetId, onAddRetirement, onCopy, onPreset, onClearPreset }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef(null), trigger = useRef(null);
-  useEffect(() => {
-    if (!open) return;
-    const outside = e => { if (!root.current?.contains(e.target)) setOpen(false); };
-    const escape = e => { if (e.key === "Escape") { setOpen(false); trigger.current?.focus(); } };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [open]);
-  // 버튼이 화면 어디에 있든 메뉴가 양쪽으로 잘리지 않게 왼쪽 끝을 맞춘다
-  const [left, setLeft] = useState(0);
-  const toggle = () => {
-    const width = Math.min(MENU_WIDTH, window.innerWidth - 32);
-    setLeft(Math.min(0, window.innerWidth - 16 - width - root.current.getBoundingClientRect().left));
-    setOpen(v => !v);
-  };
-  const run = action => () => { action(); setOpen(false); trigger.current?.focus(); };
+  const { open, left, root, trigger, toggle, run } = usePopover(MENU_WIDTH);
   const limit = SCENARIO_COLORS.length;
   const full = scenarios.length >= limit;
   // 묶음 비교는 앞서 만든 묶음을 바꿔 넣으므로, 직접 만든 계획만 센다

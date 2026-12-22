@@ -54,7 +54,6 @@ function saveScenarios(scenarios, activeId, storage) {
   } catch { return false; }
 }
 
-const ADV_KEY = "retirement-sim-advanced";
 const VERSION_KEY = "retirement-sim-assumptions-version";
 const WIZARD_KEY = "retirement-sim-wizard-seen";
 const AUTO_NAME_RE = /^퇴직 \d+세$/;   // 자동 생성 이름만 퇴직 나이 변경 시 따라 바뀐다 (사용자가 붙인 이름은 보존)
@@ -68,4 +67,4 @@ function writeFlag(key, value) {
 
 // 시나리오 이름 인라인 편집 (Esc 취소 / Enter·포커스 이탈 확정)
 
-export { LS_KEY, LEGACY_LS_KEYS, uid, makeScenario, loadInitial, saveScenarios, ADV_KEY, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag };
+export { LS_KEY, LEGACY_LS_KEYS, uid, makeScenario, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag };

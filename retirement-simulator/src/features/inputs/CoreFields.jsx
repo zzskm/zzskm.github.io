@@ -1,0 +1,131 @@
+import React from "react";
+import { UI_RANGES } from "../../model/defaults.js";
+import { CURRENT_YEAR, ASSUMPTIONS } from "../../model/assumptions.js";
+import { estimatedPensionMonthlyFor } from "../../model/pension.js";
+import { isAlreadyRetired, retirementStartAge } from "../../model/effectiveInput.js";
+import { NumericField, SalaryInput } from "../../components/NumericField.jsx";
+import { Toggle } from "../../components/Section.jsx";
+import { resizeChildren, monthlyBudget } from "../../components/quickEntry.js";
+import { fmt만원 } from "../../utils/formatting.js";
+
+// 입력 화면과 빠른 설정이 함께 쓰는 기본 항목. onChange(키)(값) 하나로 바꾼다.
+export const Num = ({ k, label, input, onChange, ...props }) =>
+  <NumericField fieldKey={k} label={label} value={input[k]} {...UI_RANGES[k]} onChange={onChange(k)} {...props} />;
+const eok = v => v >= 10000 ? fmt만원(v) : null;   // 1억이 넘을 때만 읽기 쉬운 단위로 한 번 더 보여준다
+export const Note = ({ children }) => <p className="mb-3 text-[13px] leading-snug text-slate-600">{children}</p>;
+export const Pair = ({ children }) => <div className="grid grid-cols-2 gap-x-3 items-start">{children}</div>;
+export function Choice({ label, value, options, onChange }) {
+  return (
+    <label className="mb-3 flex items-center justify-between gap-2 text-sm text-slate-700">
+      <span className="min-w-0">{label}</span>
+      <select aria-label={label} value={value} onChange={e => onChange(e.target.value)} className="border border-slate-300 rounded-md px-2 py-2 bg-white max-w-[65%]">
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </label>
+  );
+}
+
+export function FamilyFields({ input, onChange }) {
+  const f = { input, onChange };
+  const setChildren = onChange("children");
+  return <>
+    <Pair>
+      <Num k="currentAge" label="현재 나이" {...f} />
+      <Num k="retireAge" label="퇴직 나이" {...f} />
+    </Pair>
+    <Note>{isAlreadyRetired(input)
+      ? "이미 은퇴한 계획으로 계산합니다. 받은 퇴직금은 가진 돈에 넣어 주세요."
+      : "이미 은퇴했다면 실제로 퇴직한 나이를 넣으세요."}</Note>
+    <Toggle label="배우자 있음" value={input.spouseEnabled} onChange={onChange("spouseEnabled")} />
+    {input.spouseEnabled && <Pair>
+      <Num k="spouseCurrentAge" label="배우자 현재 나이" {...f} />
+      <Num k="spouseRetireAge" label="배우자 퇴직 나이" {...f} />
+    </Pair>}
+    <Choice label="자녀 수" value={input.children.length} options={[0, 1, 2, 3, 4, 5].map(n => [n, `${n}명`])}
+      onChange={n => setChildren(resizeChildren(input.children, n))} />
+    {input.children.length > 0 && <Pair>
+      {input.children.map((child, n) => <NumericField key={child.id} label={`자녀 ${n + 1} 출생연도`} value={child.birthYear} min={1900} max={CURRENT_YEAR} unit="년"
+        onChange={birthYear => setChildren(input.children.map((c, j) => j === n ? { ...c, birthYear } : c))} />)}
+    </Pair>}
+    {input.children.some(c => c.birthYear === CURRENT_YEAR) && <Note>새로 넣은 자녀는 올해 태어난 것으로 시작합니다. 실제 출생연도로 고쳐 주세요.</Note>}
+  </>;
+}
+
+const PERSON = { self: "본인", spouse: "배우자" };
+export function PensionFields({ person, input, onChange }) {
+  const mode = `${person}NpInputMode`, name = `${PERSON[person]} 국민연금`;
+  return <>
+    <Choice label={name} value={input[mode]} options={[["auto", "추정"], ["manual", "직접 입력"]]} onChange={onChange(mode)} />
+    {input[mode] === "manual"
+      ? <Num k={`${person}NpManualMonthly`} label={`${PERSON[person]} 예상 국민연금`} input={input} onChange={onChange} hint="오늘 가치 금액을 넣어 주세요." />
+      : <Note>{(input[`${person}CurrentSalary`] ?? 0) > 0
+          ? `월 약 ${Math.round(estimatedPensionMonthlyFor(input, person))}만원으로 추정했습니다. 공단의 예상연금 금액을 직접 넣으면 더 정확합니다.`
+          : "소득이 0이면 0원으로 추정합니다. 가입한 적이 있으면 직접 넣어 주세요."}</Note>}
+  </>;
+}
+
+export function IncomeFields({ input, onChange }) {
+  const salary = person => <SalaryInput name={PERSON[person]} netAnnual={input[`${person}CurrentSalary`]} basis={input[`${person}SalaryBasis`] ?? "gross"}
+    onChangeNet={onChange(`${person}CurrentSalary`)} onChangeBasis={onChange(`${person}SalaryBasis`)} />;
+  return <>
+    {salary("self")}
+    {isAlreadyRetired(input) && <Note>은퇴한 뒤에는 본인 소득을 국민연금 추정에만 씁니다. 퇴직 전 금액을 넣어 주세요.</Note>}
+    {input.spouseEnabled && salary("spouse")}
+    <PensionFields person="self" input={input} onChange={onChange} />
+  </>;
+}
+
+export function SpendingFields({ input, onChange }) {
+  const f = { input, onChange }, retired = isAlreadyRetired(input);
+  const gap = retirementStartAge(input) < input.selfPensionStartAge;
+  return <>
+    <Note>대출·월세·관리비·자녀비는 따로 더하니 빼고 넣으세요. 차량, 여행, 경조사처럼 가끔 쓰는 돈은 넣으세요.</Note>
+    {!retired && <>
+      <Num k="workingLivingCost" label="지금 월 생활비" {...f} hint="50세 전 의료비도 넣으세요." />
+      <Budget input={input} />
+    </>}
+    {gap && <Num k="bridgeLivingCost" label="퇴직 후 연금 받기 전 월 생활비" {...f} />}
+    <Num k="retirementLivingCost" label="연금 받는 동안 월 생활비" {...f}
+      hint={input.lateLifeSpendingCut > 0 ? `${ASSUMPTIONS.lifeCycle.lateLifeAge}세부터는 ${input.lateLifeSpendingCut}% 줄인다고 봅니다. 세부 설정에서 바꿀 수 있습니다.` : undefined} />
+  </>;
+}
+
+// 생활비를 잘못 넣었는지 스스로 알아볼 수 있게 한 달 수입과 맞춰 본다
+function Budget({ input }) {
+  const { living, children, housing, total, income, left } = monthlyBudget(input);
+  const won = n => `${Math.round(n).toLocaleString()}만`;
+  return (
+    <p data-monthly-budget className="mb-3 rounded-md bg-slate-50 border border-slate-200 p-2.5 text-[13px] leading-snug text-slate-700">
+      지금 한 달에 약 <b>{won(total)}원</b>을 씁니다 (생활비 {won(living)}{children > 0 ? ` + 자녀 ${won(children)}` : ""}{housing > 0 ? ` + 집·대출 ${won(housing)}` : ""}).{" "}
+      {left >= 0
+        ? <>세후 소득 {won(income)}원에서 남는 약 <b>{won(left)}원</b>은 모두 모은다고 봅니다.</>
+        : <>세후 소득 {won(income)}원보다 <b>{won(-left)}원</b> 많아 모아 둔 돈을 꺼내 씁니다.</>}
+    </p>
+  );
+}
+
+export function AssetFields({ input, onChange }) {
+  const f = { input, onChange, format: eok };
+  return <>
+    <Num k="savingsBalance" label="예금·현금" {...f} />
+    <Num k="investmentBalance" label="투자·퇴직연금" {...f} hint="주식, ETF, DC, IRP, 연금저축을 한 번씩만 더하세요." />
+  </>;
+}
+
+export function HousingFields({ input, onChange }) {
+  const f = { input, onChange };
+  return <>
+    <Choice label="주거 형태" value={input.housingMode} options={[["own", "자가"], ["jeonse", "전세"], ["monthly_rent", "월세"]]} onChange={onChange("housingMode")} />
+    {input.housingMode === "own" ? <>
+      <Num k="housePrice" label="집값 (시세)" {...f} format={eok} />
+      <Toggle label="주택 대출 있음" value={input.hasMortgage} onChange={onChange("hasMortgage")} />
+      {input.hasMortgage && <>
+        <Num k="mortgageBalance" label="대출 잔액" {...f} format={eok} />
+        <Num k="monthlyMortgagePayment" label="매달 갚는 돈 (원리금)" {...f} />
+      </>}
+    </> : <>
+      <Num k="deposit" label="보증금" {...f} format={eok} hint={input.housingMode === "jeonse" ? "2년마다 오른 집값만큼 더 낸다고 봅니다." : undefined} />
+      {input.housingMode === "monthly_rent" && <Num k="monthlyRent" label="월세" {...f} />}
+    </>}
+  </>;
+}

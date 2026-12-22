@@ -4,11 +4,11 @@ import { isAlreadyRetired } from "./effectiveInput.js";
 function validateInput(input) {
   const warnings = [];
   if (!isAlreadyRetired(input) && input.selfPensionStartAge <= input.retireAge)
-    warnings.push({ key: "pension_start", level: "warn", msg: `국민연금 개시(${input.selfPensionStartAge}세)가 퇴직(${input.retireAge}세) 이전 또는 동시입니다. 브릿지 기간이 0이 됩니다.` });
+    warnings.push({ key: "pension_start", level: "warn", msg: `국민연금을 ${input.selfPensionStartAge}세에 받기 시작하고 ${input.retireAge}세에 퇴직합니다. 퇴직 후 연금 받기 전 기간이 없습니다.` });
   if (input.selfLifeExpectancy <= input.retireAge)
-    warnings.push({ key: "life_exp", level: "error", msg: `기대수명(${input.selfLifeExpectancy}세)이 퇴직 나이(${input.retireAge}세) 이하입니다.` });
+    warnings.push({ key: "life_exp", level: "error", msg: `계획 수명(${input.selfLifeExpectancy}세)이 퇴직 나이(${input.retireAge}세) 이하입니다.` });
   else if (input.selfLifeExpectancy <= input.currentAge)
-    warnings.push({ key: "life_exp", level: "error", msg: `기대수명(${input.selfLifeExpectancy}세)이 현재 나이(${input.currentAge}세) 이하입니다.` });
+    warnings.push({ key: "life_exp", level: "error", msg: `계획 수명(${input.selfLifeExpectancy}세)이 현재 나이(${input.currentAge}세) 이하입니다.` });
   if (input.housingMode === "own" && input.hasMortgage && input.mortgageBalance > 0 && input.monthlyMortgagePayment <= 0)
     warnings.push({ key: "mortgage", level: "warn", msg: "대출 잔액이 있으나 월 원리금이 0입니다. 대출이 상환되지 않습니다." });
   if ((input.investmentBalance + input.savingsBalance) <= 0 && input.selfCurrentSalary <= 0)
@@ -17,7 +17,7 @@ function validateInput(input) {
     warnings.push({ key: "real_return", level: "warn", msg: `물가상승률(${input.inflationRate}%)이 투자수익률(${input.investmentReturnRate}%)보다 높습니다. 투자수익이 물가를 따라가지 못합니다.` });
   if (input.spouseEnabled && input.spouseCurrentAge != null && input.spouseLifeExpectancy != null
       && input.spouseLifeExpectancy <= input.spouseCurrentAge)
-    warnings.push({ key: "spouse_life", level: "error", msg: `배우자 기대수명(${input.spouseLifeExpectancy}세)이 현재 나이(${input.spouseCurrentAge}세) 이하입니다.` });
+    warnings.push({ key: "spouse_life", level: "error", msg: `배우자 계획 수명(${input.spouseLifeExpectancy}세)이 현재 나이(${input.spouseCurrentAge}세) 이하입니다.` });
   // 자가 모드: 대출 잔액 > 주택 가치 경고
   if (input.housingMode === "own" && input.hasMortgage
       && input.mortgageBalance > 0 && input.housePrice > 0

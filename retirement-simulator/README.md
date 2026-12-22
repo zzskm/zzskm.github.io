@@ -35,7 +35,14 @@ v7에서 바꾼 것:
 - 조정안은 `insights/adjustments.js`가 서로 다른 종류로 3개까지 고른다. 성공확률은 본 결과와 같은 횟수·시드로 계산해
   비교 계획을 만들었을 때의 값과 같다.
 - 월 수입·지출의 묶음, 연령 구간, 사건 목록은 `features/results/monthlyFlow.js`에 있다. 월 투자 적립은 지출로 세지 않는다.
-- 비교 계획은 '조정해 보기'와 탭 옆의 `+ 비교`(`CompareMenu.jsx`)에서만 만든다. 가구 프리셋은 입력 화면에 따로 있다.
+- 비교 계획은 '조정해 보기'와 탭 옆의 `+ 비교`(`CompareMenu.jsx`)에서만 만든다.
+
+입력 화면(`src/features/inputs`)은 하나뿐이다. 기본 항목(`CoreFields.jsx`)은 빠른 설정과 입력 화면이 함께 쓴다.
+- `InputPanel.jsx`의 여섯 묶음은 자주 고치는 값만 보이고 나머지는 '세부 설정'에 접힌다. 항목을 옮기면 `state/sections.js`도 고친다.
+- '기본값'과 슬라이더는 직접 고친 값(`_sources`가 `user`)에만 보인다.
+- 월 투자 적립(`monthlyAddSaving`)과 그래프 띠 폭(`scenarioBandSpread`)은 기본값과 다른 계획에서만 보인다. 계산에는 그대로 쓴다.
+- 빠른 설정은 세 단계이고, 가구 예시는 첫 단계에서만 고른다. 예전 5단계에서 쓰던 초안도 이어서 연다.
+- JSON 백업은 머리글의 ⋯ 메뉴(`components/MoreMenu.jsx`)에 있다.
 모델 필드는 `src/model/defaults.js`, 마이그레이션은 `src/state/migration.js`를 참고한다.
 기본값의 통계 기준은 `src/model/defaultBenchmarks.js`와 화면의 '중위 수준 참고 기본값'에 기록한다.
 2025년 가계금융복지조사의 전국 가구 세전 소득 중위값 5,800만원(2024년 소득),

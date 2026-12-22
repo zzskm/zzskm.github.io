@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { ASSUMPTIONS } from "../model/assumptions.js";
+import { KR_DEFAULTS } from "../model/defaults.js";
 import { DefaultReference } from "./DefaultReference.jsx";
 
 function useModalBehavior(onClose) {
@@ -96,7 +97,7 @@ function AssumptionsModal({ onClose }) {
             <table className="w-full">
               <tbody>
                 <Row label="입력한 생활비" value="그대로 사용" note="나이에 따라 자동으로 줄이지 않습니다. 줄이는 것은 아래 두 가지뿐입니다." />
-                <Row label={`${lc.lateLifeAge}세부터 줄이기`} value={`기본 −${lc.lateLifeSpendingCutDefault}%`} note="생활비 입력 아래에서 바꿀 수 있습니다. 소득과 자산을 맞춰 비교하면 75세 이상은 65~74세보다 약 16% 적게 씁니다 (자본시장연구원, 2025.2)." />
+                <Row label={`${lc.lateLifeAge}세부터 줄이기`} value={`기본 −${lc.lateLifeSpendingCutDefault}%`} note="쓰는 돈의 세부 설정에서 바꿀 수 있습니다. 소득과 자산을 맞춰 비교하면 75세 이상은 65~74세보다 약 16% 적게 씁니다 (자본시장연구원, 2025.2)." />
                 <Row label="한 사람만 남으면" value={`× ${lc.survivorSpendingRatio}`} note="1인 가구 지출은 2인 가구의 약 65%입니다 (가계동향조사, 2025.4분기~2026.3분기). 조금 넉넉하게 잡았습니다." />
                 <Row label="의료비 (1인)" value={lc.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만`).join(" → ") + "/월"} note="평균 본인부담(급여+비급여, 상한제 환급 후)입니다. 2025년 진료비와 2024년 본인부담률로 계산했습니다. 50세 전 의료비는 생활비에 넣어 주세요. 배율로 조정합니다." />
                 <Row label="의료비 상승" value={`물가 +${lc.medicalInflationRealPremium}%p/년`} note="같은 나이의 본인부담은 2017~2025년에 물가보다 연 0.1~1.6%p 더 늘었습니다." />
@@ -110,6 +111,7 @@ function AssumptionsModal({ onClose }) {
             <table className="w-full">
               <tbody>
                 <Row label="세후 소득 환산" value="2026 근로소득세 + 4대보험" note={`근로소득공제 구간표·세액공제 반영, 근로자 4대보험 약 9.7%(국민연금 ${a.taxModel.socialInsurance.np * 100}%·건보 ${a.taxModel.socialInsurance.hi * 100}%·장기요양·고용 0.9%). 본인 1인 기준이며 부양가족·연말정산 공제는 제외한 보수적 추정.`} />
+                <Row label="남는 돈" value={`투자로 월 ${KR_DEFAULTS.monthlyAddSaving}만`} note="일하는 동안 남는 돈은 모두 모으고, 그중 이만큼을 투자로, 나머지를 예금으로 보냅니다. 가구 예시와 예전 계획은 금액이 다를 수 있으며, 그때는 가진 돈의 세부 설정에 나옵니다." />
                 <Row label="DC 연간 적립" value="세전 연봉 ÷ 12" note="퇴직급여로 DC를 고른 경우(기본). 매년 세전 월급만큼 투자성 자산에 적립. 회사 매칭·수수료 미반영." />
                 <Row label="퇴직금 세율" value="6.6%" note="퇴직급여로 퇴직금을 고른 경우. DC 적립과 함께 더하지 않음. 퇴직 시점 세전 월급 × (지금까지 근속연수 + 퇴직까지 남은 햇수) 기준. 분리과세 단순 적용, 저축성 버킷에 입금." />
                 <Row label="관리비·월세" value={`물가 +${(a.housingInflation.maintenanceRealAnnual * 100).toFixed(1)}%p · 물가와 같게`} note="2005~2025년에 공동주택관리비는 물가보다 연 2.1%p, 전기·가스는 0.3%p 더 올랐고 월세는 덜 올랐습니다 (소비자물가지수)." />
@@ -120,9 +122,9 @@ function AssumptionsModal({ onClose }) {
               </tbody>
             </table>
           </div>
-          {/* 시퀀스 리스크 */}
+          {/* 시장 충격 */}
           <div>
-            <H3>시퀀스 리스크 · 몬테카를로</H3>
+            <H3>시장 충격 · 몬테카를로</H3>
             <table className="w-full">
               <tbody>
                 <Row label="몬테카를로" value={`${a.monteCarlo.runs.toLocaleString()}회 · 로그정규`} note="입력 수익률을 연복리(중앙값)로 보고 매년 수익률을 무작위 추출(표준편차=변동성, 고정 시드, 투자성 자산만). 그래서 '중간 시나리오'가 몬테카를로의 중앙 경로와 같습니다. 성공확률 = 수명까지 한 해도 자금이 부족하지 않은 비율." />

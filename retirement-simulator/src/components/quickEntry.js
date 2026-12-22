@@ -1,14 +1,6 @@
 import { CURRENT_YEAR } from '../model/assumptions.js';
 import { childCostAt } from '../model/cashflow.js';
 
-export function monthlyNetFromAnnual(annual) {
- return Math.round((Number(annual) || 0) / 12 * 100) / 100;
-}
-
-export function annualNetFromMonthly(monthly) {
- return Math.round((Number(monthly) || 0) * 12 * 100) / 100;
-}
-
 // Keep existing birth years. Newly added children start as newborns until the
 // user supplies a birth year; the UI makes this placeholder explicit.
 export function resizeChildren(children = [], count, year = CURRENT_YEAR) {
@@ -24,13 +16,14 @@ export function currentChildCostMonthly(input, year = CURRENT_YEAR) {
   sum + childCostAt(year - c.birthYear) * mult,0);
 }
 
-// Cash expenses visible in the quick editor. Medical, taxes and health
-// insurance are additional simulation assumptions, not silently added here.
-export function quickBudgetBreakdown(input) {
+// This month's money as shown under the living cost. Medical costs, taxes and health
+// insurance are additional simulation assumptions and are not part of it.
+export function monthlyBudget(input) {
  const living = input.workingLivingCost ?? 0;
  const children = currentChildCostMonthly(input);
- const maintenance = input.housingMaintenance ?? 0;
- const mortgage = input.housingMode === 'own' && input.hasMortgage ? input.monthlyMortgagePayment ?? 0 : 0;
+ const loan = input.housingMode === 'own' && input.hasMortgage ? input.monthlyMortgagePayment ?? 0 : 0;
  const rent = input.housingMode === 'monthly_rent' ? input.monthlyRent ?? 0 : 0;
- return {living,children,maintenance,mortgage,rent,total:living+children+maintenance+mortgage+rent};
+ const housing = (input.housingMaintenance ?? 0) + loan + rent, total = living + children + housing;
+ const income = ((input.selfCurrentSalary ?? 0) + (input.spouseEnabled ? input.spouseCurrentSalary ?? 0 : 0)) / 12;
+ return {living,children,housing,total,income,left:income-total};
 }
