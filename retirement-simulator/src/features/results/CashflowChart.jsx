@@ -21,17 +21,17 @@ export function CashflowChart({ input, result, isMobile }) {
         <ResponsiveContainer>
           <ComposedChart data={data} margin={{ top: 10, right: 16, bottom: 0, left: 0 }} stackOffset="sign">
             <CartesianGrid stroke="#f1f5f9" />
-            <XAxis dataKey="age" tick={{ fontSize: 12 }} />
-            <YAxis tick={{ fontSize: 12 }} width={50} />
+            <XAxis dataKey="age" interval="preserveStartEnd" tick={{ fontSize: 13 }} />
+            <YAxis tick={{ fontSize: 13 }} width={50} />
             <Tooltip content={({ active, payload, label }) => {
               const row = active && payload?.length ? rows.find(r => r.age === label) : null;
               return row && (
                 <div className="bg-white border border-slate-200 rounded-lg shadow-lg p-2 text-[13px] text-slate-800">
                   <div className="font-semibold mb-1">{label}세</div>
                   {[...income, ...expense].filter(([k]) => row[k] !== 0).map(([k, name]) => (
-                    <div key={k} className="flex items-center gap-2"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm" style={{ background: COLOR[k] }} />{name}<span className="num ml-auto pl-3">{EXPENSE.some(([e]) => e === k) ? "−" : "+"}{row[k].toLocaleString()}만</span></div>
+                    <div key={k} className="flex items-center gap-2"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm" style={{ background: COLOR[k] }} />{name}<span className="num ml-auto pl-3">{EXPENSE.some(([e]) => e === k) ? "−" : "+"}{row[k].toLocaleString()}만원</span></div>
                   ))}
-                  <div className="flex justify-between gap-3 border-t border-slate-100 mt-1 pt-1 font-semibold"><span>차이</span><span className="num">{row.net.toLocaleString()}만</span></div>
+                  <div className="flex justify-between gap-3 border-t border-slate-100 mt-1 pt-1 font-semibold"><span>차이</span><span className="num">{row.net.toLocaleString()}만원</span></div>
                 </div>
               );
             }} />

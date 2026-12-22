@@ -37,6 +37,6 @@ function HomePensionResult({input,result}) {
   {hp.monthly<hp.fullMonthly-0.5&&<p>남은 주택대출을 주택연금으로 갚아 월 {Math.round(hp.fullMonthly).toLocaleString()}만원보다 적습니다.</p>}
   <p>받는 금액은 고정이라 물가만큼 가치가 줄어듭니다.{later?` ${later.age}세에는 오늘 가치로 월 ${later.homePensionMonthly.toLocaleString()}만원입니다.`:''}</p>
   <p>{last.age}세에 남는 집값은 약 {fmt만원(Math.max(0,last.houseValue-last.homePensionLoan))}입니다 (집값 {fmt만원(last.houseValue)}, 갚을 돈 {fmt만원(last.homePensionLoan)}).</p>
-  <p className="text-[13px] text-slate-500">한 사람이 먼저 떠나도 같은 금액을 받습니다. 대출은 연 {(ASSUMPTIONS.homePension.loanGrowthRate*100).toFixed(2)}%로 늘고, 집값을 넘는 빚은 갚지 않습니다. 실제 금액은 한국주택금융공사에서 확인하세요.</p>
+  <p className="text-[13px] text-slate-600">한 사람이 먼저 떠나도 같은 금액을 받습니다. 대출은 연 {(ASSUMPTIONS.homePension.loanGrowthRate*100).toFixed(2)}%로 늘고, 집값을 넘는 빚은 갚지 않습니다. 실제 금액은 한국주택금융공사에서 확인하세요.</p>
  </div>;
 }

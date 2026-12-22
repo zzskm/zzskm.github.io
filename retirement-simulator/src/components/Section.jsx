@@ -38,7 +38,7 @@ function Section({ title, children, details, more, forceOpen = false }) {
       {children}
       <details ref={detailsRef} className="rounded-md border border-slate-200">
         <summary className="flex items-center gap-2 px-3 py-2.5 select-none text-[13px] text-slate-600">
-          <span className="chev text-slate-500 text-xs" aria-hidden="true">▶</span>
+          <span className="chev text-slate-600 text-[13px]" aria-hidden="true">▶</span>
           <span className="min-w-0"><b className="font-medium text-slate-800">세부 설정</b> {more}</span>
         </summary>
         <div className="px-3 pt-2 pb-1">

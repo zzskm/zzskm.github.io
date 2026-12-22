@@ -1,6 +1,6 @@
 import React from "react";
 import { ResponsiveContainer, ComposedChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
-import { fmt만원 } from "../../utils/formatting.js";
+import { fmt만원, fmt축 } from "../../utils/formatting.js";
 
 export function CompositionChart({ result, isMobile }) {
   const data = result.yearlyAssetFlow.map(y => ({
@@ -18,8 +18,8 @@ export function CompositionChart({ result, isMobile }) {
         <ResponsiveContainer>
           <ComposedChart data={data} margin={{ top: 10, right: 16, bottom: 0, left: 0 }} stackOffset="sign">
             <CartesianGrid stroke="#f1f5f9" />
-            <XAxis dataKey="age" tick={{ fontSize: 12 }} />
-            <YAxis tick={{ fontSize: 12 }} tickFormatter={v => fmt만원(v)} width={60} />
+            <XAxis dataKey="age" interval="preserveStartEnd" tick={{ fontSize: 13 }} />
+            <YAxis tick={{ fontSize: 13 }} tickFormatter={fmt축} width={60} />
             <Tooltip content={({ active, payload, label }) => {
               const items = active && payload ? payload.filter(p => p.value !== 0) : [];
               return items.length > 0 && (

@@ -93,13 +93,13 @@ export function SpendingFields({ input, onChange }) {
 // 생활비를 잘못 넣었는지 스스로 알아볼 수 있게 한 달 수입과 맞춰 본다
 function Budget({ input }) {
   const { living, children, housing, total, income, left } = monthlyBudget(input);
-  const won = n => `${Math.round(n).toLocaleString()}만`;
+  const won = n => `${Math.round(n).toLocaleString()}만원`;
   return (
     <p data-monthly-budget className="mb-3 rounded-md bg-slate-50 border border-slate-200 p-2.5 text-[13px] leading-snug text-slate-700">
-      지금 한 달에 약 <b>{won(total)}원</b>을 씁니다 (생활비 {won(living)}{children > 0 ? ` + 자녀 ${won(children)}` : ""}{housing > 0 ? ` + 집·대출 ${won(housing)}` : ""}).{" "}
+      지금 한 달에 약 <b>{won(total)}</b>을 씁니다 (생활비 {won(living)}{children > 0 ? ` + 자녀 ${won(children)}` : ""}{housing > 0 ? ` + 집·대출 ${won(housing)}` : ""}).{" "}
       {left >= 0
-        ? <>세후 소득 {won(income)}원에서 남는 약 <b>{won(left)}원</b>은 모두 모은다고 봅니다.</>
-        : <>세후 소득 {won(income)}원보다 <b>{won(-left)}원</b> 많아 모아 둔 돈을 꺼내 씁니다.</>}
+        ? <>세후 소득 {won(income)}에서 남는 약 <b>{won(left)}</b>은 모두 모은다고 봅니다.</>
+        : <>세후 소득 {won(income)}보다 <b>{won(-left)}</b> 많아 모아 둔 돈을 꺼내 씁니다.</>}
     </p>
   );
 }

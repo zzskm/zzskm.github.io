@@ -16,7 +16,7 @@ async function inputPanel(page){const tab=page.getByRole('tab',{name:'입력',ex
 const section=(page,name)=>page.locator('#inputs-panel').getByRole('region',{name,exact:true});
 async function openMore(page,name){const more=section(page,name).locator(':scope > details');if(!(await more.evaluate(el=>el.open)))await more.locator(':scope > summary').click();return section(page,name);}
 async function openWizard(page){await page.getByRole('button',{name:'🪄 빠른 설정'}).click();return page.getByRole('dialog');}
-async function backup(page,name){await page.getByRole('button',{name:'더보기',exact:true}).click();await page.getByRole('group',{name:'백업'}).getByRole('button',{name}).click();}
+async function backup(page,name){await page.getByRole('button',{name:'더보기',exact:true}).click();await page.getByRole('group',{name:'더보기 메뉴'}).getByRole('button',{name}).click();}
 async function resultsPanel(page){const tab=page.getByRole('tab',{name:'결과',exact:true});if(await tab.isVisible())await tab.click();}
 async function openDetails(page){await page.locator('[data-result-details] > summary').click();}
 async function compareWith(page,name){await page.getByRole('button',{name:'+ 비교',exact:true}).click();await page.getByRole('group',{name:'비교 계획 만들기'}).getByRole('button',{name}).click();}
@@ -180,7 +180,7 @@ test('one salary field takes gross or net, yearly or monthly, and the living cos
  await expect.poll(async()=>(await stored(page)).scenarios[0].input.selfCurrentSalary).toBe(7200);
  await page.reload();await inputPanel(page);await expect(income.getByLabel('본인 소득',{exact:true})).toHaveValue('600');
  const living=section(page,'쓰는 돈').getByLabel('지금 월 생활비',{exact:true}),budget=page.locator('#inputs-panel [data-monthly-budget]');
- await living.fill('270');await living.press('Enter');await expect(budget).toContainText('생활비 270만 + 자녀 80만 + 집·대출 105만');await expect(budget).toContainText('모두 모은다고 봅니다');
+ await living.fill('270');await living.press('Enter');await expect(budget).toContainText('생활비 270만원 + 자녀 80만원 + 집·대출 105만원');await expect(budget).toContainText('모두 모은다고 봅니다');
  await living.fill('900');await living.press('Enter');await expect(budget).toContainText('모아 둔 돈을 꺼내 씁니다');
 });
 
@@ -299,7 +299,7 @@ test('the loan area stays at zero after the loan ends',async({page})=>{
  const line=chart.locator('path.recharts-area-curve[stroke="#dc2626"]');await expect(line).toHaveCount(1);
  // Animation draws the curve progressively, so read the finished path.
  await expect.poll(async()=>{
-  const zero=await chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick').evaluateAll(ticks=>{const t=ticks.find(x=>x.textContent.trim()==='0'||x.textContent.trim()==='0만');return t?Number(t.querySelector('line').getAttribute('y1')):null;});
+  const zero=await chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick').evaluateAll(ticks=>{const t=ticks.find(x=>x.textContent.trim()==='0');return t?Number(t.querySelector('line').getAttribute('y1')):null;});
   const ys=(await line.getAttribute('d')).match(/-?\d+(?:\.\d+)?/g).map(Number).filter((_,i)=>i%2===1);
   return zero!==null&&Math.min(...ys)>=zero-0.5;
  }).toBe(true);
@@ -391,4 +391,45 @@ test('the late-life cut shows the resulting amount next to the living cost',asyn
  await expect(spending.getByText('75세부터 월 160만원',{exact:false})).toBeVisible();
  const care=spending.getByRole('switch',{name:'간병비 반영'});await expect(spending.locator('[data-field-key="careYears"]')).toBeVisible();
  await care.click();await expect(spending.locator('[data-field-key="careYears"]')).toHaveCount(0);
+});
+test('explanations open by pressing the question mark, without any hover text',async({page})=>{
+ await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]').first()).toBeVisible();
+ const help=page.getByRole('button',{name:'성공확률 설명',exact:true});
+ // Even with the button at the very bottom of the free area, the text opens fully in view.
+ await help.evaluate(el=>window.scrollBy(0,el.getBoundingClientRect().bottom-innerHeight+80));await help.click();
+ const note=page.getByRole('note');await expect(note).toContainText('한 해도 돈이 모자라지 않은 비율');
+ const box=await note.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width);
+ const bar=page.locator('[data-bottom-bar]'),limit=await bar.count()?(await bar.boundingBox()).y:page.viewportSize().height;
+ await expect.poll(async()=>{const b=await note.boundingBox();return b.y+b.height<=limit;}).toBe(true);
+ await page.keyboard.press('Escape');await expect(note).toHaveCount(0);await expect(help).toBeFocused();
+ expect(await page.locator('[title]').count()).toBe(0);
+});
+test('no text is smaller than 13px and plan names are dark, with the colour only as a dot',async({page})=>{
+ await page.goto('/retirement-simulator/');await compareWith(page,'지금 계획 복사해서 고치기');await openDetails(page);
+ await page.locator('footer summary').click();
+ const small=await page.evaluate(()=>{const out=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);for(let n;n=walk.nextNode();){const e=n.parentElement;if(n.textContent.trim()&&e.checkVisibility()&&!e.closest('script,style,option')&&parseFloat(getComputedStyle(e).fontSize)<13)out.push(n.textContent.trim());}return out;});
+ expect(small).toEqual([]);
+ const names=page.locator('.scenario-tab button:first-of-type');await expect(names).toHaveCount(2);
+ const tab=await page.locator('.scenario-tab').nth(1).boundingBox();expect(tab.x+tab.width).toBeLessThanOrEqual(page.viewportSize().width);   // the new plan is active and in view
+ for(const n of [0,1])await expect(names.nth(n)).toHaveCSS('color','rgb(15, 23, 42)');
+ const dots=await names.locator('span[aria-hidden]').evaluateAll(a=>a.map(e=>getComputedStyle(e).backgroundColor));expect(new Set(dots).size).toBe(2);
+});
+test('narrow screens keep a low header and switch views from the bottom',async({page})=>{
+ test.skip(page.viewportSize().width>=1024);
+ await page.goto('/retirement-simulator/');
+ expect((await page.locator('header').boundingBox()).height).toBeLessThanOrEqual(100);
+ const bar=page.locator('[data-bottom-bar]'),results=bar.getByRole('tab',{name:'결과',exact:true}),inputs=bar.getByRole('tab',{name:'입력',exact:true});
+ const box=await bar.boundingBox();expect(Math.round(box.y+box.height)).toBe(page.viewportSize().height);
+ await results.focus();await page.keyboard.press('ArrowRight');await expect(inputs).toBeFocused();await expect(inputs).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('#inputs-panel')).toBeVisible();await expect(bar).toContainText(/부족 없음 · 성공확률 \d+%/);
+ // The bar never covers the last control.
+ await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+ const last=await page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'}).boundingBox();expect(last.y+last.height).toBeLessThanOrEqual((await bar.boundingBox()).y);
+});
+test('phones find the assumptions in the more menu',async({page})=>{
+ await page.goto('/retirement-simulator/');
+ if(page.viewportSize().width<640){await page.getByRole('button',{name:'더보기',exact:true}).click();await page.getByRole('group',{name:'더보기 메뉴'}).getByRole('button',{name:'ⓘ 가정'}).click();}
+ else await page.locator('header').getByRole('button',{name:'ⓘ 가정'}).click();
+ const dialog=page.getByRole('dialog');await expect(dialog.getByRole('heading',{name:/모델 가정/})).toBeVisible();
+ expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
 });

@@ -1,5 +1,7 @@
 import React, { useMemo } from "react";
 import { buildConclusion, chanceSentence, mcVerdict } from "../../insights/conclusion.js";
+import { TERMS } from "../../insights/terms.js";
+import { Help } from "../../components/Help.jsx";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
 
 const BOX = { emerald: "bg-emerald-50 border-emerald-200", amber: "bg-amber-50 border-amber-200", red: "bg-red-50 border-red-200", slate: "bg-white border-slate-200" };
@@ -17,10 +19,10 @@ export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
       <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline>
         {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{c.headline}
       </h2>
-      <p className="mt-1 text-sm text-slate-800">{c.details.join(" ")}</p>
+      <p className="mt-1 text-sm text-slate-800">{c.details.join(" ")}{c.gap > 0 && <> <Help term="매달 부족액">{TERMS.gap}</Help></>}</p>
       <div className="mt-3 pt-3 border-t border-slate-300/60 min-h-[3.75rem]" role="status">
         {mc ? <>
-          <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {chance.text}</p>
+          <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {chance.text} <Help term="성공확률">{TERMS.chance}</Help></p>
           <p className="text-sm text-slate-700">{chanceSentence(result, mc)}</p>
         </> : <p className="text-sm text-slate-600">성공확률 계산 중…</p>}
       </div>
