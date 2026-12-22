@@ -270,3 +270,8 @@ test('the loan area stays at zero after the loan ends',async({page})=>{
   return zero!==null&&Math.min(...ys)>=zero-0.5;
  }).toBe(true);
 });
+test('the comparison tab badge shows readiness in percentage points',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ await page.getByRole('button',{name:'+ 비교'}).click();
+ await expect(page.locator('[data-readiness-delta]').first()).toHaveText(/^[+−-]?\d+%p$/);
+});

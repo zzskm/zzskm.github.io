@@ -477,9 +477,9 @@ function App() {
                     className="text-xs font-medium"
                   >{isMobile && s.name.length > 6 ? s.name.slice(0, 6) + '…' : s.name}</button>
                   {deltaR !== null && (
-                    <span className={`text-[10px] px-1 rounded-full font-medium ${deltaR >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`}
+                    <span className={`text-[10px] px-1 rounded-full font-medium ${deltaR >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-600"}`} data-readiness-delta
                       title="첫 번째 시나리오 대비 준비율 차이">
-                      {deltaR >= 0 ? "+" : ""}{deltaR}%
+                      {deltaR >= 0 ? "+" : ""}{deltaR}%p
                     </span>
                   )}
                   {scenarios.length > 1 && (
