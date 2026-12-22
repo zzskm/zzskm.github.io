@@ -648,6 +648,37 @@
 
   const round2 = (v) => Math.round(v * 100) / 100;
 
+  // 골격근 감소 경고(2026-12-22 사용자 결정): 28일 간격으로 두 번 이어서 0.2 kg 넘게 줄면 울린다.
+  const MUSCLE_DROP = { stepDays: 28, minKg: 0.2, lookbackDays: 7 };
+  const MUSCLE_SHARE_VERDICT = '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.';
+  const MUSCLE_DROP_VERDICT = '최근 8주 동안 골격근이 계속 줄었습니다. 활동량과 단백질 섭취를 점검해 보세요.';
+
+  // series는 기간으로 자르지 않은 전체 체성분이다. 추정일은 체중에 비율을 곱한 값이라 판정에 쓰지 않는다.
+  // 세 시점마다 그날이나 그 앞 7일 안의 실측일을 읽는다. 실측이 56일에 걸쳐 있지 않으면 판정하지 않는다(false).
+  function hasMuscleDrop(series, endDate = null) {
+    const all = (series || [])
+      .filter((p) => p && typeof p.date === 'string' && Number.isFinite(p.muscleMassKg))
+      .map((p) => ({ day: dayNumber(p.date), kg: p.muscleMassKg, estimated: Boolean(p.estimated), smoothed: Boolean(p.source) }))
+      .sort((a, b) => a.day - b.day);
+    if (!all.length) return false;
+    const endDay = endDate ? dayNumber(endDate) : all[all.length - 1].day;
+    // 세 시점(56일 + 7일씩 세 번)과 완화에 쓰는 앞 14일이면 충분하다. 더 앞은 계산하지 않는다.
+    const points = all.filter((p) => p.day <= endDay && p.day >= endDay - 91);
+    // Garmin 원본은 하루 잡음이 0.2 kg보다 크다. 보정 시계열(source가 있다)과 같은 방법으로 완화한 뒤 읽는다.
+    const kgs = points.some((p) => p.smoothed) ? points.map((p) => p.kg) : smoothGarminMetric(points, (p) => p.kg);
+    const readAt = (day) => {
+      for (let i = points.length - 1; i >= 0; i -= 1) {
+        if (points[i].day < day - MUSCLE_DROP.lookbackDays) return null;
+        if (points[i].day <= day && !points[i].estimated) return { day: points[i].day, kg: kgs[i] };
+      }
+      return null;
+    };
+    const last = readAt(endDay);
+    const middle = last && readAt(last.day - MUSCLE_DROP.stepDays);
+    const first = middle && readAt(middle.day - MUSCLE_DROP.stepDays);
+    return Boolean(first) && middle.kg - last.kg > MUSCLE_DROP.minKg && first.kg - middle.kg > MUSCLE_DROP.minKg;
+  }
+
   // 선택 기간 동안 감량된 체중을 지방 · 근육 · 그 밖(수분 등)으로 분해하고 3단계 판정을 돌려준다.
   // seriesInput은 summary.series({ bodyComposition, ewma, daily }) 또는 bodyComposition 배열 모두 받는다.
   function bodyCompositionBreakdown(seriesInput, rangeDays = 'all', endDate = null) {
@@ -661,15 +692,8 @@
     );
     const hasEstimated = valid.some((p) => Boolean(p.estimated));
 
-    // 골격근 최근 2구간 연속 하락 여부(실측 우선, 없으면 전체 유효점 기준, BIA 수분 오차 감안 0.10kg 기준)
-    const measuredMuscle = valid.filter((p) => !p.estimated);
-    const muscleSample = measuredMuscle.length >= 3 ? measuredMuscle : valid;
-    let consecutiveMuscleDrop = false;
-    if (muscleSample.length >= 3) {
-      const tail = muscleSample.slice(-3);
-      consecutiveMuscleDrop = tail[2].muscleMassKg < tail[1].muscleMassKg - 0.1
-        && tail[1].muscleMassKg < tail[0].muscleMassKg - 0.1;
-    }
+    // 감소 경고는 고른 기간과 상관없이 전체 자료의 최근 56일로 본다.
+    const consecutiveMuscleDrop = hasMuscleDrop(rawComp, endDate);
 
     if (valid.length < 2) {
       return {
@@ -689,7 +713,7 @@
         hasEstimated,
         tone: consecutiveMuscleDrop ? 'warn' : 'neutral',
         verdict: consecutiveMuscleDrop
-          ? '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.'
+          ? MUSCLE_DROP_VERDICT
           : '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.',
       };
     }
@@ -733,7 +757,7 @@
         hasEstimated,
         tone: consecutiveMuscleDrop ? 'warn' : 'neutral',
         verdict: consecutiveMuscleDrop
-          ? '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.'
+          ? MUSCLE_DROP_VERDICT
           : '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.',
       };
     }
@@ -758,7 +782,7 @@
     let muscleGuard = false;
     if (muscleSharePct > 25 || consecutiveMuscleDrop) {
       tone = 'warn';
-      verdict = '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.';
+      verdict = muscleSharePct > 25 ? MUSCLE_SHARE_VERDICT : MUSCLE_DROP_VERDICT;
       muscleGuard = true;
     } else if (fatSharePct >= 75) {
       tone = 'good';
@@ -858,6 +882,8 @@
     return last.offset;
   }
 
+  // 보정에 쓴 인바디 기록이 하나도 없으면 calibrated가 false이고 series는 원본이다.
+  // records는 시계열에 넣은 인바디 기록이다. meta.usedCount는 골격근이나 체지방 가운데 하나라도 보정에 쓴 기록의 수다.
   function calibrateBodyComposition(rawSeries, inbodyRecords, options = {}) {
     const rawList = Array.isArray(rawSeries) ? rawSeries : [];
     const ewmaList = Array.isArray(options.ewmaSeries) ? options.ewmaSeries : [];
@@ -901,19 +927,13 @@
       });
     }
 
-    if (inbodyByDate.size === 0) {
-      return {
-        calibrated: false,
-        series: rawList,
-        anchors: [],
-        meta: {
-          inbodyCount: 0,
-          muscleAnchorCount: 0,
-          fatAnchorCount: 0,
-          latestInbodyDate: null,
-        },
-      };
-    }
+    const uncalibrated = {
+      calibrated: false,
+      series: rawList,
+      records: [],
+      meta: { inbodyCount: inbodyByDate.size, usedCount: 0, muscleAnchorCount: 0, fatAnchorCount: 0 },
+    };
+    if (inbodyByDate.size === 0) return uncalibrated;
 
     const garminByDate = new Map();
     for (const p of rawList) {
@@ -955,13 +975,25 @@
       }
     }
 
-    const allDates = [...new Set([...garminByDate.keys(), ...inbodyByDate.keys()])].sort();
+    const usedDates = new Set([...muscleAnchors, ...fatAnchors].map((anchor) => anchor.date));
+    if (usedDates.size === 0) return uncalibrated;
+    // Garmin 자료가 시작되기 전의 기록은 보정에 쓴 것(maxAnchorGapDays 안)만 남긴다. 더 옛 기록이 들어가면
+    // 차트의 가로축이 몇 해로 늘고 감량 구성의 시작점이 그날로 바뀐다.
+    const garminStartDay = garminPts[0].day;
+    const records = inbodyOrdered.filter((rec) => rec.day >= garminStartDay || usedDates.has(rec.date));
+
+    // 추세 체중. 추세가 없는 날(저울 기록보다 며칠 앞선 인바디 측정일)은 가까운 날의 추세로 채운다.
+    const trendPts = [...ewmaByDate].map(([date, kg]) => ({ day: dayNumber(date), kg })).sort((a, b) => a.day - b.day);
+    const trendKgs = trendPts.map((p) => p.kg);
+
+    const recordByDate = new Map(records.map((rec) => [rec.date, rec]));
+    const allDates = [...new Set([...garminByDate.keys(), ...recordByDate.keys()])].sort();
     const series = [];
     for (const date of allDates) {
       const day = dayNumber(date);
       const g = garminByDate.get(date) || null;
       const sm = smoothByDate.get(date) || { muscle: null, fat: null };
-      const inb = inbodyByDate.get(date) || null;
+      const inb = recordByDate.get(date) || null;
 
       let muscleMassKg = null;
       let muscleSource = null;
@@ -998,7 +1030,9 @@
       const rawDerivedWeight = (g && Number.isFinite(g.bodyFatKg) && Number.isFinite(g.bodyFatPercent) && g.bodyFatPercent > 0)
         ? (g.bodyFatKg / g.bodyFatPercent) * 100
         : null;
-      const weightKg = inb?.weightKg ?? ewmaByDate.get(date) ?? dailyByDate.get(date) ?? finiteNumber(g?.weightKg) ?? rawDerivedWeight;
+      // 인바디를 잰 날도 추세 체중을 쓴다. 그날만 인바디 체중을 쓰면 총감량이 튄다.
+      const weightKg = interpolateGarminAt(day, trendPts, trendKgs, maxAnchorGapDays)
+        ?? dailyByDate.get(date) ?? finiteNumber(g?.weightKg) ?? rawDerivedWeight ?? inb?.weightKg;
 
       let bodyFatPercent = null;
       if (inb && inb.bodyFatPct !== null) {
@@ -1032,12 +1066,12 @@
     return {
       calibrated: true,
       series,
-      anchors: inbodyOrdered,
+      records,
       meta: {
         inbodyCount: inbodyOrdered.length,
+        usedCount: usedDates.size,
         muscleAnchorCount: muscleAnchors.length,
         fatAnchorCount: fatAnchors.length,
-        latestInbodyDate: inbodyOrdered[inbodyOrdered.length - 1]?.date || null,
       },
     };
   }
