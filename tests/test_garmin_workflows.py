@@ -300,6 +300,10 @@ class TokenStepTests(unittest.TestCase):
     def read(path: Path) -> str:
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
+    def assert_tokens_not_restored(self, path: Path) -> None:
+        """틀린 키로 나온 쓰레기 값은 UTF-8이 아닐 수 있으므로 바이트로 비교한다."""
+        self.assertNotEqual(self.TOKENS.encode("utf-8"), path.read_bytes() if path.exists() else b"")
+
     def encrypt(self, workflow: str, step: str, runner_temp: Path, key: str = "key-1") -> subprocess.CompletedProcess:
         return self.run_step(workflow, step, runner_temp, GARMIN_TOKEN_KEY=key,
                              GARMIN_TOKEN_DIR=posix(runner_temp / "garmin-tokens"))
@@ -351,7 +355,7 @@ class TokenStepTests(unittest.TestCase):
                 restored = second / "garmin-tokens" / "garmin_tokens.json"
                 # 틀린 키는 거의 항상 복호화 오류다. 256번에 한 번쯤은 채움 검사를 지나 쓰레기 값이 나온다.
                 # 어느 쪽이든 평문 토큰이 복원되면 안 된다.
-                self.assertNotEqual(self.TOKENS, self.read(restored))
+                self.assert_tokens_not_restored(restored)
                 if not restored.exists():
                     self.assertIn("::warning::garmin token cache could not be decrypted; using password", done.stdout)
                 # 로그인은 비밀번호로 하고, 새 토큰은 이 디렉터리에 쓴다.
@@ -368,7 +372,7 @@ class TokenStepTests(unittest.TestCase):
             done = self.run_step(PROBE_WORKFLOW, "Decrypt token cache", second, GARMIN_TOKEN_KEY="key-1", BAD_KEY="true")
             self.assertEqual(0, done.returncode, done.stdout + done.stderr)
             self.assertIn("::notice::probe decrypting with a wrong key on purpose", done.stdout)
-            self.assertNotEqual(self.TOKENS, self.read(second / "garmin-tokens" / "garmin_tokens.json"))
+            self.assert_tokens_not_restored(second / "garmin-tokens" / "garmin_tokens.json")
 
     def test_without_a_key_or_a_cache_the_step_does_nothing(self) -> None:
         for workflow, _ in self.STEPS:
