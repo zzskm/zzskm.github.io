@@ -469,6 +469,43 @@
     ctx.restore();
   }
 
+  // "인바디" 상자의 자리. 보통은 차트 맨 아래다. 거기서 목표 글자와 겹치면(좁은 화면) 세로선을 따라 올려
+  // 목표 글자, 측정점, 추세선과 예상 선이 없는 첫 자리에 둔다. 그런 자리가 없으면 목표 글자만 피한다.
+  // under는 올린 상자 아래에 남은 목표 글자다. 세로선은 그 글자 위에서 끊는다. 올리지 않았으면 비어 있다.
+  function placeInbodyBox(chart, left, width, height) {
+    const { chartArea: area } = chart;
+    const right = left + width;
+    const base = area.bottom - height - 2;
+    const labels = (chart.$gwGoalLabels || []).filter((label) => label.left < right && label.right > left);
+    const hitsLabel = (top) => labels.some((label) => label.top < top + height && label.bottom > top);
+    if (!hitsLabel(base)) return { top: base, under: [] };
+
+    const spans = []; // 상자의 폭 안에 있는 점과 선의 세로 범위
+    chart.data.datasets.forEach((dataset, i) => {
+      if (dataset.borderWidth === 0 || !chart.isDatasetVisible(i)) return; // 예상 범위의 가장자리는 보이지 않는다
+      // 그리는 도중의 자리가 아니라 다 그린 뒤의 자리로 정한다. 그래야 움직이는 동안 상자가 옮겨 다니지 않는다.
+      const points = chart.getDatasetMeta(i).data.map((point) => point.getProps(['x', 'y'], true))
+        .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+      points.forEach((point, k) => {
+        if (point.x > left - 4 && point.x < right + 4) spans.push([point.y - 4, point.y + 4]);
+        const next = points[k + 1];
+        if (dataset.showLine === false || !next || next.x <= point.x || next.x < left || point.x > right) return;
+        const at = (x) => point.y + (next.y - point.y) * (Math.min(Math.max(x, point.x), next.x) - point.x) / (next.x - point.x);
+        const ends = [at(left), at(right)];
+        spans.push([Math.min(...ends) - 3, Math.max(...ends) + 3]);
+      });
+    });
+    const place = (top) => ({ top, under: labels.filter((label) => label.top > top) });
+    let clearOfLabels = null;
+    // 맨 위의 용량 글자 자리(16px)는 남긴다.
+    for (let top = base - 1; top >= area.top + 16; top -= 1) {
+      if (hitsLabel(top)) continue;
+      if (clearOfLabels === null) clearOfLabels = top;
+      if (!spans.some(([from, to]) => from < top + height && to > top)) return place(top);
+    }
+    return place(clearOfLabels ?? base);
+  }
+
   function drawInbodyLines(chart, rootStyle) {
     const { ctx, chartArea: area, scales: { x } } = chart;
     const inbody = mergeInbody(splitNotes(state.notes).inbody, state.inbody?.records || []);
@@ -485,17 +522,22 @@
     for (const rec of inbody) {
       const px = x.getPixelForValue(dayOf(rec.date));
       if (!Number.isFinite(px) || px < area.left || px > area.right) continue;
-      ctx.beginPath();
-      ctx.moveTo(px, area.top);
-      ctx.lineTo(px, area.bottom);
-      ctx.stroke();
       const label = '인바디';
       const textW = ctx.measureText(label).width;
       const padX = 5;
       const boxW = textW + padX * 2;
       const boxH = 16;
       const bx = Math.min(Math.max(px - boxW / 2, area.left + 1), area.right - boxW - 1);
-      const by = area.bottom - boxH - 2;
+      const { top: by, under } = placeInbodyBox(chart, bx, boxW, boxH);
+      const crossed = under.filter((goal) => px > goal.left - 2 && px < goal.right + 2).sort((a, b) => a.top - b.top);
+      ctx.beginPath();
+      ctx.moveTo(px, area.top);
+      for (const goal of crossed) {
+        ctx.lineTo(px, goal.top);
+        ctx.moveTo(px, goal.bottom);
+      }
+      ctx.lineTo(px, area.bottom);
+      ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(bx, by, boxW, boxH);
       ctx.strokeStyle = compColor;

@@ -713,50 +713,67 @@
     return lines;
   }
 
+  // 목표선과 글자의 자리. py는 선의 높이(축 밖이면 null), label은 쓸 글자(앞의 글자와 겹치면 null)다.
+  function goalLineLayout(chart, opts) {
+    const y = chart.scales.y;
+    if (!y) return [];
+    const lines = Array.isArray(opts?.lines)
+      ? opts.lines
+      : (Number.isFinite(opts?.value) ? [{ value: opts.value, label: `목표 ${opts.value.toFixed(1)} kg`, dash: [5, 4], alpha: 1 }] : []);
+    const { ctx, chartArea: area } = chart;
+    const right = area.right - 4;
+    const labels = [];
+    const layout = [];
+    ctx.save();
+    ctx.font = `600 11px ${THEME.font}`;
+    for (const line of lines) {
+      const val = line?.value;
+      if (!Number.isFinite(val)) continue;
+      const below = val < y.min;
+      const inRange = !below && val <= y.max;
+      if (!inRange && line.insideOnly) continue;
+      const py = inRange ? y.getPixelForValue(val) : null;
+      const labelY = inRange ? py - 4 : (below ? area.bottom - 4 : area.top + 4);
+      let label = null;
+      if (!labels.some((prev) => Math.abs(prev.y - labelY) < 15)) {
+        const text = inRange ? line.label : `${line.label} ${below ? '↓' : '↑'}`;
+        const baseline = inRange || below ? 'bottom' : 'top';
+        const top = baseline === 'top' ? labelY : labelY - 13;
+        label = { text, baseline, y: labelY, left: right - ctx.measureText(text).width, right, top, bottom: top + 13 };
+        labels.push(label);
+      }
+      layout.push({ line, py, label });
+    }
+    ctx.restore();
+    return layout;
+  }
+
   const targetLinePlugin = {
     id: 'targetLine',
+    // private-log.js의 "인바디" 상자가 이 글자를 피하도록 먼저 자리를 알려 둔다. 그 표시가 이 플러그인보다 먼저 그려진다.
+    beforeDatasetsDraw(chart, _args, opts) {
+      chart.$gwGoalLabels = goalLineLayout(chart, opts).map((item) => item.label).filter(Boolean);
+    },
     afterDatasetsDraw(chart, _args, opts) {
-      const y = chart.scales.y;
-      if (!y) return;
-      const lines = Array.isArray(opts?.lines)
-        ? opts.lines
-        : (Number.isFinite(opts?.value) ? [{ value: opts.value, label: `목표 ${opts.value.toFixed(1)} kg`, dash: [5, 4], alpha: 1 }] : []);
-      if (!lines.length) return;
       const { ctx, chartArea: area } = chart;
-      const drawnLabelYs = [];
       ctx.save();
       ctx.font = `600 11px ${THEME.font}`;
       ctx.textAlign = 'right';
-      for (const line of lines) {
-        const val = line?.value;
-        if (!Number.isFinite(val)) continue;
-        const inRange = val >= y.min && val <= y.max;
-        if (!inRange && line.insideOnly) continue;
-        ctx.strokeStyle = THEME.target;
-        ctx.fillStyle = THEME.target;
+      ctx.strokeStyle = THEME.target;
+      ctx.fillStyle = THEME.target;
+      for (const { line, py, label } of goalLineLayout(chart, opts)) {
         ctx.globalAlpha = line.alpha ?? 1;
-        if (inRange) {
-          const py = y.getPixelForValue(val);
+        if (py !== null) {
           ctx.setLineDash(line.dash || [5, 4]);
           ctx.lineWidth = line.insideOnly ? 1 : 1.25;
           ctx.beginPath();
           ctx.moveTo(area.left, py);
           ctx.lineTo(area.right, py);
           ctx.stroke();
-          const labelY = py - 4;
-          if (!drawnLabelYs.some((prevY) => Math.abs(prevY - labelY) < 15)) {
-            ctx.textBaseline = 'bottom';
-            ctx.fillText(line.label, area.right - 4, labelY);
-            drawnLabelYs.push(labelY);
-          }
-        } else {
-          const below = val < y.min;
-          const labelY = below ? area.bottom - 4 : area.top + 4;
-          if (!drawnLabelYs.some((prevY) => Math.abs(prevY - labelY) < 15)) {
-            ctx.textBaseline = below ? 'bottom' : 'top';
-            ctx.fillText(`${line.label} ${below ? '↓' : '↑'}`, area.right - 4, labelY);
-            drawnLabelYs.push(labelY);
-          }
+        }
+        if (label) {
+          ctx.textBaseline = label.baseline;
+          ctx.fillText(label.text, label.right, label.y);
         }
       }
       ctx.restore();
