@@ -1097,8 +1097,13 @@ class DashboardBrowserTests(unittest.TestCase):
         self.assert_range_view(page, 30)
         expect(page.locator('[data-view="dose"]')).to_be_hidden()
         self.assertEqual(page.private_requests, [])
-        expect(page.locator('#weight-comp-sub')).to_have_text('골격근 30.2 kg')
-        self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
+        # Garmin 체중계의 근육량은 인바디의 골격근과 다른 값이라 이름을 나눈다.
+        expect(page.locator('#weight-comp-sub')).to_have_text('근육량(Garmin) 30.2 kg')
+        for width in (320, 360, 390):
+            page.set_viewport_size({'width': width, 'height': 900})
+            self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'), width)
+            self.assertEqual([], page.evaluate('''() => [...document.querySelectorAll('#weight-stats > div:not([hidden])')].filter((cell) =>
+              [...cell.children].some((el) => el.scrollWidth > cell.clientWidth || el.getBoundingClientRect().right > cell.getBoundingClientRect().right + 0.5)).map((cell) => cell.textContent)'''), width)
         self.assertEqual(errors, [])
 
 

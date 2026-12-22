@@ -252,7 +252,7 @@ test('milestoneInsight는 3/5/10/15/20% 마일스톤과 초기·유지 구간을
   assert.equal(flat.headline, '시작 체중 근처에서 흐름을 기록 중이에요');
 });
 
-test('bodyCompositionBreakdown은 3단계 판정, 연속 근손실 경보(muscleGuard), 0.5kg 미만 중립을 구분한다', () => {
+test('bodyCompositionBreakdown은 3단계 판정, 근육 비중 경보(muscleGuard), 0.5kg 미만 중립을 구분한다', () => {
   // 1) 지방 위주 감량 (>=75%): good, muscleGuard=false
   const good = plainOf(bodyCompositionBreakdown({
     ewma: [
@@ -310,24 +310,6 @@ test('bodyCompositionBreakdown은 3단계 판정, 연속 근손실 경보(muscle
   assert.equal(highMuscleLoss.muscleGuard, true);
   assert.equal(highMuscleLoss.verdict, '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.');
 
-  // 4) 근육 감량 비중 <= 25%여도 최근 골격근 2구간 연속 하락 시 consecutiveMuscleDrop + muscleGuard=true
-  const consecutiveDrop = plainOf(bodyCompositionBreakdown({
-    ewma: [
-      { date: '2030-01-01', valueKg: 90.0 },
-      { date: '2030-02-01', valueKg: 86.0 },
-    ],
-    bodyComposition: [
-      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.0, estimated: false },
-      { date: '2030-01-15', bodyFatKg: 28.4, muscleMassKg: 34.8, estimated: false },
-      { date: '2030-02-01', bodyFatKg: 26.8, muscleMassKg: 34.5, estimated: false },
-    ],
-  }, 'all'));
-  assert.equal(consecutiveDrop.status, 'ok');
-  assert.equal(consecutiveDrop.muscleSharePct, 12.5);
-  assert.equal(consecutiveDrop.consecutiveMuscleDrop, true);
-  assert.equal(consecutiveDrop.muscleGuard, true);
-  assert.equal(consecutiveDrop.tone, 'warn');
-
   // 5) 총 감량 < 0.5kg 중립 케이스
   const smallLoss = plainOf(bodyCompositionBreakdown({
     ewma: [
@@ -343,21 +325,6 @@ test('bodyCompositionBreakdown은 3단계 판정, 연속 근손실 경보(muscle
   assert.equal(smallLoss.tone, 'neutral');
   assert.equal(smallLoss.muscleGuard, false);
   assert.equal(smallLoss.verdict, '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.');
-
-  // 6) BIA 0.06kg 수준의 미세 흔들림 2연속 하락은 근손실 오경보로 잡지 않는다(0.10kg 기준)
-  const tinyJitter = plainOf(bodyCompositionBreakdown({
-    ewma: [
-      { date: '2030-01-01', valueKg: 90.0 },
-      { date: '2030-02-01', valueKg: 86.0 },
-    ],
-    bodyComposition: [
-      { date: '2030-01-01', bodyFatKg: 30.0, muscleMassKg: 35.00, estimated: false },
-      { date: '2030-01-15', bodyFatKg: 28.4, muscleMassKg: 34.94, estimated: false },
-      { date: '2030-02-01', bodyFatKg: 26.8, muscleMassKg: 34.88, estimated: false },
-    ],
-  }, 'all'));
-  assert.equal(tinyJitter.consecutiveMuscleDrop, false);
-  assert.equal(tinyJitter.muscleGuard, false);
 });
 
 test('finiteNumber는 null/빈문자열/boolean을 0으로 오인하지 않는다', () => {
@@ -555,4 +522,151 @@ test('summarizeBodyComposition은 보정 시계열의 최신값, 30일 대비 �
   // 인바디에 내장지방이 없으면 Garmin current fallback을 쓴다.
   const fallback = plainOf(summarizeBodyComposition(series, [], { visceralFat: 13 }));
   assert.equal(fallback.visceralFat, 13);
+});
+
+// ---------- 인바디 보정 바로잡기 (2026-12-22) ----------
+// 지어낸 이력: 체중은 하루 0.07 kg, 체지방은 0.055 kg씩 줄고 골격근은 muscleAt(i)를 따른다. 사흘에 한 번 실측하고 나머지는 추정일이다.
+const DROP_VERDICT = '최근 8주 동안 골격근이 계속 줄었습니다. 활동량과 단백질 섭취를 점검해 보세요.';
+function bodyHistory(days, { muscleAt = () => 54, weightPerDay = 0.07, every = 3 } = {}) {
+  const bodyComposition = [];
+  const ewma = [];
+  for (let i = 0; i < days; i += 1) {
+    const weight = 95 - weightPerDay * i;
+    const fat = 30 - 0.055 * i;
+    bodyComposition.push({
+      date: isoOf(i), muscleMassKg: Math.round(muscleAt(i) * 100) / 100, bodyFatKg: Math.round(fat * 100) / 100,
+      bodyFatPercent: Math.round((fat / weight) * 10000) / 100, estimated: i % every !== 0,
+    });
+    ewma.push({ date: isoOf(i), valueKg: Math.round(weight * 100) / 100 });
+  }
+  return { bodyComposition, ewma, daily: ewma };
+}
+const inbodyRec = (i, weightKg, skeletalMuscleKg, bodyFatKg, extra = {}) => ({
+  date: isoOf(i), weightKg, skeletalMuscleKg, bodyFatKg, bodyFatPct: Math.round((bodyFatKg / weightKg) * 1000) / 10, ...extra,
+});
+const calibrate = (hist, records) => plainOf(calibrateBodyComposition(hist.bodyComposition, records, { ewmaSeries: hist.ewma, dailySeries: hist.daily }));
+const breakdownOf = (hist, series, range, end = null) => plainOf(bodyCompositionBreakdown({ ...hist, bodyComposition: series }, range, end));
+
+test('Garmin 자료와 이어지지 않는 옛 인바디 기록은 보정 시계열과 감량 구성에 넣지 않는다', () => {
+  const hist = bodyHistory(200);
+  const old = [inbodyRec(-1400, 80, 33, 18), inbodyRec(-900, 86, 32, 24), inbodyRec(-15, 95.5, 32.4, 30.6)];
+  const recent = [inbodyRec(60, 90.9, 32.1, 26.4), inbodyRec(180, 82.5, 31.9, 20)];
+  const mixed = calibrate(hist, [...old, ...recent]);
+  const clean = calibrate(hist, recent);
+  assert.equal(mixed.series[0].date, isoOf(0));
+  assert.deepEqual(mixed.series, clean.series);
+  assert.deepEqual(mixed.records.map((r) => r.date), recent.map((r) => r.date));
+
+  const all = breakdownOf(hist, mixed.series, 'all');
+  const raw = breakdownOf(hist, hist.bodyComposition, 'all');
+  assert.equal(all.status, 'ok');
+  assert.equal(all.fromDate, isoOf(0));
+  assert.equal(all.totalLossKg, raw.totalLossKg);
+});
+
+test('Garmin 첫 기록보다 며칠 앞선 인바디 기록은 남기고 그날부터 감량 구성을 센다', () => {
+  const hist = bodyHistory(200);
+  const res = calibrate(hist, [inbodyRec(-1400, 80, 33, 18), inbodyRec(-3, 95.6, 32.4, 30.4), inbodyRec(180, 82.5, 31.9, 20)]);
+  assert.equal(res.series[0].date, isoOf(-3));
+  assert.equal(res.series[0].muscleMassKg, 32.4);
+  assert.equal(res.series[0].inbodyAnchor, true);
+  assert.equal(res.meta.usedCount, 2);
+  // 그날은 추세가 없으므로 가장 가까운 추세 체중(첫날 95.0)을 쓴다. 인바디 체중(95.6)은 섞지 않는다.
+  assert.equal(res.series[0].weightKg, 95);
+  assert.equal(breakdownOf(hist, res.series, 'all').fromDate, isoOf(-3));
+  // 14일 앞까지가 이어진 기록이다.
+  assert.equal(calibrate(hist, [inbodyRec(-14, 95.6, 32.4, 30.4)]).series[0].date, isoOf(-14));
+});
+
+test('저울 자료가 끊긴 뒤에 잰 인바디 기록은 보정에 못 써도 화면에 남긴다', () => {
+  const hist = bodyHistory(60);
+  const res = calibrate(hist, [inbodyRec(30, 92.9, 32.2, 28), inbodyRec(100, 88, 32, 24.5)]);
+  assert.equal(res.series[res.series.length - 1].date, isoOf(100));
+  assert.equal(res.meta.usedCount, 1);
+});
+
+test('보정 횟수는 골격근이나 체지방 가운데 하나라도 보정에 쓴 측정의 수다', () => {
+  const hist = bodyHistory(200);
+  const fatOnly = { date: isoOf(90), weightKg: 88.7, bodyFatKg: 24.8 };
+  const muscleOnly = { date: isoOf(120), skeletalMuscleKg: 32 };
+  const res = calibrate(hist, [inbodyRec(-900, 86, 32, 24), inbodyRec(60, 90.9, 32.1, 26.4), fatOnly, muscleOnly, inbodyRec(180, 82.5, 31.9, 20)]);
+  assert.deepEqual([res.meta.muscleAnchorCount, res.meta.fatAnchorCount], [3, 3]);
+  assert.equal(res.meta.usedCount, 4);
+  assert.equal(res.calibrated, true);
+});
+
+test('보정에 쓸 수 있는 인바디 기록이 없으면 원본을 그대로 돌려준다', () => {
+  const hist = bodyHistory(100);
+  const old = calibrate(hist, [inbodyRec(-1400, 80, 33, 18), inbodyRec(-900, 86, 32, 24)]);
+  assert.equal(old.calibrated, false);
+  assert.equal(old.meta.usedCount, 0);
+  assert.deepEqual(old.series, hist.bodyComposition);
+  assert.equal(calibrate({ bodyComposition: [], ewma: [], daily: [] }, [inbodyRec(0, 90, 32, 27)]).calibrated, false);
+});
+
+test('인바디를 잰 날에도 감량 구성의 체중은 추세 체중이다', () => {
+  const hist = bodyHistory(200);
+  const last = isoOf(199);
+  const before = [inbodyRec(60, 90.9, 32.1, 26.4)];
+  // 마지막 날 인바디를 쟀고 그 체중이 추세(81.07)보다 0.8 kg 가볍다.
+  const measuredToday = calibrate(hist, [...before, inbodyRec(199, 80.3, 31.9, 19)]);
+  const notToday = calibrate(hist, before);
+  assert.equal(measuredToday.series.at(-1).weightKg, 81.07);
+  for (const range of [30, 90, 'all']) {
+    assert.equal(breakdownOf(hist, measuredToday.series, range, last).totalLossKg, breakdownOf(hist, notToday.series, range, last).totalLossKg);
+  }
+  // 체지방률과 체지방량은 잰 값 그대로다.
+  assert.equal(measuredToday.series.at(-1).bodyFatKg, 19);
+  assert.equal(measuredToday.series.at(-1).bodyFatPercent, 23.7);
+});
+
+test('골격근 감소 경고: 28일 간격으로 두 번 이어서 0.2 kg 넘게 줄면 고른 기간과 상관없이 울린다', () => {
+  const end = isoOf(119);
+  const falling = bodyHistory(120, { muscleAt: (i) => 54 - 0.01 * i });
+  for (const range of [30, 90, 180, 'all']) {
+    const res = breakdownOf(falling, falling.bodyComposition, range, end);
+    assert.equal(res.consecutiveMuscleDrop, true, `range ${range}`);
+    assert.equal(res.muscleGuard, true);
+    assert.equal(res.tone, 'warn');
+    assert.equal(res.verdict, DROP_VERDICT);
+    assert.ok(res.muscleSharePct <= 25);
+  }
+  // 28일에 0.17 kg이면 울리지 않는다.
+  const slow = bodyHistory(120, { muscleAt: (i) => 54 - 0.006 * i });
+  assert.equal(breakdownOf(slow, slow.bodyComposition, 90, end).consecutiveMuscleDrop, false);
+  // 앞 28일에만 줄었으면(그 뒤 유지) 울리지 않는다.
+  const stopped = bodyHistory(120, { muscleAt: (i) => 54 - 0.02 * Math.min(i, 80) });
+  assert.equal(breakdownOf(stopped, stopped.bodyComposition, 90, end).consecutiveMuscleDrop, false);
+  // 감량폭이 0.5 kg보다 작아도 같은 문장으로 알린다.
+  const noLoss = bodyHistory(120, { muscleAt: (i) => 54 - 0.01 * i, weightPerDay: 0.001 });
+  const insufficient = breakdownOf(noLoss, noLoss.bodyComposition, 90, end);
+  assert.deepEqual([insufficient.status, insufficient.tone, insufficient.verdict], ['insufficient', 'warn', DROP_VERDICT]);
+});
+
+test('골격근 감소 경고: 실측 기록이 56일이 안 되거나 최근 실측이 없으면 판정하지 않는다', () => {
+  const muscleAt = (i) => 54 - 0.03 * i;
+  const dropIn = (hist, end) => breakdownOf(hist, hist.bodyComposition, 'all', end).consecutiveMuscleDrop;
+  assert.equal(dropIn(bodyHistory(56, { muscleAt, every: 1 }), isoOf(55)), false); // 첫날부터 55일째
+  assert.equal(dropIn(bodyHistory(57, { muscleAt, every: 1 }), isoOf(56)), true); // 56일째
+  // 체성분 실측이 90일째에 끊기고 추정일만 이어진다.
+  const stale = bodyHistory(120, { muscleAt });
+  stale.bodyComposition.forEach((p, i) => { if (i > 90) p.estimated = true; });
+  assert.equal(dropIn(stale, isoOf(119)), false);
+});
+
+test('골격근 감소 경고: Garmin 원본의 하루 잡음은 경고로 보지 않는다', () => {
+  // 56일, 28일, 0일 전 실측만 0.35 kg씩 벌어져 있고 둘레의 값은 그대로다.
+  const spike = { 63: 0.35, 91: 0, 119: -0.35 };
+  const hist = bodyHistory(120, { muscleAt: (i) => 54 + (spike[i] ?? 0), every: 1 });
+  assert.equal(breakdownOf(hist, hist.bodyComposition, 90, isoOf(119)).consecutiveMuscleDrop, false);
+});
+
+test('골격근 감소 경고는 인바디 보정 시계열에서도 같은 기준이다', () => {
+  const end = isoOf(119);
+  const falling = bodyHistory(120, { muscleAt: (i) => 54 - 0.01 * i });
+  const drop = calibrate(falling, [inbodyRec(30, 92.9, 32, 28), inbodyRec(90, 88.7, 31.4, 25)]);
+  assert.equal(breakdownOf(falling, drop.series, 30, end).consecutiveMuscleDrop, true);
+  const flat = bodyHistory(120);
+  const steady = calibrate(flat, [inbodyRec(30, 92.9, 32, 28), inbodyRec(90, 88.7, 32, 25)]);
+  assert.equal(breakdownOf(flat, steady.series, 30, end).consecutiveMuscleDrop, false);
 });
