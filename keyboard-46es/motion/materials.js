@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
+import { createFinish } from './finish.js';
 
 export const PALETTE = Object.freeze({
   bg: 0xf2eee6,
@@ -15,73 +16,108 @@ export const PALETTE = Object.freeze({
   xrayTint: 0x2a2d30,
 });
 
-const MONO_TONE_BY_GROUP = {
-  'G1-BASE': 0xe3ddd2,
-  'G2-CORE': 0xd4cdc0,
-  'G3-PLATE': 0xcfc8bc,
-  'G4-SW': 0xe8e2d7,
-  'G5-COVER': 0xdde5ec,
-  'G6-KEYCAP': 0xf3efe6,
+// Groups that stay solid while the core is shown; the rest turns into a ghost
+const CORE_GROUPS = new Set(['G2-PLATE', 'G3-SWITCH', 'G4-WIRE', 'G5-FIT']);
+
+// Colours that depend on what the owner has: change them here only (3D views and parts list follow).
+export const OWNED = {
+  case: 0xb0aeaa, // provisional: painted PSD60 case
+  keycap: 0xebe7df, // provisional: 1u keycaps
+  keycapWide: 0xddd7cb, // provisional: the three wider keycaps
 };
 
-const FASTENER_FINISH = {
-  inserts: { roughness: 0.34, metalness: 0.48 },
-  'm3-upper': { roughness: 0.36, metalness: 0.50 },
-  'case-screws': { roughness: 0.30, metalness: 0.56 },
-  'm2-bracket': { roughness: 0.28, metalness: 0.58 },
-  'm2-plate': { roughness: 0.28, metalness: 0.58 },
-  'm2-5': { roughness: 0.28, metalness: 0.58 },
-  'm2-nuts-bracket': { roughness: 0.26, metalness: 0.60 },
-  'm2-nuts-plate': { roughness: 0.26, metalness: 0.60 },
-  magnets: { roughness: 0.20, metalness: 0.68 },
+// Finish and colour as in the hand. Printed parts, the case and the hardware follow the material, colour and layer in the
+// data, so new or renamed bodies need nothing here; this table is for the parts made of several materials.
+const PART_FINISH = {
+  keycaps: ['keycap'], // coloured by width in sceneBuilder.js
+  usb: ['steel', 0x9aa1a8],
+  'switch-lower': ['milky', 0xe4ddc8],
+  'switch-upper': ['milky', 0xf1ecde],
+  'switch-stem': ['stem', 0xf0b91f],
+  'switch-contact': ['copper', 0xd39a5c],
+  'matrix-wires': ['wire'],
 };
+const CONTROLLER_FINISH = {
+  '#1f6d60': ['pcb', 0x14594d],
+  '#d6a34a': ['gold', 0xe0ae55],
+  '#929ea8': ['steel', 0xb9c0c6],
+  '#292e35': ['chip'],
+  '#272c33': ['chip'],
+  '#33363c': ['chip'],
+  '#caaa53': ['chip', 0xb99a5a],
+  '#a5abaf': ['steel', 0xc3c7ca],
+};
+const DIODE_FINISH = { '#e06d2b': ['glass', 0xd8561c], '#1e1e1e': ['band', 0x141414], '#b89f78': ['lead', 0xd2cdc4] };
 
-export function createPartMaterials(partId, groupCode, baseHex, isCover = false, layer = '') {
-  const monoColor = new THREE.Color(MONO_TONE_BY_GROUP[groupCode] ?? PALETTE.monoMid);
-  const coreColor = new THREE.Color(baseHex || '#87959f');
-  const xrayColor = new THREE.Color(PALETTE.xrayTint);
-  const fFinish = FASTENER_FINISH[partId];
+/** Black nylon is one neutral dark grey; the lightness in the data only keeps parts apart where they overlap. */
+function nylonColor(baseHex) {
+  const { l } = new THREE.Color(baseHex).getHSL({}, THREE.SRGBColorSpace);
+  return new THREE.Color().setHSL(0, 0, 0.66 * l, THREE.SRGBColorSpace).getHex();
+}
 
-  const surface = new THREE.MeshStandardMaterial({
-    color: monoColor.clone(),
-    roughness: fFinish ? fFinish.roughness : isCover ? 0.32 : 0.78,
-    metalness: fFinish ? fFinish.metalness : 0.06,
-    flatShading: true,
-    transparent: false,
-    opacity: 1.0,
-    depthWrite: true,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-  });
+function hardwareFinish(baseHex, layer) {
+  if (layer === 'magnets') return ['nickel', 0xe3e4e4];
+  const { h, s, l } = new THREE.Color(baseHex).getHSL({}, THREE.SRGBColorSpace);
+  if (l < 0.25) return ['blackOxide', 0x43464b];
+  return s > 0.4 && h < 0.17 ? ['brass', 0xd9a648] : ['steel', 0xb4babf];
+}
 
+function finishOf(partId, baseHex, isCover, layer, part) {
+  if (isCover) return ['resin', 0xf2f8fa];
+  if (partId === 'controller') return CONTROLLER_FINISH[baseHex] || ['chip'];
+  if (partId === 'diodes') return DIODE_FINISH[baseHex] || ['band'];
+  if (PART_FINISH[partId]) return PART_FINISH[partId];
+  if (part?.fastener) return hardwareFinish(baseHex, layer);
+  if (/alumin/i.test(part?.material)) return ['paint', OWNED.case];
+  return ['pa12', nylonColor(baseHex)];
+}
+
+export function createPartMaterials(partId, groupCode, baseHex, isCover = false, layer = '', part = null) {
+  const [finish, hex] = finishOf(partId, baseHex, isCover, layer, part);
+  const color = new THREE.Color(hex ?? baseHex ?? '#87959f');
+  const procedural = partId === 'diodes' || partId === 'matrix-wires';
+  const surface = createFinish(finish, color, !procedural);
   const edge = new THREE.LineBasicMaterial({
     color: PALETTE.ink,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0,
     depthWrite: false,
   });
-
   return {
     surface,
     edge,
-    monoColor,
-    coreColor,
-    xrayColor,
+    finish,
+    color,
+    dark: color.getHSL({}).l < 0.3,
+    xrayColor: new THREE.Color(PALETTE.xrayTint),
+    remake: () => createFinish(finish, color, !procedural),
     isCover,
-    isFastener: Boolean(fFinish),
-    alwaysColor: Boolean(fFinish),
+    isFastener: Boolean(part?.fastener),
     groupCode,
     partId,
     layer,
   };
 }
 
+/** Drawn edges of a part. Finding them is slow, so it waits for buildEdges(): on first use, or while the page is idle. */
 export function createEdgesOverlay(geometry, edgeMaterial, thresholdDeg = 32) {
-  const edgeGeo = new THREE.EdgesGeometry(geometry, thresholdDeg);
-  const lines = new THREE.LineSegments(edgeGeo, edgeMaterial);
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
   lines.renderOrder = 2;
+  lines.visible = false;
+  lines.raycast = () => {};
+  (edgeMaterial.userData.waiting ||= []).push(() => {
+    lines.geometry = new THREE.EdgesGeometry(geometry, thresholdDeg);
+    lines.visible = true;
+  });
   return lines;
+}
+
+export function buildEdges(edgeMaterial) {
+  const waiting = edgeMaterial.userData.waiting;
+  if (!waiting) return false;
+  edgeMaterial.userData.waiting = null;
+  waiting.forEach((build) => build());
+  return true;
 }
 
 /**
@@ -344,7 +380,7 @@ export function createBoltAxisGuides(fastenerInstances) {
     items.push({ inst, holder, lineMat, cyl, cylMat, ring, ringMat });
   }
 
-  function update(fastenersState, groupExplodeZ, stepIndexByGroup, hiddenLayers) {
+  function update(fastenersState, groupExplodeZ, stepIndexByGroup, hiddenLayers, partOffsets = null) {
     let visibleCount = 0;
     const progressByPart = fastenersState?.progressByPart || {};
     const guideOpacityByPart = fastenersState?.guideOpacityByPart || {};
@@ -360,7 +396,7 @@ export function createBoltAxisGuides(fastenerInstances) {
       visibleCount++;
 
       const gIdx = stepIndexByGroup.get(inst.group) ?? 0;
-      const gz = groupExplodeZ[gIdx] || 0;
+      const gz = (groupExplodeZ[gIdx] || 0) + (partOffsets?.get(inst.part_id) || 0);
       holder.position.set(inst.center_local[0], inst.center_local[1], inst.center_local[2] + gz);
 
       const prog = progressByPart[inst.part_id] ?? 1;
@@ -443,13 +479,21 @@ export function createBoundingBoxDrawer(bbox) {
   return { lines, update };
 }
 
+const RECEDE = new THREE.Color(0x98958f); // where the colour of finished work moves while other parts are in hand
+const INK_ON_DARK = 0xb9b4aa;
+const STATE = { orange: new THREE.Color(PALETTE.orange), blue: new THREE.Color(PALETTE.blue), work: new THREE.Color() };
+
+/**
+ * Colours, see-through parts and drawn edges for one frame. Parts keep their material; the ones in hand are `marked`
+ * and the studio draws an outline around them, finished work steps back. Returns { marked, markColor, changed }.
+ * `clear` = resin is drawn with refraction (high quality), `drawing` 0..1 = clear outlines, for the straight views.
+ */
 export function applyMaterialStates(materialRecords, state) {
   const {
     xray = 0,
     coreFocus = 0,
     ghostOpacity = 1,
     highlightGroup = null,
-    highlightPulse = 0,
     closeupKeyId = null,
     closeupCapOpacity = 1,
     closeupSwitchAlert = null, // 'warn' | 'ok' | null
@@ -459,113 +503,96 @@ export function applyMaterialStates(materialRecords, state) {
     highlightKeycapWidth = null, // number | null
     ghostParts = null, // Set<string> | null (hidden-layer BOM ghost preview)
     dimUnselected = false,
+    fadeParts = null, // Set<string> | null (parts turned see-through so the work behind them shows)
+    stepParts = null, // Set<string> | null (parts handled in the current work step)
+    drawing = 0,
+    clear = false,
   } = state;
-
-  const cOrange = new THREE.Color(PALETTE.orange);
-  const cBlue = new THREE.Color(PALETTE.blue);
-  const cWork = new THREE.Color();
+  const { orange, blue, work } = STATE;
+  let marked = 0;
+  let shadows = false;
 
   const hasSelection = Boolean(
     (highlightParts && highlightParts.size > 0) || typeof highlightKeycapWidth === 'number',
   );
 
   for (const rec of materialRecords) {
-    const isCoreGroup = rec.groupCode === 'G2-CORE' || rec.groupCode === 'G3-PLATE' || rec.groupCode === 'G4-SW';
-    const isExterior = rec.groupCode === 'G1-BASE' || rec.groupCode === 'G5-COVER' || rec.groupCode === 'G6-KEYCAP';
+    const isExterior = !CORE_GROUPS.has(rec.groupCode);
+    const isStepPart = Boolean(stepParts && (stepParts.has(rec.partId) || (rec.isSwitch && stepParts.has('switches'))));
     const isGhostPreview = Boolean(ghostParts && ghostParts.has(rec.partId));
     const isSelected = Boolean(
-      (highlightParts && highlightParts.has(rec.partId)) ||
+      (highlightParts && (highlightParts.has(rec.partId) || (rec.isSwitch && highlightParts.has('switches')))) ||
       (typeof highlightKeycapWidth === 'number' && rec.partId === 'keycaps' && rec.keycapW === highlightKeycapWidth),
     );
     const isFastenerActive = Boolean(activeFastenerParts && activeFastenerParts.has(rec.partId));
+    const isAlert = Boolean(closeupSwitchAlert && rec.switchKeyId && rec.switchKeyId === closeupKeyId);
+    const isGroup = Boolean(highlightGroup && rec.groupCode === highlightGroup);
+    const mark = (isStepPart && rec.finish !== 'wire') || isSelected || isFastenerActive || isAlert || isGroup;
+    const recede = stepParts && !isStepPart ? 1 : 0;
 
-    // Base color blending: mono -> coreColor -> xrayTint
-    const colorMix = Math.min(1, coreFocus + (rec.alwaysColor ? 0.88 : 0) + (isSelected ? 0.85 : 0));
-    cWork.copy(rec.monoColor).lerp(rec.coreColor, colorMix);
+    work.copy(rec.color);
+    if (xray > 0.001) work.lerp(rec.xrayColor, xray * 0.82);
+    if (recede) work.lerp(RECEDE, rec.dark ? 0.1 : 0.34);
+    if (isAlert) work.lerp(closeupSwitchAlert === 'ok' ? blue : orange, closeupSwitchAlert === 'ok' ? 0.1 : 0.12 + 0.12 * closeupBlink);
+    rec.surface.color.copy(work);
+    const glow = rec.surface.userData.glow;
+    if (glow) rec.surface.emissive.copy(work).multiplyScalar(isStepPart ? glow * 1.6 : recede ? glow * 0.5 : glow);
+    rec.surface.userData.u.uLift.value = isStepPart && rec.dark ? 1.25 : isStepPart && rec.finish === 'wire' ? 1.7 : 1;
+
+    // Opacity: below 1 the part becomes a glassy ghost with visible edges
+    const solidResin = rec.isCover && clear;
+    let opacity = rec.isCover && !clear ? 0.2 : 1;
     if (xray > 0.001) {
-      cWork.lerp(rec.xrayColor, xray * 0.82);
-    }
-
-    // Highlight pulse for active manual STEP
-    if (highlightGroup && rec.groupCode === highlightGroup && highlightPulse > 0.001) {
-      cWork.lerp(cOrange, highlightPulse * 0.42);
-    }
-
-    // Active fastener insertion accent
-    if (isFastenerActive) {
-      cWork.lerp(cOrange, 0.34);
-    }
-
-    // BOM / Legend hover or click highlight
-    if (isSelected) {
-      cWork.lerp(cOrange, isGhostPreview ? 0.72 : 0.48);
-    }
-
-    // Single-switch closeup emphasis (Bug D fix: preserve Milky Yellow Pro stem color!)
-    if (rec.switchKeyId && rec.switchKeyId === closeupKeyId && closeupSwitchAlert) {
-      if (closeupSwitchAlert === 'warn') {
-        const w = rec.partId === 'switch-stem' ? 0.25 + 0.25 * closeupBlink : 0.35 + 0.45 * closeupBlink;
-        cWork.lerp(cOrange, w);
-      } else if (closeupSwitchAlert === 'ok') {
-        cWork.lerp(cBlue, rec.partId === 'switch-stem' ? 0.18 : 0.55);
-      }
-    }
-
-    rec.surface.color.copy(cWork);
-
-    // Opacity calculation
-    let targetOpacity = rec.isCover ? 0.52 : 1.0;
-    if (xray > 0.001) {
-      const xrayAlpha = rec.isElectronic ? 0.42 : rec.isFastener ? 0.52 : 0.12;
-      targetOpacity = targetOpacity * (1 - xray) + xrayAlpha * xray;
+      const xrayAlpha = rec.isElectronic ? 0.42 : rec.isFastener ? 0.52 : 0.1;
+      opacity = opacity * (1 - xray) + xrayAlpha * xray;
     }
     if (coreFocus > 0.001 && isExterior) {
-      const extAlpha = rec.isCover ? Math.min(ghostOpacity, 0.18) : ghostOpacity;
-      targetOpacity = targetOpacity * (1 - coreFocus) + extAlpha * coreFocus;
+      const extAlpha = rec.isCover ? Math.min(ghostOpacity, 0.03) : ghostOpacity * 0.6;
+      opacity = opacity * (1 - coreFocus) + (ghostOpacity < 1 ? extAlpha : opacity) * coreFocus;
     }
     if (rec.keycapKeyId && rec.keycapKeyId === closeupKeyId && closeupCapOpacity < 0.99) {
-      targetOpacity = Math.min(targetOpacity, closeupCapOpacity);
+      opacity = Math.min(opacity, closeupCapOpacity);
     }
-    if (hasSelection && dimUnselected && !isSelected) {
-      targetOpacity = Math.min(targetOpacity, 0.22);
-    }
-    if (isGhostPreview) {
-      targetOpacity = 0.26;
-    }
+    if (hasSelection && dimUnselected && !isSelected) opacity = Math.min(opacity, 0.16);
+    if (fadeParts?.has(rec.partId)) opacity = 0.14;
+    if (isGhostPreview) opacity = 0.26;
 
-    const transparent = targetOpacity < 0.985;
+    const transparent = opacity < 0.985;
     if (rec.surface.transparent !== transparent) {
       rec.surface.transparent = transparent;
       rec.surface.needsUpdate = true;
     }
-    rec.surface.opacity = targetOpacity;
-    rec.surface.depthWrite = !transparent || (isCoreGroup && targetOpacity > 0.85);
+    if (rec.isCover) rec.surface.transmission = solidResin && !transparent ? 1 : 0;
+    rec.surface.opacity = opacity;
+    rec.surface.depthWrite = !transparent;
+    rec.surface.userData.u.uGhost.value = !transparent ? 0 : rec.isCover && coreFocus < 0.5 ? 2 : 1; // 2 = keeps its reflections
 
-    // Edge opacity & color
-    if (rec.edge) {
-      let edgeAlpha = 0.42;
-      if (xray > 0.001) {
-        edgeAlpha = edgeAlpha * (1 - xray) + 0.52 * xray;
+    const casts = opacity > 0.6 && !rec.isCover;
+    for (const mesh of rec.meshes || []) {
+      if (mesh.castShadow !== casts) {
+        mesh.castShadow = casts;
+        shadows = true;
       }
-      if (coreFocus > 0.001 && isExterior) {
-        edgeAlpha = edgeAlpha * (1 - coreFocus) + 0.14 * coreFocus;
-      }
-      if (rec.keycapKeyId && rec.keycapKeyId === closeupKeyId && closeupCapOpacity < 0.25) {
-        edgeAlpha = 0.06;
-      }
-      if (hasSelection && dimUnselected && !isSelected) {
-        edgeAlpha = Math.min(edgeAlpha, 0.12);
-      }
-      if (rec.switchKeyId && rec.switchKeyId === closeupKeyId && closeupSwitchAlert) {
-        rec.edge.color.setHex(closeupSwitchAlert === 'warn' ? PALETTE.orange : PALETTE.blue);
-        edgeAlpha = 0.95;
-      } else if (isSelected || isFastenerActive || isGhostPreview) {
-        rec.edge.color.setHex(PALETTE.orange);
-        edgeAlpha = isGhostPreview ? 0.72 : 0.92;
-      } else {
-        rec.edge.color.setHex(PALETTE.ink);
-      }
-      rec.edge.opacity = edgeAlpha;
+      mesh.layers.mask = 1 | (mark ? 2 : 0) | (casts ? 4 : 0);
     }
+    if (mark) marked++;
+
+    // Drawn edges: none on a photo (the catch light shows the edge), clear on the straight views and on see-through parts
+    let line = 0.5 * drawing;
+    if (transparent) line = rec.isCover ? 0.2 : 0.16;
+    if (xray > 0.001) line = line * (1 - xray) + 0.3 * xray;
+    if (rec.keycapKeyId && rec.keycapKeyId === closeupKeyId && closeupCapOpacity < 0.25) line = 0.05;
+    if (hasSelection && dimUnselected && !isSelected) line = Math.min(line, 0.12);
+    if (rec.isCover && !transparent) line = 0.14 + 0.38 * drawing;
+    if (isGhostPreview) {
+      rec.edge.color.setHex(PALETTE.orange);
+      line = 0.72;
+    } else {
+      rec.edge.color.setHex(rec.dark && !transparent ? INK_ON_DARK : PALETTE.ink);
+    }
+    rec.edge.opacity = line;
+    rec.edge.visible = line > 0.02;
+    if (rec.edge.visible) buildEdges(rec.edge);
   }
+  return { marked, markColor: closeupSwitchAlert === 'ok' ? PALETTE.blue : PALETTE.orange, shadows };
 }

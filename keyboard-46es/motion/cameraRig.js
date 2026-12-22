@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
-import { easeOutCubic } from './timeline.js';
+import { easeInOutCubic } from './timeline.js';
 
 export const DEFAULT_CAM = Object.freeze({
   azimuthDeg: -34,
@@ -12,9 +12,9 @@ export const DEFAULT_CAM = Object.freeze({
 
 export const CAMERA_PRESETS = Object.freeze({
   iso: { label: 'ISO', azimuthDeg: -34, elevationDeg: 35.264, zoom: 1.0 },
-  top: { label: 'TOP', azimuthDeg: 0, elevationDeg: 89, zoom: 1.02 },
-  front: { label: 'FRT', azimuthDeg: 0, elevationDeg: 6, zoom: 1.05 },
-  side: { label: 'SID', azimuthDeg: 90, elevationDeg: 8, zoom: 1.32 },
+  top: { label: 'TOP', azimuthDeg: 0, elevationDeg: 89, zoom: 1.02, drawing: 1 },
+  front: { label: 'FRT', azimuthDeg: 0, elevationDeg: 6, zoom: 1.05, drawing: 1 },
+  side: { label: 'SID', azimuthDeg: 90, elevationDeg: 8, zoom: 1.32, drawing: 1 },
   bottom: { label: 'BTM', azimuthDeg: -34, elevationDeg: -38, zoom: 1.02 },
 });
 
@@ -38,15 +38,21 @@ function clonePose(p) {
     ],
     screenShiftX: p.screenShiftX ?? 0,
     screenShiftY: p.screenShiftY ?? 0,
+    drawing: p.drawing ?? 0,
   };
 }
 
+// A long lens from about a metre away. The straight views (drawing = 1) move far back, where nothing converges.
+export const LENS_MM = 1150;
+const FAR_MM = 9000;
+const lensDistance = (drawing) => 1 / lerp(1 / LENS_MM, 1 / FAR_MM, drawing);
+
 export function createCameraRig(metrics, container) {
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 3000);
+  // left/right/top/bottom are the visible millimetres at the target, as on an orthographic camera
+  const camera = Object.assign(new THREE.PerspectiveCamera(), { left: -1, right: 1, top: 1, bottom: -1 });
   camera.up.set(0, 0, 1);
 
   const baseTarget = metrics.center.clone();
-  const radius = 900;
   const baseSpanY = Math.max(metrics.widthMm * 0.72, metrics.depthMm * 1.45, 225);
 
   let aspect = 16 / 9;
@@ -75,7 +81,7 @@ export function createCameraRig(metrics, container) {
     camera.right = halfW;
     camera.top = halfH;
     camera.bottom = -halfH;
-    camera.updateProjectionMatrix();
+    camera.aspect = aspect;
   }
 
   function enterUserOverride() {
@@ -89,13 +95,14 @@ export function createCameraRig(metrics, container) {
   function orbitBy(dAzDeg, dElDeg) {
     enterUserOverride();
     activePreset = null;
+    userPose.drawing = 0;
     userPose.azimuthDeg = ((userPose.azimuthDeg + dAzDeg + 540) % 360) - 180;
     userPose.elevationDeg = clamp(userPose.elevationDeg + dElDeg, -85, 89);
   }
 
   function zoomBy(factor) {
     enterUserOverride();
-    userPose.zoom = clamp(userPose.zoom * factor, 0.55, 4.5);
+    userPose.zoom = clamp(userPose.zoom * factor, 0.3, 4.5);
   }
 
   function panByPixels(dxPx, dyPx, viewportW, viewportH) {
@@ -130,6 +137,7 @@ export function createCameraRig(metrics, container) {
       targetOffset: [0, 0, 0],
       screenShiftX: 0,
       screenShiftY: 0,
+      drawing: preset.drawing ?? 0,
     };
     if (animateMs <= 0) {
       userPose = clonePose(targetPose);
@@ -171,7 +179,7 @@ export function createCameraRig(metrics, container) {
     }
     // Blending mode
     const rawU = blendDurationMs > 0 ? clamp((nowMs - blendStartMs) / blendDurationMs, 0, 1) : 1;
-    const u = easeOutCubic(rawU);
+    const u = easeInOutCubic(rawU);
     const dst = blendToPresetPose || baseCamState;
     effectivePose = {
       azimuthDeg: lerpAngleDeg(blendFromPose.azimuthDeg, dst.azimuthDeg, u),
@@ -184,6 +192,7 @@ export function createCameraRig(metrics, container) {
       ],
       screenShiftX: lerp(blendFromPose.screenShiftX, dst.screenShiftX ?? 0, u),
       screenShiftY: lerp(blendFromPose.screenShiftY, dst.screenShiftY ?? 0, u),
+      drawing: lerp(blendFromPose.drawing, dst.drawing ?? 0, u),
     };
     if (rawU >= 1) {
       if (blendToPresetPose) {
@@ -200,7 +209,7 @@ export function createCameraRig(metrics, container) {
   function applyPose(pose = DEFAULT_CAM) {
     const az = THREE.MathUtils.degToRad(pose.azimuthDeg ?? DEFAULT_CAM.azimuthDeg);
     const el = THREE.MathUtils.degToRad(clamp(pose.elevationDeg ?? DEFAULT_CAM.elevationDeg, -85, 89));
-    const zoom = clamp(pose.zoom ?? DEFAULT_CAM.zoom, 0.55, 4.5);
+    const zoom = clamp(pose.zoom ?? DEFAULT_CAM.zoom, 0.2, 4.5);
     const off = pose.targetOffset || DEFAULT_CAM.targetOffset;
     const shiftX = pose.screenShiftX || 0;
     const shiftY = pose.screenShiftY || 0;
@@ -225,14 +234,18 @@ export function createCameraRig(metrics, container) {
       currentTarget.addScaledVector(upVec, -shiftY * visibleH);
     }
 
+    const radius = lensDistance(pose.drawing || 0);
     camera.position.copy(currentTarget).addScaledVector(dir, radius);
+    camera.near = radius - 700;
+    camera.far = radius + 1100;
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(camera.top / radius));
     camera.zoom = zoom;
     camera.lookAt(currentTarget);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
   }
 
-  function applyAdaptiveUnderside(elevationDeg, underLight, groundGroup, groundMaterials) {
+  function applyAdaptiveUnderside(elevationDeg, groundGroup, groundMaterials, floor) {
     // Full ground shutoff below -2 deg so underside views never flicker or clip through floor plane
     if (groundGroup) {
       if (elevationDeg < -2) {
@@ -241,14 +254,11 @@ export function createCameraRig(metrics, container) {
         groundGroup.visible = true;
         const fade = clamp((elevationDeg + 2) / 12, 0, 1);
         if (groundMaterials) {
-          groundMaterials.shadowMat.opacity = 0.08 * fade;
+          groundMaterials.shadowMat.opacity = groundMaterials.shadowOpacity * fade;
+          floor.material.uniforms.uFade.value = fade;
           groundMaterials.tickMat.opacity = 0.24 * fade;
         }
       }
-    }
-    if (underLight) {
-      const underK = clamp((8 - elevationDeg) / 40, 0, 1);
-      underLight.intensity = 0.12 + 0.88 * underK;
     }
   }
 

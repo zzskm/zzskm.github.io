@@ -6,34 +6,17 @@ import {
   createBoltAxisGuides,
   createBoundingBoxDrawer,
   applyMaterialStates,
+  buildEdges,
 } from './materials.js';
-import { buildAssemblyScene } from './sceneBuilder.js';
-import { createCameraRig } from './cameraRig.js';
-import { evaluateTimeline, evaluateManualStep, easeOutCubic } from './timeline.js';
+import { buildAssemblyScene, PICK_LAYER } from './sceneBuilder.js';
+import { createCameraRig, LENS_MM } from './cameraRig.js';
+import { evaluateTimeline, evaluateManualStep, evaluateWorkStep, easeOutCubic, STEP_DURATION_MS } from './timeline.js';
 import { buildBomGrid } from './bomGrid.js';
 import { createOverlayHud } from './overlayHud.js';
+import { createStudio } from './studio.js';
+import { chooseLevel, watchFrames } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
-
-function activateFallback(reason) {
-  const loading = $('motion-loading');
-  const canvasHost = $('motion-canvas');
-  const overlay = $('motion-overlay');
-  const fallback = $('motion-fallback');
-  const refs = $('reference-docs');
-  const playBtn = $('btn-play');
-  const scrubber = $('timeline-scrubber');
-
-  if (loading) loading.hidden = true;
-  if (canvasHost) canvasHost.hidden = true;
-  if (overlay) overlay.style.display = 'none';
-  if (fallback) fallback.hidden = false;
-  if (refs) refs.open = true;
-  if (playBtn) playBtn.disabled = true;
-  if (scrubber) scrubber.disabled = true;
-  document.documentElement.dataset.motionFallback = '1';
-  if (reason) console.warn('46es motion fallback:', reason);
-}
 
 async function main() {
   const stageFrame = $('stage-frame');
@@ -63,27 +46,23 @@ async function main() {
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false, // the studio renders into its own 4x target
       alpha: false,
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     });
   } catch (err) {
-    activateFallback(err);
+    window.__showStills(err, false);
     return;
   }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(PALETTE.bg, 1);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
   canvasHost.appendChild(renderer.domElement);
 
   renderer.domElement.addEventListener('webglcontextlost', (ev) => {
     ev.preventDefault();
-    activateFallback('webglcontextlost');
+    window.__showStills('webglcontextlost');
   });
 
   let data;
@@ -92,39 +71,19 @@ async function main() {
     const resp = await fetch('assembly.json');
     if (!resp.ok) throw new Error(`assembly.json HTTP ${resp.status}`);
     data = await resp.json();
-    if (statusTextEl) statusTextEl.textContent = 'LOADING 3D MESHES';
+    if (statusTextEl) statusTextEl.textContent = '3D 불러오는 중';
     assets = await buildAssemblyScene(data, (pct) => {
-      if (statusTextEl) statusTextEl.textContent = `LOADING ${Math.round(pct * 100)}%`;
+      if (statusTextEl) statusTextEl.textContent = `3D 불러오는 중 ${Math.round(pct * 100)}%`;
     });
   } catch (err) {
-    activateFallback(err);
+    window.__showStills(err);
     return;
   }
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(PALETTE.bg);
-
-  // Studio drafting lighting + adaptive underside fill light
-  const hemiLight = new THREE.HemisphereLight(0xffffff, 0xe2dbd0, 1.15);
-  const keyLight = new THREE.DirectionalLight(0xfffdf8, 0.92);
-  keyLight.position.set(160, -220, 340);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.left = -220;
-  keyLight.shadow.camera.right = 220;
-  keyLight.shadow.camera.top = 140;
-  keyLight.shadow.camera.bottom = -140;
-  keyLight.shadow.camera.near = 50;
-  keyLight.shadow.camera.far = 900;
-  keyLight.shadow.bias = -0.0004;
-
-  const rimLight = new THREE.DirectionalLight(0xdce8f8, 0.30);
-  rimLight.position.set(-220, 180, 140);
-
-  const underLight = new THREE.DirectionalLight(0xf6f1e8, 0.14);
-  underLight.position.set(60, -80, -320);
-
-  scene.add(hemiLight, keyLight, rimLight, underLight);
+  const quality = chooseLevel(renderer);
+  const studio = createStudio(renderer, scene, { floorSize: assets.floorSize, levelName: quality.level });
+  assets.groundGroup.add(studio.floor.mesh);
   scene.add(assets.groundGroup);
   scene.add(assets.assemblyRoot);
 
@@ -149,7 +108,16 @@ async function main() {
   let playbackSpeed = 1.0;
   const SPEEDS = [0.5, 1.0, 1.5];
 
-  let manualStep = null; // 1..6 or null
+  // 'steps' = the work step shown beside the text (steps.js), 'overview' = the 36 s motion
+  let viewMode = document.body.dataset.mode === 'overview' ? 'overview' : 'steps';
+  let workStep = Number(document.body.dataset.step) || 0;
+  let workStart = 0;
+  const finished = {
+    visible: data.parts.map((p) => p.id).concat(data.procedural_parts), highlight: [], travel: [], stages: [], lift: {}, labels: [], view: {},
+  };
+  const workSteps = [finished, ...data.work_steps];
+
+  let manualStep = null; // overview group 1..7 or null
   let manualAnimStart = 0;
   let manualAnimToken = 0;
 
@@ -172,7 +140,7 @@ async function main() {
   const allLayerIds = (data.visibility_layers || []).map((l) => l.id);
 
   const bomGrid = buildBomGrid(
-    renderer,
+    studio,
     data,
     assets,
     {
@@ -291,6 +259,48 @@ async function main() {
     bomGrid.syncHiddenLayers(hiddenLayers);
   }
 
+  /** Fit the camera of a work step to the parts on show; `view.zoom` is relative to that fit, `view.focus` re-centres it. */
+  function workCamera(step) {
+    const view = step.view;
+    const azimuthDeg = view.az ?? -34;
+    const elevationDeg = view.el ?? 35.264;
+    const boxOf = (ids) => {
+      const box = new THREE.Box3();
+      for (const pid of ids) {
+        const b = assets.metrics.partBoxes.get(pid);
+        if (b) box.union(b.clone().translate(new THREE.Vector3(0, 0, step.lift[pid] || 0)));
+      }
+      return box;
+    };
+    const all = boxOf(step.visible);
+    const centre = (view.focus ? boxOf(view.focus) : all).getCenter(new THREE.Vector3());
+    const az = THREE.MathUtils.degToRad(azimuthDeg);
+    const el = THREE.MathUtils.degToRad(elevationDeg);
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), -Math.cos(az) * Math.cos(el), Math.sin(el));
+    const right = new THREE.Vector3(0, 0, 1).cross(dir).normalize();
+    const up = dir.clone().cross(right);
+    // The nearer corners look larger through the lens: fit the projected corners, around their middle
+    const mid = all.getCenter(new THREE.Vector3());
+    const reach = { x0: 0, x1: 0, y0: 0, y1: 0 };
+    for (let i = 0; i < 8; i++) {
+      const c = new THREE.Vector3(i & 1 ? all.max.x : all.min.x, i & 2 ? all.max.y : all.min.y, i & 4 ? all.max.z : all.min.z).sub(mid);
+      const near = LENS_MM / (LENS_MM - c.dot(dir));
+      const x = c.dot(right) * near, y = c.dot(up) * near;
+      reach.x0 = Math.min(reach.x0, x); reach.x1 = Math.max(reach.x1, x);
+      reach.y0 = Math.min(reach.y0, y); reach.y1 = Math.max(reach.y1, y);
+    }
+    if (!view.focus) centre.addScaledVector(right, (reach.x0 + reach.x1) / 2).addScaledVector(up, (reach.y0 + reach.y1) / 2);
+    const fit = Math.min((2 * camRig.camera.right) / (reach.x1 - reach.x0), (2 * camRig.camera.top) / (reach.y1 - reach.y0)) * 0.9;
+    return {
+      azimuthDeg,
+      elevationDeg,
+      zoom: Math.max(0.2, Math.min(4.5, fit * (view.zoom ?? 1))),
+      targetOffset: centre.sub(assets.metrics.center).toArray(),
+      screenShiftX: 0,
+      screenShiftY: 0,
+    };
+  }
+
   function applyFrameState(state, nowMs) {
     // Active BOM / Legend selection & hidden-layer ghost preview
     const activeBom = hoveredBomItem || selectedBomItem;
@@ -355,7 +365,8 @@ async function main() {
       const lid = assets.partLayerById.get(pid);
       const isHidden = lid && hiddenLayers.has(lid);
       const isGhost = ghostParts && ghostParts.has(pid);
-      node.visible = !isHidden || Boolean(isGhost);
+      node.visible = (!isHidden || Boolean(isGhost)) && (!state.partVisible || state.partVisible.has(pid));
+      node.position.z = state.partOffsets?.get(pid) || 0;
     }
 
     // 3. Individual 42 fastener physical insertion offsets along exact local CAD axis
@@ -374,6 +385,7 @@ async function main() {
       effExplodeZ,
       assets.stepIndexByGroup,
       hiddenLayers,
+      state.partOffsets,
     );
 
     // 5. Single-switch local-Z gap (Key #40)
@@ -382,7 +394,10 @@ async function main() {
     }
 
     // 6. Materials & edges
-    applyMaterialStates(assets.materialRecords, effMaterials);
+    const camPose = camRig.resolvePose(state.camera, nowMs);
+    effMaterials.drawing = Math.max(camPose.drawing, effMaterials.xray);
+    effMaterials.clear = studio.clear;
+    const look = applyMaterialStates(assets.materialRecords, effMaterials);
 
     // 7. Orange 3D bounding box
     bboxDrawer.update(state.bbox.draw, state.bbox.opacity);
@@ -405,9 +420,8 @@ async function main() {
     );
 
     // 9. 2-Mode Camera resolution + adaptive underside lighting & ground shutoff
-    const camPose = camRig.resolvePose(state.camera, nowMs);
     camRig.applyPose(camPose);
-    camRig.applyAdaptiveUnderside(camPose.elevationDeg, underLight, assets.groundGroup, assets.groundMaterials);
+    camRig.applyAdaptiveUnderside(camPose.elevationDeg, assets.groundGroup, assets.groundMaterials, studio.floor);
     hud.updateCamChip(camRig.getMode(), camRig.getActivePreset(), turntable);
 
     // 10. Left BOM 16-card interactive 3D grid
@@ -416,13 +430,27 @@ async function main() {
     // 11. 3D->2D SVG overlays, context legend & 6-cell live CAD report
     hud.update(state, camRig.camera, assets.groupList, scanStats);
 
-    renderer.render(scene, camRig.camera);
+    // 12. Shadows are drawn again only when something other than the camera changed
+    const pose = shadowKey(state, effExplodeZ);
+    studio.render(camRig.camera, { elevationDeg: camPose.elevationDeg, moved: look.shadows || pose !== lastShadowKey, marked: look.marked, markColor: look.markColor });
+    lastShadowKey = pose;
+    wake();
+  }
+
+  let lastShadowKey = '';
+  function shadowKey(state, explodeZ) {
+    const parts = [];
+    for (const [pid, node] of assets.partNodes) parts.push(node.visible ? node.position.z.toFixed(2) : 'x', state.fasteners?.progressByPart?.[pid]?.toFixed(3) ?? '');
+    return `${explodeZ.map((z) => z.toFixed(2))}|${state.groupVisibility}|${state.closeup.gapMm.toFixed(2)}|${parts}`;
   }
 
   function renderNow(nowMs = performance.now()) {
     stepOverrideEase(nowMs);
     let state;
-    if (manualStep !== null) {
+    if (viewMode === 'steps') {
+      const step = workSteps[workStep];
+      state = evaluateWorkStep(step, reducedMotion ? 9999 : nowMs - workStart, assets.metrics, workCamera(step), explodeWeight);
+    } else if (manualStep !== null) {
       const elapsed = reducedMotion ? 9999 : nowMs - manualAnimStart;
       state = evaluateManualStep(manualStep, elapsed, assets.metrics, explodeWeight);
     } else {
@@ -435,13 +463,53 @@ async function main() {
   function updateSize() {
     const w = Math.max(320, stageFrame.clientWidth || window.innerWidth);
     const h = Math.max(220, stageFrame.clientHeight || window.innerHeight);
-    renderer.setSize(w, h, false);
+    studio.resize(w, h);
     camRig.resize(w, h);
+    hud.resize(w, h);
     renderNow(performance.now());
   }
 
   // ------------------------------------------------------------------ Actions
+  function showWorkStep(n, animate = true) {
+    playing = false;
+    turntable = false;
+    manualStep = null;
+    viewMode = 'steps';
+    workStep = Math.max(0, Math.min(workSteps.length - 1, n));
+    const now = performance.now();
+    workStart = animate ? now : -1e9;
+    selectedBomItem = null;
+    hoveredBomItem = null;
+    hoveredLegendGroup = null;
+    if (manualExplode || manualXray) {
+      manualExplode = false;
+      manualXray = false;
+      startOverrideEase(0, 0, 0, now);
+    }
+    camRig.enterUserOverride();
+    camRig.blendToTimeline(reducedMotion || !animate ? 0 : 450, now);
+    syncButtons();
+    renderNow(now);
+  }
+
+  function showOverview() {
+    if (viewMode === 'overview') return;
+    viewMode = 'overview';
+    const now = performance.now();
+    camRig.enterUserOverride();
+    camRig.blendToTimeline(0, now);
+    syncButtons();
+    updateSize();
+  }
+
+  // The timeline functions below work on the overview; steps.js switches the page and calls showOverview()
+  function toOverview() {
+    if (viewMode !== 'overview') window.__guide?.open('overview');
+    showOverview();
+  }
+
   function seek(tSec) {
+    toOverview();
     manualStep = null;
     currentT = Math.max(0, Math.min(assets.metrics.durationSec, Number(tSec) || 0));
     lastTimelineT = currentT;
@@ -450,6 +518,7 @@ async function main() {
   }
 
   function selectStep(stepNum) {
+    toOverview();
     playing = false;
     turntable = false;
     manualAnimToken++;
@@ -465,6 +534,7 @@ async function main() {
   }
 
   function togglePlay() {
+    toOverview();
     const now = performance.now();
     if (!playing) {
       // R2: resume from lastTimelineT, exit manualStep, smoothly release EXP/XRAY & blend camera to live timeline
@@ -587,11 +657,7 @@ async function main() {
   }
   if (specBtn) {
     specBtn.addEventListener('click', () => {
-      const refs = $('reference-docs');
-      if (refs) {
-        refs.open = true;
-        refs.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
-      }
+      $('diagrams')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
     });
   }
   scrubber.addEventListener('input', () => {
@@ -661,6 +727,7 @@ async function main() {
   let lastPinchMidY = 0;
 
   const raycaster = new THREE.Raycaster();
+  raycaster.layers.enable(PICK_LAYER);
   const ndc = new THREE.Vector2();
   let hoverPending = false;
   let hoverClientX = 0;
@@ -731,14 +798,14 @@ async function main() {
         lastPtrX = ev.clientX;
         lastPtrY = ev.clientY;
         camRig.orbitBy(-dx * 0.42, dy * 0.36);
-        renderNow(performance.now());
+        requestRender();
       } else if (dragMode === 'pan' && activePointers.size === 1) {
         const dx = ev.clientX - lastPtrX;
         const dy = ev.clientY - lastPtrY;
         lastPtrX = ev.clientX;
         lastPtrY = ev.clientY;
         camRig.panByPixels(dx, dy, canvasEl.clientWidth, canvasEl.clientHeight);
-        renderNow(performance.now());
+        requestRender();
       } else if (dragMode === 'pinch' && activePointers.size >= 2) {
         const pts = Array.from(activePointers.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -751,7 +818,7 @@ async function main() {
         lastPinchDist = dist;
         lastPinchMidX = midX;
         lastPinchMidY = midY;
-        renderNow(performance.now());
+        requestRender();
       }
       return;
     }
@@ -792,7 +859,7 @@ async function main() {
       const factor = ev.deltaY < 0 ? 1.1 : 1 / 1.1;
       camRig.zoomBy(factor);
       syncButtons();
-      renderNow(performance.now());
+      requestRender();
     },
     { passive: false },
   );
@@ -809,6 +876,7 @@ async function main() {
     if (tag && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'SUMMARY', 'A'].includes(tag)) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
 
+    if (viewMode === 'steps' && (ev.code === 'Space' || ev.code.startsWith('Arrow') || /^[1-9]$/.test(ev.key))) return; // steps.js
     if (ev.code === 'Space') {
       ev.preventDefault();
       togglePlay();
@@ -820,7 +888,7 @@ async function main() {
       ev.preventDefault();
       playing = false;
       seek(currentT - 0.5);
-    } else if (ev.key >= '1' && ev.key <= '6') {
+    } else if (ev.key >= '1' && ev.key <= String(assets.metrics.stepsCount)) {
       selectStep(Number(ev.key));
     } else if (ev.key === '0') {
       resetLayers();
@@ -865,11 +933,14 @@ async function main() {
     bom: assets.metrics.bom.map(({ id, code, spec, group, count }) => ({ id, code, spec, group, count })),
     totalParts: assets.metrics.totalParts,
     stepsCount: assets.metrics.stepsCount,
+    workSteps: data.work_steps.map(({ id, n, title, pieces }) => ({ id, n, title, pieces })),
     durationSec: assets.metrics.durationSec,
     closeupKeyId: assets.metrics.closeupKeyId,
   };
   window.__motionMetrics = publicMetrics;
   window.__motionControl = {
+    showWorkStep,
+    showOverview,
     seek,
     selectStep,
     togglePlay,
@@ -904,6 +975,13 @@ async function main() {
       renderNow(performance.now());
     },
     getState: () => ({
+      viewMode,
+      workStep,
+      stepProgress: viewMode !== 'steps' ? null : reducedMotion ? 1 : Math.min(1, (performance.now() - workStart) / STEP_DURATION_MS),
+      shownParts: Array.from(assets.partNodes.entries()).filter(([, node]) => {
+        for (let p = node; p; p = p.parent) if (!p.visible) return false;
+        return true;
+      }).map(([pid]) => pid),
       playing,
       currentT,
       lastTimelineT,
@@ -919,22 +997,45 @@ async function main() {
       groundVisible: assets.groundGroup.visible,
       activeBoltGuides: lastBoltGuideCount,
       fastenerSample: assets.fastenerInstances[0] || null,
+      quality: studio.level,
+      qualityFixed: quality.fixed,
+      frames: studio.frames,
+      idle: !awake,
     }),
+    setQuality,
   };
 
-  // Initial render at t = 0.0s (paused)
-  updateSize();
-  syncButtons();
-  if (loadingEl) loadingEl.hidden = true;
-  document.documentElement.dataset.motionReady = '1';
+  function setQuality(level) {
+    studio.setLevel(level);
+    document.documentElement.dataset.quality = studio.level;
+    renderNow(performance.now());
+  }
 
+  // Frames are requested only while something moves or the resting picture still gets better
+  let awake = false;
+  let pending = false;
   let lastTick = performance.now();
-  function loop(now) {
-    const dt = Math.min(0.1, (now - lastTick) / 1000);
-    lastTick = now;
-    let needsRender = false;
+  const frameWatch = watchFrames();
+  function wake() {
+    if (awake) return;
+    awake = true;
+    lastTick = performance.now();
+    requestAnimationFrame(loop);
+  }
+  function requestRender() {
+    pending = true;
+    wake();
+  }
 
-    if (playing && manualStep === null) {
+  function loop(now) {
+    const dt = Math.min(0.1, Math.max(0, now - lastTick) / 1000);
+    lastTick = now;
+    let needsRender = pending;
+    pending = false;
+
+    if (viewMode === 'steps' && !reducedMotion && now - workStart <= STEP_DURATION_MS + 100) {
+      needsRender = true;
+    } else if (playing && manualStep === null) {
       currentT += dt * playbackSpeed;
       if (currentT >= assets.metrics.durationSec) {
         currentT = assets.metrics.durationSec;
@@ -946,7 +1047,7 @@ async function main() {
         scrubber.value = currentT.toFixed(2);
       }
       needsRender = true;
-    } else if (manualStep !== null && !reducedMotion && now - manualAnimStart <= 1300) {
+    } else if (manualStep !== null && !reducedMotion && now - manualAnimStart <= STEP_DURATION_MS + 100) {
       needsRender = true;
     }
 
@@ -959,12 +1060,33 @@ async function main() {
       needsRender = true;
     }
 
+    let more = true;
     if (needsRender) {
       renderNow(now);
+      const slower = quality.fixed ? null : frameWatch.add(now, studio.level);
+      if (slower) setQuality(slower);
+    } else {
+      frameWatch.rest();
+      more = studio.refine();
     }
-    requestAnimationFrame(loop);
+    awake = more || playing || turntable;
+    if (awake) requestAnimationFrame(loop);
   }
-  requestAnimationFrame(loop);
+
+  // Initial render: the open work step, or the overview at t = 0.0s (paused)
+  updateSize();
+  if (!quality.fixed) {
+    const level = quality.settle(studio);
+    if (level !== studio.level) setQuality(level);
+  }
+  syncButtons();
+  if (loadingEl) loadingEl.hidden = true;
+  document.documentElement.dataset.motionReady = '1';
+  document.documentElement.dataset.quality = studio.level;
+  bomGrid.workWhenIdle(assets.materialRecords.map((rec) => () => buildEdges(rec.edge)));
 }
 
-main();
+main().catch((err) => {
+  window.__showStills(err); // start.js, in the page itself
+  throw err;
+});
