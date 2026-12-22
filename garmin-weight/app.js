@@ -1698,7 +1698,7 @@
     const current = s.current || {};
     const calibrated = isBodyCompCalibrated();
     const metrics = calibrated
-      ? summarizeBodyComposition(state.inbody.calibrated.series, state.inbody.records, current)
+      ? summarizeBodyComposition(state.inbody.calibrated.series, state.inbody.calibrated.records, current)
       : {
         muscleMassKg: current.muscleMassKg,
         muscleMassDelta30d: current.muscleMassDelta30d,
@@ -1726,6 +1726,27 @@
       ? `${metrics.bodyFatDelta30d > 0 ? '+' : metrics.bodyFatDelta30d < 0 ? '−' : '±'}${Math.abs(metrics.bodyFatDelta30d).toFixed(1)}%p · 30일 대비` : '');
 
     setText('visceralFat', Number.isFinite(metrics.visceralFat) ? String(metrics.visceralFat) : '–');
+  }
+
+  // 잠그면 숨은 화면 안의 골격근·체지방 숫자도 지운다. 다시 열면 renderHero와 renderBodyCompChart가 새로 채운다.
+  function clearBodyCompView() {
+    state.readoutData.bodyComp = null;
+    ['muscleMass', 'bodyFatKg', 'bodyFat', 'visceralFat'].forEach((id) => setText(id, '–'));
+    ['muscleMassDelta', 'bodyFatKgDelta', 'bodyFatDelta', 'lossBreakdownVerdict'].forEach((id) => setText(id, ''));
+    ['bodyCompReadout', 'lossBreakdownLegend'].forEach((id) => el(id)?.replaceChildren());
+    ['bodyCompCalibratedBadge', 'bodyCompEstimatedBadge', 'activityGuardBadge'].forEach((id) => {
+      const badge = el(id);
+      if (badge) badge.hidden = true;
+    });
+    setText('bodyCompCalibratedBadge', '');
+    setText('lossBreakdownTitle', '빠진 체중의 구성');
+    delete el('lossBreakdownVerdict')?.dataset.tone;
+    el('lossBreakdownBar')?.setAttribute('aria-label', '감량 구성 비율');
+    ['breakdownFatBar', 'breakdownMuscleBar', 'breakdownOtherBar'].forEach((id) => {
+      const bar = el(id);
+      if (bar) { bar.hidden = true; bar.style.flexGrow = '0'; }
+    });
+    el('bodyCompChart')?.setAttribute('aria-label', '골격근량과 체지방량 변화 차트');
   }
 
   function handleInbodyReady({ records = [], reason = '' } = {}) {
@@ -1757,7 +1778,7 @@
     if (Number.isFinite(rec.bodyFatKg)) items.push({ label: '체지방', value: `${rec.bodyFatKg.toFixed(1)} kg`, tone: 'fat' });
     if (rec.inbodyAnchor) items.push({ label: '', value: '인바디 실측', tone: 'primary' });
     else if (rec.source === 'calibrated') items.push({ label: '', value: '인바디 보정', tone: 'neutral' });
-    else if (rec.estimated) items.push({ label: '', value: '추정', tone: 'guard' });
+    if (rec.estimated) items.push({ label: '', value: '추정', tone: 'guard' });
     renderReadoutBar('bodyCompReadout', fmtDate(rec.date, referenceDate()), items);
   }
 
@@ -1773,19 +1794,16 @@
     const anchorLegend = el('bodyCompAnchorLegend');
     if (anchorLegend) anchorLegend.hidden = !calibrated;
 
+    const calBadge = el('bodyCompCalibratedBadge');
+    if (calBadge) {
+      calBadge.textContent = calibrated ? `인바디 ${state.inbody.calibrated.meta.usedCount}회 보정` : '';
+      calBadge.hidden = !(calibrated && valid.length > 0);
+    }
     const estBadge = el('bodyCompEstimatedBadge');
     if (estBadge) {
-      if (calibrated && valid.length > 0) {
-        const count = state.inbody.calibrated?.meta?.inbodyCount || 0;
-        estBadge.textContent = count > 0 ? `인바디 ${count}회 보정` : '인바디 보정';
-        estBadge.className = 'status-badge status-badge--primary';
-        estBadge.hidden = false;
-      } else {
-        const hasEstimated = Boolean(s.bodyCompositionMeta?.hasEstimated) || valid.some((p) => Boolean(p.estimated));
-        estBadge.textContent = '체지방 일부 추정';
-        estBadge.className = 'status-badge status-badge--guardrail';
-        estBadge.hidden = !(valid.length > 0 && hasEstimated);
-      }
+      // 보정 시계열에서는 인바디를 잰 날이 추정일이 아니므로 보이는 날만 본다.
+      const hasEstimated = valid.some((p) => Boolean(p.estimated)) || (!calibrated && Boolean(s.bodyCompositionMeta?.hasEstimated));
+      estBadge.hidden = !(valid.length > 0 && hasEstimated);
     }
 
     if (!valid.length) {
@@ -2283,6 +2301,7 @@
     destroyAllCharts();
     clearDose();
     clearInbody();
+    clearBodyCompView();
     clearWeightView();
     delete el('weightChart')?.dataset.chartMode;
     delete appRoot.dataset.chart;

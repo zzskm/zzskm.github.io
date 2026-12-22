@@ -189,6 +189,18 @@ def muscle_loss_summary() -> dict:
     return sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG, "heightCm": HEIGHT_CM})
 
 
+def slow_muscle_drop_summary() -> dict:
+    """120일: 지방 위주로 줄면서 골격근이 하루 0.01 kg씩 준다. 근육 비중은 25%보다 작고 감소 경고에만 걸린다."""
+    start = date(2030, 1, 1)
+    rows = []
+    for i in range(120):
+        w = round(94.0 - 0.07 * i, 2)
+        measured_bc = i % 3 == 0
+        rows.append(_row(start + timedelta(days=i), w, body_fat_percent=round((30.0 - 0.055 * i) / w * 100, 2) if measured_bc else None,
+                         muscle_mass_kg=round(54.0 - 0.01 * i, 2) if measured_bc else None))
+    return sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG, "heightCm": HEIGHT_CM})
+
+
 def long_summary() -> dict:
     """150일. 모든 백테스트 기간(84일 포함)에 표본이 20개 넘게 나온다."""
     start = date(2030, 1, 1)
@@ -614,6 +626,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
             "steady": with_sync(steady, 2),
             "rich": with_sync(rich_summary(), 2),
             "muscle_loss": with_sync(muscle_loss_summary(), 2),
+            "slow_muscle_drop": with_sync(slow_muscle_drop_summary(), 2),
             "late": with_sync(steady, 30),
             "partial": with_sync(steady, 2, ("get_body_composition",)),
             "stale": steady_summary(unmeasured_tail_days=5),
@@ -2566,8 +2579,9 @@ class GarminWeightBrowserTests(unittest.TestCase):
           const chart = Chart.getChart(document.getElementById('bodyCompChart'));
           const muscleData = chart.data.datasets[0]?.data || [];
           return {
-            badgeText: document.getElementById('bodyCompEstimatedBadge').textContent.trim(),
-            badgeHidden: document.getElementById('bodyCompEstimatedBadge').hidden,
+            badgeText: document.getElementById('bodyCompCalibratedBadge').textContent.trim(),
+            badgeHidden: document.getElementById('bodyCompCalibratedBadge').hidden,
+            estimatedHidden: document.getElementById('bodyCompEstimatedBadge').hidden,
             anchorLegendHidden: document.getElementById('bodyCompAnchorLegend').hidden,
             muscle: document.getElementById('muscleMass').textContent.trim(),
             visceral: document.getElementById('visceralFat').textContent.trim(),
@@ -2578,6 +2592,7 @@ class GarminWeightBrowserTests(unittest.TestCase):
         }""")
         self.assertFalse(cal_facts["badgeHidden"])
         self.assertEqual("인바디 2회 보정", cal_facts["badgeText"])
+        self.assertFalse(cal_facts["estimatedHidden"], "추정한 날이 섞이면 보정 모드에서도 알린다")
         self.assertFalse(cal_facts["anchorLegendHidden"])
         self.assertFalse(cal_facts["calNoteHidden"])
         self.assertEqual(2, cal_facts["anchorCount"])
@@ -2593,14 +2608,139 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertTrue(page.locator("#bodyCompAnchorLegend").is_hidden())
         self.assertTrue(page.evaluate("document.getElementById('calcBasisCalibrationNote').hidden"))
         self.assertEqual("체지방 일부 추정", page.text_content("#bodyCompEstimatedBadge").strip())
+        self.assertTrue(page.locator("#bodyCompCalibratedBadge").is_hidden())
 
         # 다시 인바디 보정으로 복귀 후 잠그기 -> 토글 숨김 및 원본 복귀
         page.click(".seg-btn[data-bodycomp-mode='calibrated']")
-        self.assertEqual("인바디 2회 보정", page.text_content("#bodyCompEstimatedBadge").strip())
+        self.assertEqual("인바디 2회 보정", page.text_content("#bodyCompCalibratedBadge").strip())
         page.click("#privateLogLock")
         self.assertTrue(page.locator("#bodyCompModeToggle").is_hidden())
         self.assertEqual(raw_muscle, page.text_content("#muscleMass").strip())
         self.assertEqual(raw_visceral, page.text_content("#visceralFat").strip())
+
+
+    # --- 인바디 보정 바로잡기(2026-12-22). 자료는 지어낸 90일(2030-01-01 ~ 03-31)이다 ---
+
+    @staticmethod
+    def inbody_record(day: str, weight: float, muscle: float, fat: float, visceral: int | None = 11) -> dict:
+        return {"date": day, "device": None, "weightKg": weight, "skeletalMuscleKg": muscle, "bodyFatKg": fat,
+                "bodyFatPct": round(fat / weight * 100, 1), "visceralFat": visceral, "bmrKcal": None}
+
+    def open_with_inbody(self, records: list, width: int = 390, baseline: str = "2029-12-29"):
+        case = {"summary": rich_summary(), "today": "2030-03-31",
+                "notes": [{"id": 1, "date": "2030-02-01", "title": "기록", "content": "산책"}]}
+        page = self.open_vault_page(case, width=width, inbody={"v": 1, "baseline": baseline, "records": records})
+        self.wait_for_inbody(page)
+        return page
+
+    def wait_for_inbody(self, page) -> None:
+        page.wait_for_selector("#inbodyPanel:not([hidden])", state="attached", timeout=20000)
+        page.wait_for_function("window.Chart && Chart.getChart('bodyCompChart')", timeout=20000)
+
+    BODY_FACTS_JS = """() => {
+      const text = (id) => document.getElementById(id).textContent.replace(/\\s+/g, ' ').trim();
+      const shown = (id) => !document.getElementById(id).hidden;
+      const chart = Chart.getChart('bodyCompChart');
+      return {
+        calibrated: shown('bodyCompCalibratedBadge') ? text('bodyCompCalibratedBadge') : null,
+        estimated: shown('bodyCompEstimatedBadge') ? text('bodyCompEstimatedBadge') : null,
+        toggle: shown('bodyCompModeToggle'), title: text('lossBreakdownTitle'), verdict: text('lossBreakdownVerdict'),
+        guard: shown('activityGuardBadge'), visceral: text('visceralFat'), muscle: text('muscleMass'), fat: text('bodyFatKg'),
+        from: GWAppHelpers.dayIso(chart.scales.x.min), to: GWAppHelpers.dayIso(chart.scales.x.max),
+        anchors: chart.data.datasets[0].data.filter((p) => p.inbodyAnchor).length, readout: text('bodyCompReadout'),
+      };
+    }"""
+
+    def test_old_inbody_records_stay_out_of_the_chart_and_the_breakdown(self) -> None:
+        old = [self.inbody_record("2026-03-01", 82.0, 33.5, 18.0, visceral=7), self.inbody_record("2028-05-01", 88.0, 33.0, 24.0, visceral=8)]
+        recent = [self.inbody_record(day, w, m, f, visceral=None) for day, w, m, f in
+                  (("2029-12-29", 90.6, 31.2, 28.0), ("2030-02-10", 87.8, 31.1, 25.6), ("2030-03-20", 85.6, 31.0, 23.8))]
+        page = self.open_with_inbody([*old, *recent])
+        page.click(".pill-btn[data-range='all']")
+        facts = page.evaluate(self.BODY_FACTS_JS)
+        self.assertEqual(("2029-12-29", "2030-03-31"), (facts["from"], facts["to"]), "기준 기록은 남고 옛 기록은 빠진다")
+        self.assertEqual("인바디 3회 보정", facts["calibrated"])
+        self.assertEqual(3, facts["anchors"])
+        self.assertEqual("12", facts["visceral"], "옛 기록의 내장지방을 지금 값으로 쓰지 않는다")
+        self.assertRegex(facts["title"], r"^빠진 \d+\.\d kg의 구성$")
+        self.assertEqual("지방 위주로 잘 빠지고 있어요.", facts["verdict"])
+        self.assertFalse(facts["guard"])
+
+        # 원본과 총감량이 같다(둘 다 추세 체중). 인바디 카드의 이전 측정 표는 그대로다.
+        page.click(".seg-btn[data-bodycomp-mode='raw']")
+        self.assertEqual(facts["title"], page.evaluate(self.BODY_FACTS_JS)["title"])
+        self.assertEqual("이전 측정 2회 · 2026–2028", page.text_content(".inbody-earlier summary"))
+        self.assertIn("3회 측정", page.text_content("#inbodyEyebrow"))
+
+    def test_only_old_inbody_records_show_the_garmin_numbers(self) -> None:
+        page = self.open_with_inbody([self.inbody_record("2028-05-01", 88.0, 33.0, 24.0)], baseline="2028-01-01")
+        facts = page.evaluate(self.BODY_FACTS_JS)
+        self.assertIsNone(facts["calibrated"])
+        self.assertFalse(facts["toggle"])
+        self.assertEqual("체지방 일부 추정", facts["estimated"])
+        self.assertEqual((js_fixed(34.82), 0), (facts["muscle"], facts["anchors"]))
+        self.assertTrue(page.evaluate("document.getElementById('calcBasisCalibrationNote').hidden"))
+
+    def test_estimated_days_are_named_in_the_calibrated_readout(self) -> None:
+        page = self.open_with_inbody([self.inbody_record("2030-02-10", 87.8, 31.1, 25.6)])
+        facts = page.evaluate(self.BODY_FACTS_JS)
+        self.assertEqual("체지방 일부 추정", facts["estimated"])
+        # 마지막 날(03-31)은 실측이고 그 앞날은 추정이다.
+        self.assertIn("인바디 보정", facts["readout"])
+        self.assertNotIn("추정", facts["readout"])
+        seen = page.evaluate("""async () => {
+          const chart = Chart.getChart('bodyCompChart');
+          const box = chart.canvas.getBoundingClientRect();
+          const x = box.left + chart.scales.x.getPixelForValue(GWAppHelpers.dayNumber('2030-03-01'));
+          chart.canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: box.top + box.height / 2, pointerType: 'mouse', bubbles: true }));
+          for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
+          return document.getElementById('bodyCompReadout').textContent;
+        }""")
+        self.assertIn("인바디 보정", seen)
+        self.assertIn("추정", seen)
+
+    def test_muscle_drop_warning_does_not_depend_on_the_range(self) -> None:
+        page = self.open_page("slow_muscle_drop")
+        for days in ("30", "90", "all"):
+            with self.subTest(range=days):
+                page.click(f".pill-btn[data-range='{days}']")
+                self.assertEqual("최근 8주 동안 골격근이 계속 줄었습니다. 활동량과 단백질 섭취를 점검해 보세요.", page.text_content("#lossBreakdownVerdict"))
+                self.assertEqual("warn", page.get_attribute("#lossBreakdownVerdict", "data-tone"))
+                self.assertTrue(page.locator("#activityGuardBadge").is_visible())
+        basis = page.text_content("#calcBasisDetails")
+        self.assertIn("28일 간격으로 두 번 이어서 0.2 kg 넘게", basis)
+        self.assertNotIn("0.1 kg 이상", basis)
+
+    def test_locking_clears_the_body_composition_numbers(self) -> None:
+        page = self.open_with_inbody([self.inbody_record("2030-01-20", 88.9, 31.2, 26.9), self.inbody_record("2030-03-20", 85.6, 31.0, 23.8)])
+        before = page.evaluate(self.BODY_FACTS_JS)
+        self.assertEqual("인바디 2회 보정", before["calibrated"])
+        self.lock(page)
+        left = page.evaluate("""() => {
+          const read = (id) => { const el = document.getElementById(id); return `${el.textContent} ${el.getAttribute('aria-label') || ''}`; };
+          const ids = ['muscleMass', 'muscleMassDelta', 'bodyFatKg', 'bodyFatKgDelta', 'bodyFat', 'bodyFatDelta', 'visceralFat', 'bodyCompReadout',
+            'bodyCompChart', 'bodyCompCalibratedBadge', 'lossBreakdownTitle', 'lossBreakdownBar', 'lossBreakdownLegend', 'lossBreakdownVerdict', 'inbodyPanel'];
+          return Object.fromEntries(ids.map((id) => [id, read(id)]).filter(([, text]) => /\\d/.test(text)));
+        }""")
+        self.assertEqual({}, left)
+        self.assertEqual("", page.text_content("#lossBreakdownVerdict"))
+        self.assertTrue(page.evaluate("document.getElementById('activityGuardBadge').hidden && document.getElementById('bodyCompModeToggle').hidden"))
+
+        self.unlock(page)
+        self.wait_for_inbody(page)
+        page.wait_for_function("!document.getElementById('bodyCompCalibratedBadge').hidden", timeout=20000)
+        self.assertEqual(before, page.evaluate(self.BODY_FACTS_JS))
+
+    def test_body_composition_card_fits_every_width_when_calibrated(self) -> None:
+        page = self.open_with_inbody([self.inbody_record("2030-01-20", 88.9, 31.2, 26.9), self.inbody_record("2030-03-20", 85.6, 31.0, 23.8)])
+        for width in (320, 390, 768, 1280):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 900})
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - window.innerWidth"), 0)
+                self.assertEqual([], page.evaluate("""() => {
+                  const card = document.querySelector('.bodycomp-card').getBoundingClientRect();
+                  return [...document.querySelectorAll('.bodycomp-card .card-head *')].filter((el) => el.offsetWidth && el.getBoundingClientRect().right > card.right).map((el) => el.id || el.className);
+                }"""))
 
 
 if __name__ == "__main__":
