@@ -248,3 +248,14 @@ test('an already retired plan shows current assets and no advice about the retir
  await expect(page.locator('[data-field-key="retireAge"]')).toHaveValue('58'); // a changed field has a mark in its label
  await expect(page.getByText('이미 은퇴한 계획으로 계산합니다.',{exact:false}).first()).toBeVisible();
 });
+
+test('toggles keep a 44px target around a normally shaped track',async({page})=>{
+ await page.goto('/retirement-simulator/');await page.getByRole('button',{name:'🪄 빠른 설정'}).click();
+ const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:'다음',exact:true}).click();
+ const toggle=dialog.getByRole('switch',{name:'배우자 있음'});await expect(toggle).toBeVisible();
+ const hit=await toggle.boundingBox(),track=await toggle.locator('[data-toggle-track]').boundingBox();
+ expect(hit.width).toBeGreaterThanOrEqual(44);expect(hit.height).toBeGreaterThanOrEqual(44);
+ expect([track.width,track.height]).toEqual([40,24]);
+ const before=await toggle.getAttribute('aria-checked');await toggle.click();
+ await expect(toggle).toHaveAttribute('aria-checked',before==='true'?'false':'true');
+});

@@ -15,9 +15,12 @@ function Toggle({ label, value, onChange, hint }) {
         aria-checked={!!value}
         aria-label={label}
         onClick={() => onChange(!value)}
-        className={`relative w-10 h-6 shrink-0 rounded-full transition ${value ? 'bg-slate-900' : 'bg-slate-300'}`}
+        className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg"
       >
-        <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${value ? 'left-5' : 'left-1'}`} />
+        {/* 누르는 영역은 44px, 보이는 모양은 40×24 */}
+        <span data-toggle-track className={`relative block w-10 h-6 rounded-full transition ${value ? 'bg-slate-900' : 'bg-slate-300'}`}>
+          <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${value ? 'left-5' : 'left-1'}`} />
+        </span>
       </button>
     </div>
   );
