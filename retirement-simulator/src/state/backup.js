@@ -46,5 +46,5 @@ export function parseBackup(text, year) {
     const id=typeof s.id==='string'&&s.id&&!ids.has(s.id)?s.id:`import-${idx}`;ids.add(id);
     return {...s,id,name:String(s.name||`시나리오 ${idx+1}`).slice(0,80),color:SCENARIO_COLORS[idx%SCENARIO_COLORS.length],input:normalizeInput(rolled.input)};
   });
-  return {scenarios,agesUpdated,activeId:scenarios.some(s=>s.id===obj.activeId)?obj.activeId:scenarios[0].id};
+  return {scenarios,agesUpdated,olderModel:obj.assumptionVersion!==ASSUMPTIONS.version,activeId:scenarios.some(s=>s.id===obj.activeId)?obj.activeId:scenarios[0].id};
 }

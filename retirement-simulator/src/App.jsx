@@ -32,6 +32,7 @@ import { LS_KEY, uid, makeScenario, loadInitial, saveScenarios, ADV_KEY, VERSION
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { DefaultReference } from "./components/DefaultReference.jsx";
 import { HomePlanFields, homePlanSummary } from "./components/HomePlanFields.jsx";
+import { UpgradeNotice } from "./features/upgrade/UpgradeNotice.jsx";
 import { LateLifeCutField, CareFields } from "./components/LaterLifeFields.jsx";
 
 const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만`).join(" · ");
@@ -56,12 +57,14 @@ function App() {
   const [toast, setToast] = useState(() => {
     let message = initial.warning;
     if (!message && initial.wasLegacyMigrated) message = "개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
-    if (!message && !initial.isNew && readFlag(VERSION_KEY) !== ASSUMPTIONS.version)
-      message = "가정이 2026년 제도 기준으로 갱신되었습니다(국민연금 소득대체율 43%·기초연금·건강보험료·세후 소득 계산 등). 저장된 시나리오의 결과가 이전과 달라질 수 있어요. 자세한 내용은 'ⓘ 가정'에서 확인하세요.";
     return [initial.agesUpdated && AGES_UPDATED_NOTICE, message].filter(Boolean).join(" ") || null;
   });
 
-  useEffect(() => { writeFlag(VERSION_KEY, ASSUMPTIONS.version); }, []);
+  // 예전 모델로 저장한 계획이 있으면 이전·새 결과를 닫을 때까지 보여준다. 새로 시작한 사람에게는 보이지 않는다
+  const [upgradePlans, setUpgradePlans] = useState(() =>
+    !initial.isNew && readFlag(VERSION_KEY) !== ASSUMPTIONS.version ? initial.scenarios.map(({ id, name, input }) => ({ id, name, input })) : null);
+  const closeUpgrade = () => { writeFlag(VERSION_KEY, ASSUMPTIONS.version); setUpgradePlans(null); };
+  useEffect(() => { if (initial.isNew) writeFlag(VERSION_KEY, ASSUMPTIONS.version); }, []);
   useEffect(() => { writeFlag(ADV_KEY, advancedMode ? "1" : "0"); }, [advancedMode]);
   useEffect(() => { writeFlag("retirement-sim-editor-mode", editorMode); }, [editorMode]);
 
@@ -401,7 +404,7 @@ function App() {
       // Import appends instead of replacing the current plans.
       const additions=restored.scenarios.map(s=>({...s,id:uid()}));
       setScenarios(prev=>[...prev,...additions]); setActiveId(additions[0].id); setStorageBlocked(false);
-      setToast(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`);
+      setToast(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.olderModel?' 예전 계산 방식으로 만든 백업이라 결과가 달라질 수 있습니다.':''}${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`);
     } catch(error) { setToast(`가져오기 실패: ${error.message}`); }
   };
 
@@ -835,6 +838,8 @@ function App() {
               <button onClick={() => setToast(null)} aria-label="알림 닫기" className="text-blue-500 hover:text-blue-700 text-base leading-none shrink-0 w-6 h-6">×</button>
             </div>
           )}
+
+          {upgradePlans && <UpgradeNotice plans={upgradePlans} onClose={closeUpgrade} />}
 
           {/* C9: 검증 경고 배너 */}
           {validationWarnings.length > 0 && (
