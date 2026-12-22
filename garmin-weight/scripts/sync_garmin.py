@@ -868,7 +868,7 @@ def build_client(token_dir: str | None = None, garmin_cls: Any = None) -> tuple[
         # 실패한 토큰 파일을 남기면 라이브러리가 그것을 다시 읽는다. 지우면 비밀번호 로그인 뒤 새 토큰을 쓴다.
         with contextlib.suppress(OSError):
             (Path(token_dir) / TOKEN_FILE_NAME).unlink()
-    # MFA는 쓰지 않는다. 켜면 무인 실행이 불가능하다(README 참고).
+    # MFA는 쓰지 않는다. 켜면 무인 실행이 불가능하다(docs/model.md 참고).
     client = garmin_cls(email, password, is_cn=is_cn)
     if token_dir:
         client.login(token_dir)  # 실패하면 예외가 main까지 올라가 클래스와 상태만 기록된다.
@@ -1979,7 +1979,7 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
         "series": {
             "daily": daily_series,
             # P9: 두 소비자(이 페이지, 개인 대시보드)가 읽는 계열만 남긴다. ma14·7일 평균·걸음·운동 시계열과
-            # predictionCI.series의 중복 사본은 아무도 읽지 않아 뺐다(README의 소비자 목록 참고).
+            # predictionCI.series의 중복 사본은 아무도 읽지 않아 뺐다(docs/model.md의 소비자 목록 참고).
             "ewma": ewma_series,
             # 근육량은 잰 날만 싣는다(체성분을 주는 체중계로 잰 날).
             "muscleMass": [{"date": row["date"], "valueKg": row["muscle_mass_kg"]} for row in rows
