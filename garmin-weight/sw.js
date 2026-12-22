@@ -2,7 +2,7 @@
 
 // 자산 버전은 파일 내용에서 나온다. 손으로 고치지 않고 `node scripts/bump_assets.mjs`를 돌린다. index.html과 manifest의
 // ?v= 값도 함께 써진다(CI의 --check가 검사한다). 셸 캐시 이름만 이 값에서 나온다.
-const ASSET_VERSION = '20261222a';
+const ASSET_VERSION = 'a9e33b0024';
 const CACHE_PREFIX = 'gw-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${ASSET_VERSION}`;
 // 요약·설정(data)과 CDN 자산(runtime)의 캐시는 버전을 올려도 남긴다. 버전과 함께 지우면 버전을 올린 직후의
