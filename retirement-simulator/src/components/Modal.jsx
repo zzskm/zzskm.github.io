@@ -95,8 +95,8 @@ function AssumptionsModal({ onClose }) {
             <table className="w-full">
               <tbody>
                 <Row label="세후 소득 환산" value="2026 근로소득세 + 4대보험" note={`근로소득공제 구간표·세액공제 반영, 근로자 4대보험 약 9.7%(국민연금 ${a.taxModel.socialInsurance.np * 100}%·건보 ${a.taxModel.socialInsurance.hi * 100}%·장기요양·고용 0.9%). 본인 1인 기준이며 부양가족·연말정산 공제는 제외한 보수적 추정.`} />
-                <Row label="DC 연간 적립" value="세전 연봉 ÷ 12" note="매년 세전 월급만큼 DC 자동 적립 (투자성 자산 버킷). 회사 매칭·수수료 미반영." />
-                <Row label="퇴직금 세율" value="6.6%" note="퇴직 시점 세전 월급 × 근속연수 기준. 분리과세 단순 적용, 저축성 버킷에 입금." />
+                <Row label="DC 연간 적립" value="세전 연봉 ÷ 12" note="퇴직급여로 DC를 고른 경우(기본). 매년 세전 월급만큼 투자성 자산에 적립. 회사 매칭·수수료 미반영." />
+                <Row label="퇴직금 세율" value="6.6%" note="퇴직급여로 퇴직금을 고른 경우. DC 적립과 함께 더하지 않음. 퇴직 시점 세전 월급 × 근속연수 기준. 분리과세 단순 적용, 저축성 버킷에 입금." />
                 <Row label="주택대출" value="명목 금리·고정 원리금" note="입력 금리로 이자가 붙고 월 원리금은 명목 고정이라, 물가가 오르면 실질 부담은 줄어듭니다." />
                 <Row label="건강보험료 추정" value="지역가입자 단순 근사" note={`퇴직 후 (소득+연금소득×${hi.pensionIncomeRatio * 100}%)×${(hi.rate * 100).toFixed(2)}% + 재산(시세×${hi.propertyAssessRatio} → 1억 공제 후 점수×${hi.pointValue}원), 장기요양 +${(hi.ltcRate * 100).toFixed(2)}%. 배우자가 근로 중이고 소득 ${hi.dependentIncomeLimit.toLocaleString()}만·재산 ${(hi.dependentPropertyLimit / 10000).toFixed(1)}억 이하면 피부양자(0원). 재산 점수는 공식 표의 근사치입니다.`} />
                 <Row label="준비율 최대 표시" value={`${ar.readinessMaxRatio}%`} note="수명까지 자산이 남을 경우 최대 300%로 캡핑." />

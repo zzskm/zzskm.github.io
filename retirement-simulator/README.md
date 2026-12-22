@@ -27,10 +27,14 @@
 계획마다 나이를 입력한 연도 `asOfYear`를 저장한다. 불러올 때 `state/planYear.js`가 지난 햇수만큼 본인·배우자
 현재 나이를 올리고 연도를 올해로 바꾼다. 연도가 없으면 2026년으로 본다. 저장된 계획을 읽는 새 경로는
 `normalizeInput` 전에 `rollForwardAges`를 거쳐야 한다. 잔액과 다른 나이는 바꾸지 않는다.
+주거 형태별 입력값은 모두 저장하고, 계산에는 `model/effectiveInput.js`의 `effectiveHousing`이 고른 값만 쓴다.
+퇴직급여는 DC 적립 / 퇴직금 / 없음 중 하나다(`severanceMode`). `includeSeveranceLumpSum`이 true면 퇴직금,
+아니면 `dcContributionEnabled`가 false일 때 없음, 그 밖에는 DC다.
 주거·자산 인출은 하나의 연도별 상태 전이를 공유하므로 `cashflow.js` 안에 유지했다.
 
 `tests/fixtures/legacy-model.cjs`는 변경하지 않는 기존 계산 기준이다.
 대표·경계 시나리오의 모든 연도별 결과, 수익률 밴드, 고정 시드 MC를 비교하며
+의도해서 달라진 사례는 `regression.test.js`의 `CHANGED`에 이유와 기대값을 적는다.
 기본 시나리오의 2026년 지표는 별도 JSON 기준값으로 보관한다.
 기준값 변경은 정책 변경과 별도로 검토한다. 자동으로 재생성하지 않는다.
 국민연금·세금 정책 상수 변경 시 출처, 기준일, 가정 버전을 함께 갱신한다.

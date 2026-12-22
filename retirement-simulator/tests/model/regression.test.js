@@ -31,6 +31,8 @@ const CHANGED = {
  // A2: the plan is already short at 57-59, before the automatic house sale at 60 repairs it.
  // Legacy ignored that gap and reported only the later one that starts at 63.
  11:{pessimistic:{depletionAge:57},mid:{depletionAge:59},sequenceShock:{depletionAge:59},mc:{medianDepletionAge:59}},
+ // A6: legacy added yearly DC contributions on top of the lump sum. Without DC, all of legacy's results still hold.
+ 14:{assumptions:{...legacy.ASSUMPTIONS,assetRules:{...legacy.ASSUMPTIONS.assetRules,dcAnnualContributionSalaryDivisor:Infinity}}},
 };
 // Children are born relative to the plan year so that expected ages do not move with the calendar.
 const shiftChildren=children=>children.map(c=>({...c,birthYear:c.birthYear+CURRENT_YEAR-2026}));
@@ -38,17 +40,17 @@ const legacyPlan=(patch={})=>({...legacy.KR_DEFAULTS,...patch,children:shiftChil
 const withoutNew=result=>{ if(!result)return result; const {shortfallPeriods,...rest}=result; return rest; };
 const BANDS=['pessimistic','mid','optimistic','sequenceShock'];
 function assertLegacyParity(input,legacyInput,changed={}) {
- const expected=legacy.runScenarioBand(legacyInput),actual=runScenarioBand(input);
+ const expected=legacy.runScenarioBand(legacyInput,changed.assumptions),actual=runScenarioBand(input);
  for(const key of BANDS)assert.deepEqual(withoutNew(actual[key]),expected[key]&&{...expected[key],...changed[key]},key);
  assert.equal(actual.stressKey,expected.stressKey);
  assert.deepEqual(calculateScenario(input),actual.mid);
- assert.deepEqual(runMonteCarlo(input,undefined,{runs:50}),{...legacy.runMonteCarlo(legacyInput,undefined,{runs:50}),...changed.mc});
+ assert.deepEqual(runMonteCarlo(input,undefined,{runs:50}),{...legacy.runMonteCarlo(legacyInput,changed.assumptions,{runs:50}),...changed.mc});
 }
 for (const [idx,patch] of fixtures.entries()) {
  test(`legacy parity: complete yearly flows, housing, pension, withdrawal and seeded MC ${idx}`,()=>{
   const legacyInput=legacy.normalizeInput(legacyPlan(patch));
   const input=normalizeInput({...legacyPlan(patch),mortgagePriority:'scheduled',allowAutoHousingConversion:true});
-  const {mortgagePriority,allowAutoHousingConversion,asOfYear,...legacyShape}=input;
+  const {mortgagePriority,allowAutoHousingConversion,asOfYear,dcContributionEnabled,...legacyShape}=input;
   // A4: stored values now survive a housing type change; the calculated view still matches legacy.
   const {hasMortgage:_,...housing}=effectiveHousing(input);
   assert.deepEqual({...legacyShape,...housing},legacyInput);

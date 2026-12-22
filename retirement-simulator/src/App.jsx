@@ -10,6 +10,7 @@ import { ASSUMPTIONS, CURRENT_YEAR } from "./model/assumptions.js";
 import { UI_RANGES, KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { autoPensionStartAge, pensionClaimFactor, autoNpYears, npYearsFor } from "./model/pension.js";
 import { ageFactor } from "./model/cashflow.js";
+import { severanceMode, severancePatch } from "./model/effectiveInput.js";
 import { shortfallKind, shortfallRanges, shortfallSentences, maxShortfall } from "./insights/shortfall.js";
 import { STRESS_PRESETS } from "./model/scenarios.js";
 import { validateInput } from "./model/validation.js";
@@ -648,7 +649,7 @@ function App() {
             {/* 자산 */}
             <Section title="자산" summary={`금융 ${fmt만원(i.investmentBalance + i.savingsBalance)}`}>
               <Slider label="저축성 자산 (예금·MMF 등)" value={i.savingsBalance} {...UI_RANGES.savingsBalance} fieldKey="savingsBalance" onChange={setInputField("savingsBalance")} format={fmt만원} changed={changedFrom("savingsBalance")} hint="안정적 수익. 스트레스 테스트 미적용." />
-              <Slider label="투자성 자산 (DC/IRP·주식·ETF)" value={i.investmentBalance} {...UI_RANGES.investmentBalance} fieldKey="investmentBalance" onChange={setInputField("investmentBalance")} format={fmt만원} hint="DC/IRP를 별도 자산에 중복 합산하지 마세요. 현재 잔액만 입력하세요. 근로 기간에는 회사 적립(세전 연봉÷12)이 자동으로 더해집니다. 스트레스 테스트 적용." changed={changedFrom("investmentBalance")} />
+              <Slider label="투자성 자산 (DC/IRP·주식·ETF)" value={i.investmentBalance} {...UI_RANGES.investmentBalance} fieldKey="investmentBalance" onChange={setInputField("investmentBalance")} format={fmt만원} hint={`DC/IRP를 별도 자산에 중복 합산하지 마세요. 현재 잔액만 입력하세요.${severanceMode(i) === "dc" ? " 근로 기간에는 회사 적립(세전 연봉÷12)이 자동으로 더해집니다." : ""} 스트레스 테스트 적용.`} changed={changedFrom("investmentBalance")} />
               {advancedMode && (
                 <Slider label="월 투자 적립 (잉여현금 중)" value={i.monthlyAddSaving} {...UI_RANGES.monthlyAddSaving} fieldKey="monthlyAddSaving" onChange={setInputField("monthlyAddSaving")} format={v => `${v}만/월`} showAnnual hint="생활비·대출을 내고 남는 돈 중 투자성 자산으로 보내는 금액. 남는 돈은 모두 저축성에 쌓이므로 총액은 같고 수익률 차이만 반영됩니다." />
               )}
@@ -799,7 +800,22 @@ function App() {
               <Section title="세제·건보·의료">
                 <Toggle label="건강보험료 적용" value={i.applyHealthInsurance} fieldKey="applyHealthInsurance" onChange={setInputField("applyHealthInsurance")} hint="퇴직 후 지역가입자 추정 (배우자가 근로 중이면 피부양자 가능)" />
                 <Toggle label="기초연금 반영" value={i.applyBasicPension !== false} fieldKey="applyBasicPension" onChange={setInputField("applyBasicPension")} hint="65세+ 소득인정액 하위 단순 추정 (월 최대 34.97만, 부부 각 −20%)" />
-                <Toggle label="퇴직금 일시금 별도 반영" value={i.includeSeveranceLumpSum} fieldKey="includeSeveranceLumpSum" onChange={setInputField("includeSeveranceLumpSum")} hint="DC 매년 적립과 중복될 수 있어 기본값은 OFF" />
+                <div className="mb-3">
+                  <span className="text-xs text-slate-700">퇴직급여</span>
+                  <div className="flex gap-1 mt-1" role="group" aria-label="퇴직급여">
+                    {[["dc","퇴직연금(DC) 적립"],["lump","퇴직금 한 번에"],["none","없음"]].map(([mode, label]) => (
+                      <button key={mode} type="button" aria-pressed={severanceMode(i) === mode}
+                        onClick={() => setInputPatch(severancePatch(mode))}
+                        className={`flex-1 px-1 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${severanceMode(i) === mode ? "border-slate-800 bg-slate-900 text-white" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}
+                      >{label}</button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1">{{
+                    dc: "근로 기간에 매년 세전 연봉의 1/12을 투자성 자산에 더합니다.",
+                    lump: "퇴직할 때 퇴직금을 저축성 자산에 한 번 더합니다. DC 적립은 더하지 않습니다.",
+                    none: "퇴직급여를 더하지 않습니다.",
+                  }[severanceMode(i)]}</p>
+                </div>
                 <Toggle label="노년기 의료비 반영" value={i.applyMedicalCost !== false} onChange={v => setInputField("applyMedicalCost")(v)} hint="생활비 섹션 배율 슬라이더와 연동" />
               </Section>
 
@@ -899,7 +915,7 @@ function App() {
               color={(() => { const w = getVerdict(activeResult).weight; return w === "strong" ? "blue" : w === "ok" ? "green" : (w === "tight" || w === "marginal") ? "amber" : "red"; })()}
               sub={`${i.retireAge}세 시점 · 오늘 가치 기준`}
               large
-              title="퇴직하는 해에 가진 저축성+투자성 금융자산(주택 제외). 퇴직금 일시금을 켠 경우 포함됩니다."
+              title="퇴직하는 해에 가진 저축성+투자성 금융자산(주택 제외). 퇴직급여로 퇴직금을 고른 경우 포함됩니다."
             />
             <SummaryCard
               label="자금이 처음 부족해지는 나이"

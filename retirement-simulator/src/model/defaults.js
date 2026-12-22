@@ -115,6 +115,7 @@ const PRESETS = {
     medicalCostMultiplier: 1.0,    // ×배율 (0.5 = 민영보험 보장 두텁게, 2.0 = 중증질환 대비)
     applyMedicalCost: true,
     // 세제
+    dcContributionEnabled: true,   // 퇴직급여: DC 적립 / 퇴직금 / 없음 — effectiveInput.js의 severanceMode
     includeSeveranceLumpSum: ASSUMPTIONS.assetRules.includeSeveranceLumpSumDefault,
     applyHealthInsurance: true,
     applyBasicPension: true,

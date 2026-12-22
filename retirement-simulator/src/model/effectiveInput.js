@@ -15,3 +15,13 @@ export function effectiveHousing(input) {
     monthlyRent: housingMode === "monthly_rent" ? input.monthlyRent ?? 0 : 0,
   };
 }
+
+// Severance is received once: yearly DC contributions, one lump sum at retirement, or neither.
+// includeSeveranceLumpSum predates the choice, so older plans and older screens still agree on it.
+export function severanceMode(input) {
+  if (input.includeSeveranceLumpSum) return "lump";
+  return input.dcContributionEnabled === false ? "none" : "dc";
+}
+export function severancePatch(mode) {
+  return { includeSeveranceLumpSum: mode === "lump", dcContributionEnabled: mode === "dc" };
+}

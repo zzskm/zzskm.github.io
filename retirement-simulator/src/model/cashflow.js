@@ -1,6 +1,6 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
-import { effectiveHousing } from "./effectiveInput.js";
+import { effectiveHousing, severanceMode } from "./effectiveInput.js";
 import { netToGrossAnnual } from "./taxation.js";
 import { autoPensionStartAge, pensionClaimFactor, simEndAgeFor, estimatedPensionMonthlyFor } from "./pension.js";
 
@@ -165,7 +165,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
   let bridgeShortfall = 0;
   let totalAssetsAtRetirement = 0;
-  let severancePaid = !input.includeSeveranceLumpSum;
+  const severance = severanceMode(input);
+  let severancePaid = severance !== "lump";
   let downsizeDone = false;
   const downsizeEvents = [];
   const years = [];
@@ -207,8 +208,8 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     const selfSalaryAnnual   = selfIsWorking   ? input.selfCurrentSalary   * Math.pow(1 + sg, t) : 0;
     const spouseSalaryAnnual = spouseIsWorking ? (input.spouseCurrentSalary ?? 0) * Math.pow(1 + sg, t) : 0;
 
-    // ── DC 적립 (본인 근로기만, 세전 연봉 기준) ──
-    const dcContribAnnual = selfIsWorking
+    // ── DC 적립 (본인 근로기만, 세전 연봉 기준. 퇴직금을 고르면 이중으로 더하지 않는다) ──
+    const dcContribAnnual = selfIsWorking && severance === "dc"
       ? (selfGrossAnnual0 * Math.pow(1 + sg, t)) / assumptions.assetRules.dcAnnualContributionSalaryDivisor : 0;
 
     // ── 국민연금 — 노령연금에 연금소득세, 유족연금은 택일(본인+유족30% vs 유족100%)·비과세·개시나이 무관 ──
