@@ -40,7 +40,8 @@ test('the entered living cost is used as it is and only the visible cut lowers i
  const cut=run({lateLifeSpendingCut:20});
  assert.equal(at(cut,74).livingMonthly,200);assert.equal(at(cut,75).livingMonthly,160);
  // Someone who still works at 75 keeps the working budget.
- assert.equal(at(run({retireAge:75,currentAge:70,spouseEnabled:false,lateLifeSpendingCut:20}),75).livingMonthly,160);
+ const late=run({retireAge:78,currentAge:70,spouseEnabled:false,workingLivingCost:210,lateLifeSpendingCut:20});
+ assert.equal(at(late,75).livingMonthly,210);assert.equal(at(late,78).livingMonthly,160);
 });
 test('medical costs follow the average out-of-pocket table with a real increase',()=>{
  const r=calculateScenario(plan({...alone,applyMedicalCost:true}),undefined,ASSUMPTIONS,YEAR);

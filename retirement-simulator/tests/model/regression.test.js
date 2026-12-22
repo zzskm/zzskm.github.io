@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 // This file guards the frozen kr-v6 model, which tells owners of saved plans what they saw before kr-v7.
-// The current model is covered by v7-golden.test.js and the tests named after each assumption.
+// The current model is covered by v7.test.js and the tests named after each assumption.
 import { KR_DEFAULTS, CURRENT_YEAR, effectiveHousing, normalizeInput, calculateScenario, healthInsuranceYearly, runScenarioBand,
  runMonteCarlo, grossToNetAnnual, netToGrossAnnual, estimatedPensionMonthlyFor, pensionClaimFactor } from '../../src/model/archive/v6.js';
 const legacy = createRequire(import.meta.url)('../fixtures/legacy-model.cjs');
