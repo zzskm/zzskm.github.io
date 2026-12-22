@@ -6,7 +6,7 @@ import { applyInputPatch } from '../../src/state/inputUpdates.js';
 import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { validateInput } from '../../src/model/validation.js';
-import { quickBudgetBreakdown } from '../../src/components/quickEntry.js';
+import { monthlyBudget } from '../../src/components/quickEntry.js';
 import { buildCandidates } from '../../src/insights/candidates.js';
 import { parseBackup, serializeBackup } from '../../src/state/backup.js';
 
@@ -35,7 +35,7 @@ for(const housingMode of ['own','jeonse','monthly_rent']){
   assert.deepEqual(calculateScenario(mixed),calculateScenario(only));
   assert.deepEqual(runMonteCarlo(mixed,undefined,{runs:20}),runMonteCarlo(only,undefined,{runs:20}));
   assert.deepEqual(validateInput(mixed),validateInput(only));
-  assert.deepEqual(quickBudgetBreakdown(mixed),quickBudgetBreakdown(only));
+  assert.deepEqual(monthlyBudget(mixed),monthlyBudget(only));
   assert.deepEqual(buildCandidates(mixed),buildCandidates(only));
   const row=calculateScenario(mixed).yearlyAssetFlow[0];
   assert.equal(row.deposit>0,housingMode!=='own');assert.equal(row.houseValue>0,housingMode==='own');assert.equal(row.rentMonthlyOut>0,housingMode==='monthly_rent');

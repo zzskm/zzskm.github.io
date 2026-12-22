@@ -1,19 +1,15 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
-import { UI_RANGES } from '../../model/defaults.js';
-import { CURRENT_YEAR } from '../../model/assumptions.js';
-import { estimatedPensionMonthlyFor } from '../../model/pension.js';
 import { calculateScenario } from '../../model/cashflow.js';
-import { isAlreadyRetired } from '../../model/effectiveInput.js';
-import { NumericField, SalaryInput, FieldContext } from '../../components/NumericField.jsx';
-import { Toggle } from '../../components/Section.jsx';
+import { FieldContext } from '../../components/NumericField.jsx';
 import { useModalBehavior } from '../../components/Modal.jsx';
-import { readWizardDraft, saveWizardDraft, removeWizardDraft, wizardErrors, applyWizardDraft } from '../../state/wizardDraft.js';
-import { fmt만원 } from '../../utils/formatting.js';
-import { shortfallRanges } from '../../insights/shortfall.js';
-import { LateLifeCutField } from '../../components/LaterLifeFields.jsx';
-import { DefaultReference } from '../../components/DefaultReference.jsx';
+import { readWizardDraft, saveWizardDraft, removeWizardDraft, wizardErrors, applyWizardDraft, WIZARD_LAST_STEP } from '../../state/wizardDraft.js';
+import { statusText } from '../../insights/conclusion.js';
 import { HOUSEHOLD_PRESETS, createHouseholdPresetInput } from '../comparison/householdPresets.js';
-const WIZARD_STEPS=['나의 은퇴 목표','가구 상황','소득과 연금','자산과 부채','결과 확인'];
+import { FamilyFields, IncomeFields, SpendingFields, AssetFields, HousingFields } from '../inputs/CoreFields.jsx';
+
+const STEPS=['나와 가족','벌고 쓰는 돈','가진 것과 빚'];
+const Heading=({children})=><h3 className="text-base font-semibold text-slate-900 mt-4 mb-2 first:mt-0">{children}</h3>;
+
 export function SetupWizard({ initial, scenarioId, onComplete, onClose }) {
  const [saved]=useState(()=>readWizardDraft(scenarioId));
  const [step,setStep]=useState(saved?.step??0);
@@ -21,8 +17,6 @@ export function SetupWizard({ initial, scenarioId, onComplete, onClose }) {
  const [selectedPreset,setSelectedPreset]=useState(saved?.selectedPreset??'');
  const [draft,setDraft]=useState(saved?.input??initial);
  const [changed,setChanged]=useState(saved?.changed??[]);
- const [excluded,setExcluded]=useState([]);
- const [createComparison,setCreateComparison]=useState(false);
  const [saveError,setSaveError]=useState(false);
  const [invalidDrafts,setInvalidDrafts]=useState({});
  const reportValidity=useCallback((key, invalid)=>setInvalidDrafts(prev=>{
@@ -34,46 +28,46 @@ export function SetupWizard({ initial, scenarioId, onComplete, onClose }) {
    [scenarioId,step,draft,base,selectedPreset,changed]);
  const choosePreset=id=>{
   const next=id?createHouseholdPresetInput(id):initial;
-  setBase(next);setDraft(next);setChanged([]);setExcluded([]);setInvalidDrafts({});setSelectedPreset(id);
+  setBase(next);setDraft(next);setChanged([]);setInvalidDrafts({});setSelectedPreset(id);
  };
  const set=k=>v=>{setDraft(prev=>({...prev,[k]:v}));setChanged(prev=>prev.includes(k)?prev:[...prev,k]);};
- const errors=wizardErrors(draft,step);
- const blocked=Object.keys(errors).length>0||Object.values(invalidDrafts).some(Boolean);
- const input=applyWizardDraft(base,draft,changed.filter(k=>!excluded.includes(k)));
- const result=useMemo(()=>calculateScenario(input),[input]);
- const num=(k,label,hint)=><NumericField key={k} fieldKey={k} label={label} value={draft[k]} {...UI_RANGES[k]} onChange={set(k)} hint={hint} slider={false}/>;
- const housing=<label className="text-sm block mb-3">주거 형태<select value={draft.housingMode} onChange={e=>set('housingMode')(e.target.value)} className="border rounded ml-3 p-2"><option value="own">자가</option><option value="jeonse">전세</option><option value="monthly_rent">월세</option></select></label>;
- const allErrors=[0,1,2,3].flatMap(n=>Object.values(wizardErrors(input,n)));
- const finish=()=>{if(allErrors.length)return;onComplete({input,createComparison});removeWizardDraft(scenarioId);};
- const fieldNames={currentAge:'현재 나이',retireAge:'희망 퇴직 나이',bridgeLivingCost:'브릿지 생활비',retirementLivingCost:'은퇴 생활비',lateLifeSpendingCut:'75세부터 생활비 줄이기(%)',selfCurrentSalary:'본인 소득',spouseCurrentSalary:'배우자 소득',selfNpInputMode:'연금 입력 방식',selfNpManualMonthly:'예상 국민연금',housingMode:'주거 형태',savingsBalance:'저축성 자산',investmentBalance:'투자성 자산',housePrice:'주택 시세',mortgageBalance:'대출 잔액',monthlyMortgagePayment:'월 원리금',deposit:'보증금',monthlyRent:'월세',spouseEnabled:'배우자 여부',spouseCurrentAge:'배우자 나이',spouseRetireAge:'배우자 퇴직 나이',children:'자녀',postRetireSideIncome:'퇴직 후 부수입'};
+ const go=n=>{setStep(n);closeRef.current?.closest('[role="dialog"]')?.scrollTo({top:0});};
+ const input=applyWizardDraft(base,draft,changed);
+ const result=useMemo(()=>calculateScenario(input),[base,draft,changed]);
+ const last=step===WIZARD_LAST_STEP,errors=wizardErrors(draft,step);
+ // 마지막 단계에서는 앞 단계에 남은 문제도 함께 알린다
+ const earlier=last?Array.from({length:step},(_,n)=>Object.values(wizardErrors(input,n))).flat():[];
+ const blocked=Object.keys(errors).length>0||earlier.length>0||Object.values(invalidDrafts).some(Boolean);
+ const finish=()=>{if(blocked)return;onComplete(input);removeWizardDraft(scenarioId);};
+ const fields={input:draft,onChange:set};
  return <FieldContext.Provider value={{input:draft,errors,onValidityChange:reportValidity}}>
-  <div className="wizard-overlay" onClick={onClose}><div className="wizard-card" role="dialog" aria-modal="true" aria-labelledby="wizard-title" onClick={e=>e.stopPropagation()}>
-   <div className="flex justify-between items-center"><h2 id="wizard-title" className="font-semibold text-lg">은퇴 계획 만들기</h2><button type="button" ref={closeRef} onClick={onClose} aria-label="빠른 설정 닫기">✕</button></div>
-   <p className="text-xs text-slate-500 mb-2">{step+1}/5 · {WIZARD_STEPS[step]}{saved?' · 저장된 초안에서 재개':''}</p>
-   <progress value={step+1} max="5" className="w-full mb-3" aria-label="설정 진행"/>
-   {step===0&&<>
-     <div className="rounded-md bg-slate-50 border border-slate-200 p-3 mb-3 text-xs">
-       <label htmlFor="household-wizard-preset" className="block font-semibold text-slate-800 mb-1">가구 예시로 시작 (선택)</label>
-       <select id="household-wizard-preset" aria-label="가구 예시 프리셋" value={selectedPreset}
-         onChange={e=>choosePreset(e.target.value)} className="w-full bg-white border border-slate-300 rounded-md px-2 py-2">
-         <option value="">현재 계획의 값 유지</option>
-         {HOUSEHOLD_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label} · {p.size}인 가구</option>)}
-       </select>
-       <p className="mt-2 text-slate-600">2026년 기준 중위소득을 세전 근로소득으로 본 <b>비교용 예시</b>입니다. 생활비는 가구원 수별 지출 통계로 추정했고, 집과 자산은 지어낸 값입니다. 프리셋을 바꾸면 현재 작성 중인 초안이 초기화됩니다. 완료 전에는 기존 계획에 반영되지 않습니다.</p>
-     </div>
-     <DefaultReference/>
-   </>}
-   {saveError&&<p role="alert" className="text-red-700 text-xs">초안을 저장하지 못했습니다. 이 창을 닫으면 입력을 잃을 수 있습니다.</p>}
-   {step===0&&<><p className="text-sm mb-4">언제 퇴직하고 어느 정도로 생활할지 정합니다. 주거·의료·자녀 비용은 별도로 계산합니다.</p>{num('currentAge','현재 나이')}{num('retireAge','희망 퇴직 나이',isAlreadyRetired(draft)?'이미 은퇴한 계획으로 계산합니다. 받은 퇴직금은 금융자산에 넣어 주세요.':'이미 은퇴했다면 실제로 퇴직한 나이를 입력하세요.')}{num('bridgeLivingCost','퇴직 후 연금 전 월 생활비')}{num('retirementLivingCost','연금 수령 후 월 생활비','입력한 금액을 그대로 씁니다.')}<LateLifeCutField input={draft} onChange={set('lateLifeSpendingCut')} slider={false}/></>}
-   {step===1&&<><p className="text-sm mb-4">함께 생활하는 가족과 주거 형태에 맞춰 필요한 항목만 입력합니다.</p><Toggle label="배우자 있음" value={draft.spouseEnabled} onChange={set('spouseEnabled')}/>{draft.spouseEnabled&&<>{num('spouseCurrentAge','배우자 현재 나이')}{num('spouseRetireAge','배우자 퇴직 나이')}</>}{housing}<label className="block text-sm">자녀 수<select className="border rounded p-2 ml-3" value={draft.children.length} onChange={e=>set('children')(Array.from({length:Number(e.target.value)},(_,n)=>draft.children[n]??{id:`wizard-child-${n}`,birthYear:CURRENT_YEAR}))}>{[0,1,2,3,4,5].map(n=><option key={n}>{n}</option>)}</select></label>{draft.children.map((c,n)=><NumericField key={c.id} label={`자녀 ${n+1} 출생 연도`} value={c.birthYear} min={1900} max={CURRENT_YEAR} integer slider={false} onChange={v=>set('children')(draft.children.map((child,idx)=>idx===n?{...child,birthYear:v}:child))}/>)}</>}
-   {step===2&&<><p className="text-sm mb-4">국민연금은 공단 예상연금 조회 금액을 직접 넣는 것이 가장 정확합니다. 모르면 현재 소득과 가입연수로 추정합니다.</p><SalaryInput name="본인 소득" netAnnual={draft.selfCurrentSalary} basis={draft.selfSalaryBasis} onChangeNet={set('selfCurrentSalary')} onChangeBasis={set('selfSalaryBasis')}/>{draft.spouseEnabled&&<SalaryInput name="배우자 소득" netAnnual={draft.spouseCurrentSalary} basis={draft.spouseSalaryBasis} onChangeNet={set('spouseCurrentSalary')} onChangeBasis={set('spouseSalaryBasis')}/>}<label className="text-sm block my-3">국민연금 예상액<select className="border rounded p-2 ml-2" value={draft.selfNpInputMode} onChange={e=>set('selfNpInputMode')(e.target.value)}><option value="manual">직접 입력</option><option value="auto">기본 가정으로 추정</option></select></label>{draft.selfNpInputMode==='manual'?num('selfNpManualMonthly','본인 예상 국민연금 (월)'): <p className="text-xs mb-3">자동 추정 월 약 {Math.round(estimatedPensionMonthlyFor(draft,'self'))}만원 · 소득·가입연수·개시 나이 가정 적용</p>}{num('postRetireSideIncome','브릿지 기간 월 부수입','본인 퇴직 후 국민연금 개시 전 기간에만 반영합니다.')}</>}
-   {step===3&&<><p className="text-sm mb-4">오늘 기준 잔액을 입력합니다. DC/IRP는 투자성 자산에 한 번만 포함해주세요.</p>{num('savingsBalance','저축성 자산')}{num('investmentBalance','투자성 자산 (DC/IRP 포함)')}{draft.housingMode==='own'?<>{num('housePrice','주택 시세')}<Toggle label="주택 대출 있음" value={draft.hasMortgage} onChange={set('hasMortgage')}/>{draft.hasMortgage&&<>{num('mortgageBalance','대출 잔액')}{num('monthlyMortgagePayment','월 원리금')}</>}</>:<>{num('deposit','보증금')}{draft.housingMode==='monthly_rent'&&num('monthlyRent','월세')}</>}</>}
-   {step===4&&<><p className="text-sm mb-3">{selectedPreset
-      ? '선택한 가구 예시의 전체 설정을 현재 계획에 적용합니다. 아래 직접 수정한 항목은 선택적으로 반영합니다.'
-      : '반영할 변경 항목을 선택하세요. 선택하지 않은 항목은 기존 설정을 유지합니다.'}</p><ul className="text-xs space-y-2 mb-4">{changed.map(k=><li key={k}><label className="flex items-center gap-2"><input type="checkbox" checked={!excluded.includes(k)} onChange={e=>setExcluded(prev=>e.target.checked?prev.filter(x=>x!==k):[...prev,k])}/>{fieldNames[k]??k}: {Array.isArray(draft[k])?`${draft[k].length}명`:typeof draft[k]==='boolean'?(draft[k]?'있음':'없음'):String(draft[k])}</label></li>)}</ul><div className="bg-slate-50 rounded p-3 text-sm space-y-2"><p>{input.currentAge}세 → 퇴직 {input.retireAge}세 · 계획 종료 {result.simEndAge}세</p><p>금융자산 {fmt만원(input.savingsBalance+input.investmentBalance)} · 은퇴 생활비 월 {input.retirementLivingCost}만원</p><p>고정 수익률 초기 분석: {result.depletionAge?`${shortfallRanges(result)} 자금 부족`:'계획 수명까지 자산 유지'}</p><p>연금 전 {result.bridgeYears}년 · 누적 자산 인출 {fmt만원(result.bridgeShortfall)}</p><p className="text-xs text-slate-500">수익률·물가·의료비·연금 자동 추정 등 입력하지 않은 가정은 기존 설정을 사용합니다. 성공확률은 완료 후 계산합니다.</p></div>{!isAlreadyRetired(input)&&<label className="text-sm flex gap-2 items-center mt-3"><input type="checkbox" checked={createComparison} onChange={e=>setCreateComparison(e.target.checked)}/>퇴직을 2년 늦춘 비교 시나리오도 만들기</label>}{allErrors.map(msg=><p key={msg} role="alert" className="text-xs text-red-700">{msg}</p>)}</>}
-   {step<4&&<p className="text-xs text-slate-500 border-t pt-2 mt-3" aria-live="polite">현재 계획: {draft.retireAge}세 퇴직 · 금융 {fmt만원(draft.savingsBalance+draft.investmentBalance)} · 은퇴 생활비 월 {draft.retirementLivingCost}만원</p>}
-   <div className="flex justify-between items-center gap-2 mt-4"><button type="button" disabled={step===0} onClick={()=>setStep(n=>n-1)} className="border rounded px-3 py-2 disabled:opacity-30">이전</button>{step>0&&step<4&&<button type="button" disabled={blocked} className="text-xs underline disabled:opacity-30" onClick={()=>setStep(n=>n+1)}>현재 값·추정값 사용</button>}{step<4?<button type="button" disabled={blocked} onClick={()=>setStep(n=>n+1)} className="bg-slate-900 text-white rounded px-4 py-2 disabled:opacity-30">다음</button>:<button type="button" disabled={allErrors.length>0} onClick={finish} className="bg-slate-900 text-white rounded px-4 py-2 disabled:opacity-30">계획에 반영</button>}</div>
+  <div className="wizard-overlay" onClick={onClose}><div className="wizard-card break-keep" role="dialog" aria-modal="true" aria-labelledby="wizard-title" onClick={e=>e.stopPropagation()}>
+   <div className="flex justify-between items-center"><h2 id="wizard-title" className="font-semibold text-lg">빠른 설정</h2><button type="button" ref={closeRef} onClick={onClose} aria-label="빠른 설정 닫기" className="w-11">✕</button></div>
+   <p className="text-sm text-slate-600 mb-2">{step+1}/{STEPS.length} · {STEPS[step]}{saved?' · 쓰던 내용부터 이어서':''}</p>
+   <progress value={step+1} max={STEPS.length} className="block w-full h-2 mb-3" aria-label="설정 진행"/>
+   {saveError&&<p role="alert" className="text-red-700 text-[13px] mb-3">쓰던 내용을 저장하지 못했습니다. 이 창을 닫으면 입력을 잃을 수 있습니다.</p>}
+   {step===0&&<><PresetChoice value={selectedPreset} onChange={choosePreset}/><FamilyFields {...fields}/></>}
+   {step===1&&<><Heading>버는 돈</Heading><IncomeFields {...fields}/><Heading>쓰는 돈</Heading><SpendingFields {...fields}/></>}
+   {step===2&&<><Heading>가진 돈</Heading><AssetFields {...fields}/><Heading>집과 대출</Heading><HousingFields {...fields}/>
+     {earlier.map(msg=><p key={msg} role="alert" className="text-[13px] text-red-700 mb-2">{msg}</p>)}
+     <p data-wizard-result aria-live="polite" className="rounded-md bg-slate-50 border border-slate-200 p-3 text-sm text-slate-800">이대로면 수익률이 일정할 때 <b>{statusText(result)}</b>입니다. 물가, 의료비, 간병비 같은 나머지는 기본 가정을 쓰고, 입력 화면의 세부 설정에서 바꿀 수 있습니다.</p></>}
+   <div className="flex justify-between items-center gap-2 mt-4"><button type="button" disabled={step===0} onClick={()=>go(step-1)} className="border border-slate-300 rounded-md px-4 py-2 disabled:opacity-30">이전</button>{last?<button type="button" disabled={blocked} onClick={finish} className="bg-slate-900 text-white rounded-md px-4 py-2 disabled:opacity-30">계획에 반영</button>:<button type="button" disabled={blocked} onClick={()=>go(step+1)} className="bg-slate-900 text-white rounded-md px-5 py-2 disabled:opacity-30">다음</button>}</div>
   </div></div>
  </FieldContext.Provider>;
 }
 
+function PresetChoice({value,onChange}) {
+ const preset=HOUSEHOLD_PRESETS.find(p=>p.id===value);
+ return <div className="rounded-md bg-slate-50 border border-slate-200 p-3 mb-4 text-[13px] leading-snug text-slate-700">
+  <label htmlFor="household-wizard-preset" className="block text-sm font-medium text-slate-800 mb-1">비슷한 가구의 예시로 시작 (선택)</label>
+  <select id="household-wizard-preset" value={value} onChange={e=>onChange(e.target.value)} className="w-full bg-white border border-slate-300 rounded-md px-2 py-2 text-sm">
+   <option value="">지금 계획의 값에서 시작</option>
+   {HOUSEHOLD_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label} · {p.size}인 가구</option>)}
+  </select>
+  {preset&&<div className="mt-2 space-y-1">
+   <p>{preset.description}입니다. 소득은 2026년 기준 중위소득 월 {(preset.medianMonthlyWon/10000).toFixed(1)}만원(세전), 생활비는 월 {preset.living}만원, 퇴직 후 {preset.retirement}만원입니다.</p>
+   <p>생활비는 가구원 수별 지출 통계로 추정했고 집과 자산은 지어낸 값입니다. <a className="underline" target="_blank" rel="noopener noreferrer" href="https://www.mohw.go.kr/menu.es?mid=a10708010300">중위소득 출처: 보건복지부</a></p>
+   <p>끝까지 마치면 지금 계획의 모든 값이 이 예시로 바뀝니다.</p>
+  </div>}
+ </div>;
+}

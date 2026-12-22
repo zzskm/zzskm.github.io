@@ -1,11 +1,10 @@
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { basisAnnualToNet, netToBasisAnnual } from '../model/taxation.js';
 import { parseNumericDraft } from '../utils/units.js';
-import { fmt만원 } from '../utils/formatting.js';
 import { birthYearLabel } from '../utils/age.js';
 export const FieldContext = createContext({});
 
-export function NumericField({ label, value, min = 0, max = 100000000, step = 1, onChange, format, hint, changed, showAnnual, unit, typedMax, fieldKey, slider = true, integer = false }) {
+export function NumericField({ label, value, min = 0, max = 100000000, step = 1, onChange, format, hint, unit, typedMax, fieldKey, aside, integer = false }) {
   const id = useId();
   const context = useContext(FieldContext);
   const reportValidity = context.onValidityChange;
@@ -30,12 +29,13 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
     if (parsed.value !== value) onChange(parsed.value);
   };
   const externalError = fieldKey && context.errors?.[fieldKey];
-  const source = context.input?._sources?.[fieldKey];
+  // 되돌리기와 슬라이더는 직접 고친 값에만 보인다
+  const edited = !!context.onReset && context.input?._sources?.[fieldKey] === 'user';
   const conversion = focused && parsed.valid ? parsed.value : value;
-  return <div className="mb-4 numeric-field">
-    <div className="flex justify-between gap-2 items-baseline mb-1">
-      <label htmlFor={id} className="text-xs text-slate-700">{label}{changed && <span aria-hidden="true" title="기본값에서 변경됨"> ●</span>}</label>
-      {fieldKey && context.onReset && <span className="text-[11px] text-slate-500">{source === 'user' ? '직접 입력' : '저장값·기본 추정'} <button type="button" aria-label={`${label} 기본값 복원`} onClick={() => context.onReset?.(fieldKey)}>↺</button></span>}
+  return <div className="mb-3 numeric-field min-w-0">
+    <div className="flex justify-between gap-2 items-center mb-1">
+      <label htmlFor={id} className="text-sm text-slate-700">{label}</label>
+      {aside}
     </div>
     <div className="flex gap-2 items-center">
       <input id={id} data-field-key={fieldKey} type="text" inputMode={isInteger ? 'numeric' : 'decimal'} value={draft}
@@ -46,44 +46,33 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
         className="num w-full min-w-0 border border-slate-300 rounded-md px-3 py-2 text-right focus:ring-2 focus:ring-blue-500" />
       {unit === '만원' ? <select data-unit-key={fieldKey} aria-label={`${label} 금액 단위`} value={scale} onChange={e => { setScale(Number(e.target.value)); setFocused(false); setError(''); }} className="border rounded px-1 py-2"><option value="1">만원</option><option value="10000">억원</option></select> : <span className="text-xs whitespace-nowrap">{unit}</span>}
     </div>
-    <div id={`${id}-help`} className="text-[11px] mt-1 text-slate-500" aria-live="polite">
+    <div id={`${id}-help`} className="text-[13px] leading-snug mt-1 text-slate-600" aria-live="polite">
       {(error || externalError) && <p role="alert" className="text-red-700">{error || externalError}</p>}
       {['currentAge', 'spouseCurrentAge'].includes(fieldKey) && <p data-birth-year-for={fieldKey}>{birthYearLabel(conversion)}</p>}
       {format && <p>{format(conversion)}</p>}
-      {showAnnual && <p>연 {Math.round(Number(conversion) * 12).toLocaleString()}만원</p>}
       {hint && <p>{hint}</p>}
     </div>
-    {slider && <details className="mt-1"><summary className="text-[11px] text-slate-500 py-1">슬라이더로 빠르게 조정</summary><input type="range" min={Math.min(min, value)} max={Math.max(max, value)} step={step} value={value} aria-label={`${label} 빠른 조정`} onChange={e => { setError(''); onChange(Number(e.target.value)); }} className="w-full my-2" /></details>}
+    {edited && <div className="flex items-start justify-between gap-2 text-[13px] text-slate-600">
+      <details className="flex-1 min-w-0"><summary className="py-1 underline decoration-dotted">슬라이더</summary><input type="range" min={Math.min(min, value)} max={Math.max(max, value)} step={step} value={value} aria-label={`${label} 빠른 조정`} onChange={e => { setError(''); onChange(Number(e.target.value)); }} className="w-full my-2" /></details>
+      <button type="button" aria-label={`${label} 기본값 복원`} onClick={() => context.onReset(fieldKey)} className="shrink-0 px-2 -mr-2 -mt-2 underline decoration-dotted">↺ 기본값</button>
+    </div>}
   </div>;
 }
-// Compatibility alias keeps existing input panels and their conditional fields intact.
-export const Slider = NumericField;
-export function NumberInput({ label, value, onChange, suffix }) {
-  return <NumericField label={label} value={value ?? 0} onChange={onChange} unit={suffix} min={0} max={9999} integer slider={false} />;
-}
+
+const SALARY_MODES = [['gross-annual', '세전 연봉'], ['net-monthly', '세후 월급'], ['net-annual', '세후 연봉'], ['gross-monthly', '세전 월급']];
+// 저장값은 언제나 세후 연 소득이다. 세전·세후는 계획에 남고, 연봉·월급은 이 화면에서만 기억한다.
 export function SalaryInput({ name, netAnnual, basis, onChangeNet, onChangeBasis }) {
-  const [period, setPeriod] = useState('annual');
-  const annual = netToBasisAnnual(netAnnual, basis);
-  const isAnnual = period === 'annual';
-  return <div className="mb-4">
-    <div className="flex justify-between items-center text-xs mb-2">
-      <b>{name}</b>
-      <div role="group" aria-label={name+' 세전/세후 선택'}>
-        {[['gross','세전'],['net','세후']].map(([v,l])=><button type="button" key={v} aria-pressed={basis===v} onClick={()=>onChangeBasis(v)}
-          className={`px-3 py-2 border rounded ${basis===v?'bg-slate-900 text-white':''}`}>{l}</button>)}
-      </div>
-    </div>
-    <div className="flex gap-1 mb-2 text-xs" role="group" aria-label={name+' 소득 입력 주기'}>
-      <button type="button" aria-pressed={isAnnual} onClick={()=>setPeriod('annual')}
-        className={`border rounded px-3 py-1.5 ${isAnnual?'bg-slate-900 text-white':'bg-white text-slate-600'}`}>연봉 입력</button>
-      <button type="button" aria-pressed={!isAnnual} onClick={()=>setPeriod('monthly')}
-        className={`border rounded px-3 py-1.5 ${!isAnnual?'bg-slate-900 text-white':'bg-white text-slate-600'}`}>월급 입력</button>
-    </div>
-    {isAnnual
-      ? <NumericField key={'annual-'+basis} label={name+' 연봉'} value={Math.round(annual*100)/100}
-          onChange={v=>onChangeNet(basisAnnualToNet(v,basis))} max={1000000} unit="만원" slider={false} />
-      : <NumericField key={'monthly-'+basis} label={name+' 월급'} value={Math.round(annual/12*100)/100}
-          onChange={v=>onChangeNet(basisAnnualToNet(v*12,basis))} max={100000} unit="만/월" slider={false} />}
-    <p className="text-[11px] text-slate-500">세후 약 {fmt만원(netAnnual)}/년 · 월 {Math.round(netAnnual/12).toLocaleString()}만원{basis==='gross'?' (4대보험·본인 1인 공제 기준 추정)':''}</p>
-  </div>;
+  const [period, setPeriod] = useState(basis === 'net' ? 'monthly' : 'annual');
+  const mode = `${basis}-${period}`, annual = netToBasisAnnual(netAnnual, basis), months = period === 'annual' ? 1 : 12;
+  const choose = e => {
+    const [nextBasis, nextPeriod] = e.target.value.split('-');
+    setPeriod(nextPeriod);
+    if (nextBasis !== basis) onChangeBasis(nextBasis);
+  };
+  return <NumericField key={mode} label={`${name} 소득`} value={Math.round(annual / months * 100) / 100}
+    onChange={v => onChangeNet(basisAnnualToNet(v * months, basis))} max={months === 1 ? 1000000 : 100000} unit={months === 1 ? '만원' : '만/월'}
+    aside={<select aria-label={`${name} 소득 입력 방식`} value={mode} onChange={choose} className="border border-slate-300 rounded-md px-2 text-[13px] bg-white">
+      {SALARY_MODES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+    </select>}
+    hint={mode === 'net-monthly' ? '통장에 들어오는 금액입니다.' : `세후 월 약 ${Math.round(netAnnual / 12).toLocaleString()}만원으로 계산합니다.`} />;
 }

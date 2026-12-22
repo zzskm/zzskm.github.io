@@ -22,7 +22,7 @@ const EXPLORE_PRESETS = [
     ]
   },
   {
-    id: "savings", label: "근로기 절약 비교",
+    id: "savings", label: "지금부터 절약 비교",
     description: "지금부터 생활비를 월 30·60만 줄여 저축한다면?",
     workingOnly: true,
     generate: (base) => [
@@ -41,7 +41,7 @@ const EXPLORE_PRESETS = [
   },
 ];
 
-// 이미 은퇴했으면 퇴직 시점과 근로기 저축은 비교할 것이 없다
+// 이미 은퇴했으면 퇴직 시점과 일하는 동안의 저축은 비교할 것이 없다
 const availableExplorePresets = (input) => EXPLORE_PRESETS.filter(p => !p.workingOnly || !isAlreadyRetired(input));
 
 export { EXPLORE_PRESETS, availableExplorePresets };

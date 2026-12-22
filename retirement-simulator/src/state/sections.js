@@ -1,11 +1,9 @@
+// 묶음마다 '기본값으로'가 되돌리는 항목. 화면의 묶음(features/inputs/InputPanel.jsx)과 같아야 한다.
 export const SECTION_FIELDS = {
-  '프로필': ['currentAge','retireAge','selfLifeExpectancy','selfPensionStartAge'],
-  '가구': ['spouseEnabled','spouseCurrentAge','spouseRetireAge','spouseLifeExpectancy','children'],
-  '소득': ['selfCurrentSalary','selfSalaryBasis','spouseCurrentSalary','spouseSalaryBasis','selfNpInputMode','selfNpManualMonthly','selfNpAutoMode','selfNpYears','spouseNpInputMode','spouseNpManualMonthly','spouseNpAutoMode','spouseNpYears','spousePensionStartAge','postRetireSideIncome','salaryGrowthRate'],
-  '자산': ['savingsBalance','investmentBalance','monthlyAddSaving'],
-  '주거': ['housingMode','housePrice','hasMortgage','mortgageBalance','monthlyMortgagePayment','mortgageRate','deposit','monthlyRent','housingMaintenance'],
-  '생활비 (현재가치)': ['workingLivingCost','bridgeLivingCost','retirementLivingCost','lateLifeSpendingCut','childCostMultiplier','medicalCostMultiplier','careEnabled','careYears','careMonthlyCost'],
-  '노후 집 활용': ['downsizeEnabled','downsizeAge','downsizeRatio','homePensionEnabled','homePensionAge'],
-  '시장 가정': ['investmentReturnRate','savingsReturnRate','inflationRate','scenarioBandSpread','returnVolatility','houseInflationRate','stressTest','projectionStress'],
-  '세제·건보·의료': ['applyHealthInsurance','applyBasicPension','applyMedicalCost','includeSeveranceLumpSum','dcContributionEnabled','serviceYears'],
+  '나와 가족': ['currentAge','retireAge','spouseEnabled','spouseCurrentAge','spouseRetireAge','children','selfLifeExpectancy','spouseLifeExpectancy','childCostMultiplier'],
+  '버는 돈': ['selfCurrentSalary','selfSalaryBasis','spouseCurrentSalary','spouseSalaryBasis','selfNpInputMode','selfNpManualMonthly','selfNpAutoMode','selfNpYears','selfPensionStartAge','spouseNpInputMode','spouseNpManualMonthly','spouseNpAutoMode','spouseNpYears','spousePensionStartAge','applyBasicPension','salaryGrowthRate','postRetireSideIncome','includeSeveranceLumpSum','dcContributionEnabled','serviceYears'],
+  '쓰는 돈': ['workingLivingCost','bridgeLivingCost','retirementLivingCost','lateLifeSpendingCut','applyMedicalCost','medicalCostMultiplier','careEnabled','careYears','careMonthlyCost','applyHealthInsurance'],
+  '가진 돈': ['savingsBalance','investmentBalance','investmentReturnRate','savingsReturnRate','returnVolatility','monthlyAddSaving'],
+  '집과 대출': ['housingMode','housePrice','hasMortgage','mortgageBalance','monthlyMortgagePayment','mortgageRate','mortgagePriority','deposit','monthlyRent','housingMaintenance','houseInflationRate','allowAutoHousingConversion','downsizeEnabled','downsizeAge','downsizeRatio','homePensionEnabled','homePensionAge'],
+  '물가와 시장 충격': ['inflationRate','stressTest','projectionStress','scenarioBandSpread'],
 };

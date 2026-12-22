@@ -42,4 +42,27 @@ function useHoldRepeat(action, { initialDelay = 500, intervalMs = 80 } = {}) {
 }
 
 
-export { useDebugMode, useIsMobile, useHoldRepeat };
+// 버튼 아래 뜨는 메뉴: 바깥을 누르거나 Esc를 누르면 닫히고, 화면 양쪽으로 잘리지 않게 왼쪽 끝을 맞춘다
+function usePopover(width) {
+  const [open, setOpen] = useState(false);
+  const [left, setLeft] = useState(0);
+  const root = useRef(null), trigger = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = e => { if (!root.current?.contains(e.target)) setOpen(false); };
+    const escape = e => { if (e.key === "Escape") { setOpen(false); trigger.current?.focus(); } };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  const toggle = () => {
+    const shown = Math.min(width, window.innerWidth - 32);
+    setLeft(Math.min(0, window.innerWidth - 16 - shown - root.current.getBoundingClientRect().left));
+    setOpen(v => !v);
+  };
+  const run = action => () => { action(); setOpen(false); trigger.current?.focus(); };
+  return { open, left, root, trigger, toggle, run };
+}
+
+
+export { useDebugMode, useIsMobile, useHoldRepeat, usePopover };

@@ -4,8 +4,8 @@ import {readWizardDraft,saveWizardDraft,removeWizardDraft,wizardErrors,applyWiza
 import {KR_DEFAULTS} from '../../src/model/defaults.js';
 const store=()=>{const data={};return {getItem:k=>data[k]??null,setItem:(k,v)=>{data[k]=v;},removeItem:k=>{delete data[k];}};};
 test('wizard interruption resumes draft and step for the correct scenario',()=>{
- const storage=store();const d={step:3,input:KR_DEFAULTS,changed:['retireAge']};
- assert.ok(saveWizardDraft('a',d,storage));assert.equal(readWizardDraft('a',storage).step,3);assert.equal(readWizardDraft('b',storage),null);removeWizardDraft('a',storage);assert.equal(readWizardDraft('a',storage),null);
+ const storage=store();const d={step:2,input:KR_DEFAULTS,changed:['retireAge']};
+ assert.ok(saveWizardDraft('a',d,storage));assert.equal(readWizardDraft('a',storage).step,2);assert.equal(readWizardDraft('b',storage),null);removeWizardDraft('a',storage);assert.equal(readWizardDraft('a',storage),null);
 });
 test('selective wizard merge retains unrelated and excluded settings',()=>{
  const base={...KR_DEFAULTS,investmentReturnRate:4.2};
@@ -15,7 +15,17 @@ test('selective wizard merge retains unrelated and excluded settings',()=>{
 test('wizard validation blocks invalid household and ages',()=>{
  for(const retireAge of [24,76,60.5])assert.ok(wizardErrors({...KR_DEFAULTS,retireAge},0).retireAge);
  assert.deepEqual(wizardErrors({...KR_DEFAULTS,retireAge:30},0),{}); // already retired
- assert.ok(wizardErrors({...KR_DEFAULTS,spouseRetireAge:20},1).spouseRetireAge);
- assert.ok(wizardErrors({...KR_DEFAULTS,housingMode:'jeonse',deposit:0},3).deposit);
+ assert.ok(wizardErrors({...KR_DEFAULTS,spouseRetireAge:20},0).spouseRetireAge);
+ assert.ok(wizardErrors({...KR_DEFAULTS,housingMode:'jeonse',deposit:0},2).deposit);
  assert.deepEqual(wizardErrors(KR_DEFAULTS,0),{});
+});
+test('a draft from the five-step setup opens at the step that now holds the same questions',()=>{
+ for(const [before,after] of [[0,0],[1,0],[2,1],[3,2],[4,2]]){
+  const storage=store();storage.setItem('retirement-sim-wizard-draft:a',JSON.stringify({version:1,step:before,input:KR_DEFAULTS,changed:['retireAge']}));
+  assert.equal(readWizardDraft('a',storage).step,after);assert.deepEqual(readWizardDraft('a',storage).changed,['retireAge']);
+ }
+ const storage=store();
+ for(const bad of [{version:1,step:5},{version:2,step:3},{version:3,step:0},{version:2,step:-1}]){
+  storage.setItem('retirement-sim-wizard-draft:a',JSON.stringify({input:KR_DEFAULTS,changed:[],...bad}));assert.equal(readWizardDraft('a',storage),null);
+ }
 });
