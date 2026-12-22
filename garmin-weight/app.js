@@ -188,14 +188,14 @@
       let subText = '';
       if (checkpointKg !== null && Number.isFinite(progressKg) && target !== null && checkpointKg > target) {
         if (progressKg > checkpointKg) {
-          subText = `1차까지 ${(progressKg - checkpointKg).toFixed(1)}`;
+          subText = `중간까지 ${(progressKg - checkpointKg).toFixed(1)}`;
         } else if (Number.isFinite(remaining) && remaining > 0) {
-          subText = '1차 달성';
+          subText = '중간 목표 달성';
         } else if (extendedTargetKg !== null) {
-          subText = `2차 ${fmtKgBare(extendedTargetKg)} 검토`;
+          subText = '다음 목표 검토';
         }
       } else if (Number.isFinite(remaining) && remaining <= 0 && extendedTargetKg !== null) {
-        subText = `2차 ${fmtKgBare(extendedTargetKg)} 검토`;
+        subText = '다음 목표 검토';
       }
       setText('toTargetSub', subText);
     }
@@ -206,11 +206,11 @@
     {
       const etaDate = s.goal?.etaDate ? fmtDateShort(s.goal.etaDate, referenceDate()) : null;
       const parts = [etaDate, etaDate ? fmtEtaRange(s.goal) : null];
-      if (longRangeCaveat && ['date', 'beyond'].includes(s.goal?.etaStatus)) parts.push('장기 추정');
+      if (longRangeCaveat && ['date', 'beyond'].includes(s.goal?.etaStatus)) parts.push('장기 참고용');
       const slowBasis = Boolean(rolling.lossRateDetail?.longRangeApplied);
       const etaStatus = s.goal?.etaStatus;
       const againstWeeklyChange = ['date', 'beyond'].includes(etaStatus) && Number.isFinite(weeklyChange) && weeklyChange <= 0;
-      if (slowBasis && (etaStatus === 'no_loss' || againstWeeklyChange)) parts.push('장기 추세 기준');
+      if (slowBasis && (etaStatus === 'no_loss' || againstWeeklyChange)) parts.push('4~8주 추세 기준');
       if (
         checkpointKg !== null
         && !s.goal?.checkpointReached
@@ -219,7 +219,7 @@
         && s.goal.checkpointEtaDays > 0
         && (etaStatus === 'beyond' || (Number.isFinite(s.goal?.etaDays) && s.goal.etaDays > 90))
       ) {
-        parts.push(`1차 ${fmtEta({ etaStatus: 'date', etaDays: s.goal.checkpointEtaDays })}`);
+        parts.push(`중간 목표 ${fmtEta({ etaStatus: 'date', etaDays: s.goal.checkpointEtaDays })}`);
       }
       const etaText = parts.filter(Boolean).join(' · ');
       setText('etaSub', etaText);
@@ -250,8 +250,8 @@
     if (badge) {
       badge.textContent = !hasData ? '기록 없음'
         : trendDir === 'losing' ? '감량 중'
-        : trendDir === 'gaining' ? '증량 중'
-        : trendDir === 'warming_up' ? '추세 판단 중'
+        : trendDir === 'gaining' ? '체중 증가 중'
+        : trendDir === 'warming_up' ? '추세 파악 중'
         : '유지';
       badge.className = `status-badge status-badge--${
         !hasData ? 'neutral'
@@ -262,10 +262,10 @@
     }
     if (reason) {
       reason.textContent = !hasData ? '체중 기록이 아직 없습니다'
-        : confidenceLevel === 'low' ? '신뢰도 낮음 · 참고용' : '';
+        : confidenceLevel === 'low' ? '예상 신뢰도 낮음(참고용)' : '';
     }
 
-    // 목표 진행률 바 (transform: scaleX 전용) + 1차 체크포인트 핀
+    // 목표 진행률 바 (transform: scaleX 전용) + 중간 목표 핀
     const fillNode = el('heroProgressFill');
     const barNode = el('heroProgressBar');
     const wrapNode = el('heroProgressWrap');
@@ -290,7 +290,7 @@
           const pinPct = Math.max(8, Math.min(92, ((startVal - checkpointKg) / totalKg) * 100));
           pinNode.style.left = `${pinPct.toFixed(2)}%`;
           pinNode.dataset.reached = progressKg <= checkpointKg ? 'true' : 'false';
-          if (pinLabel) pinLabel.textContent = `1차 ${fmtKgBare(checkpointKg)}kg`;
+          if (pinLabel) pinLabel.textContent = `중간 목표 ${fmtKgBare(checkpointKg)}kg`;
         }
       }
     } else {
@@ -379,7 +379,7 @@
         tag.textContent = '측정 공백';
         tag.className = 'status-badge status-badge--guardrail';
       }
-      setText('insightHeadline', backendHeadline || `마지막 체중 측정 후 ${Math.round(daysSince)}일이 지났습니다.`);
+      setText('insightHeadline', backendHeadline || `마지막 측정 뒤 ${Math.round(daysSince)}일이 지났습니다.`);
       setText('insightLines', backendExtra || '체중계 동기화 상태를 확인하고 다시 측정해 주세요.');
       renderMilestoneSteps([]);
       return;
@@ -397,12 +397,12 @@
     if (isWarnState) {
       card.hidden = false;
       if (tag) {
-        tag.textContent = backendState === 'gaining' ? '증량 주의' : '정체 구간';
+        tag.textContent = backendState === 'gaining' ? '체중 증가 주의' : '정체 구간';
         tag.className = 'status-badge status-badge--guardrail';
       }
       setText('insightHeadline', backendHeadline);
       const nextHint = milestone?.nextStep
-        ? `다음 마일스톤(${milestone.nextStep.label} · ${milestone.nextStep.weightKg.toFixed(1)} kg)까지 ${milestone.nextStep.remainKg.toFixed(1)} kg 남았습니다.`
+        ? `다음 단계 목표(${milestone.nextStep.label} · ${milestone.nextStep.weightKg.toFixed(1)} kg)까지 ${milestone.nextStep.remainKg.toFixed(1)} kg 남았습니다.`
         : '';
       setText('insightLines', [backendExtra, nextHint].filter(Boolean).join(' '));
       renderMilestoneSteps(milestone?.steps || []);
@@ -412,7 +412,7 @@
     if (milestone) {
       card.hidden = false;
       if (tag) {
-        tag.textContent = milestone.tag || (milestone.milestonePct > 0 ? `${milestone.milestonePct}% 달성` : '감량 인사이트');
+        tag.textContent = milestone.tag || (milestone.milestonePct > 0 ? `${milestone.milestonePct}% 달성` : '감량 요약');
         tag.className = 'status-badge status-badge--primary';
       }
       setText('insightHeadline', milestone.headline);
@@ -426,7 +426,7 @@
 
     card.hidden = !backendHeadline;
     if (tag) {
-      tag.textContent = '인사이트';
+      tag.textContent = '안내';
       tag.className = 'status-badge status-badge--primary';
     }
     setText('insightHeadline', backendHeadline);
@@ -445,18 +445,18 @@
     if (confEl) {
       const level = confidence.level || 'low';
       const score = confidence.score ?? '–';
-      const operating = diag.trend?.rateSource === 'cold_start_flat' ? '초기 평평 예측' : '비율 감쇠 EWMA';
-      confEl.textContent = `${confidence.label || '낮음'} · ${score}점 · ${operating}`;
+      const coldStart = diag.trend?.rateSource === 'cold_start_flat' ? ' · 초기라 지금 체중 유지로 예상' : '';
+      confEl.textContent = `${confidence.label || '낮음'} · 6점 만점에 ${score}점${coldStart}`;
       confEl.className = `model-strip-main model-strip-main--${level}`;
       const shadow = diag.selectedModel?.name;
-      if (shadow && shadow !== 'current') confEl.title = `섀도 후보 ${modelLabel(shadow)} — 참고용 비교이며 예측에는 쓰지 않습니다.`;
+      if (shadow && shadow !== 'current') confEl.title = `비교 후보: ${modelLabel(shadow)}. 비교만 하고 예상에는 쓰지 않습니다.`;
       else confEl.removeAttribute('title');
     }
 
     const diagHint = el('modelDiagHint');
     if (diagHint && confidence.label) {
       const mae14 = backtest['14d']?.status === 'ok' && Number.isFinite(backtest['14d'].maeKg)
-        ? ` · 14일 오차 ${backtest['14d'].maeKg.toFixed(2)} kg`
+        ? ` · 14일 예상 오차 ${backtest['14d'].maeKg.toFixed(2)} kg`
         : '';
       diagHint.textContent = `신뢰도 ${confidence.label}${mae14}`;
     }
@@ -482,8 +482,8 @@
     if (valEl) {
       const mae = backtest['14d'];
       const maeText = mae?.status === 'ok' && Number.isFinite(mae.maeKg)
-        ? `14일 MAE ${mae.maeKg.toFixed(2)} kg`
-        : '14일 표본 부족';
+        ? `14일 평균 오차 ${mae.maeKg.toFixed(2)} kg`
+        : '14일 비교 기록 부족';
       const covPct = Number.isFinite(quality.recentCoveragePct)
         ? ` · 측정 ${quality.recentCoveragePct.toFixed(0)}%`
         : '';
@@ -534,18 +534,18 @@
     if (Number.isFinite(active?.weeklyLossPct)) {
       const pct = active.weeklyLossPct;
       const mag = Math.abs(pct).toFixed(2);
-      paceText = Number(mag) === 0 ? '±0.00%/주' : `${pct > 0 ? '−' : '+'}${mag}%/주`;
+      paceText = Number(mag) === 0 ? '±0.00%' : `${pct > 0 ? '−' : '+'}${mag}%`;
     } else if (Number.isFinite(active?.effectiveWeeklyLossKg)) {
-      paceText = `${fmtWeekly(active.effectiveWeeklyLossKg)} kg/주`;
+      paceText = `${fmtWeekly(active.effectiveWeeklyLossKg)} kg`;
     }
     setText('forecastPace', paceText);
 
     const fallbackAssumptions = {
-      optimistic: '적극 반응 · 현재 감량 페이스 1.2배 (주 1.0% 상한)',
-      base: '현재 페이스 · 최근 가중 감량률 + 대사 적응 감쇠',
-      conservative: '완만·적응기 · 현재 감량 페이스의 0.55배',
+      optimistic: '최근 속도의 1.2배로 보되 주 1.0%를 넘지 않을 때',
+      base: '최근 속도가 이어질 때',
+      conservative: '지금의 절반쯤 속도로 줄 때',
     };
-    const assumption = active?.assumptionText || active?.description || fallbackAssumptions[state.scenario] || '현재 페이스 유지';
+    const assumption = active?.assumptionText || active?.description || fallbackAssumptions[state.scenario] || fallbackAssumptions.base;
     setText('scenarioAssumption', assumption);
   }
 
@@ -574,7 +574,7 @@
       if (fatBar) { fatBar.hidden = true; fatBar.style.flexGrow = '0'; }
       if (muscleBar) { muscleBar.hidden = true; muscleBar.style.flexGrow = '0'; }
       if (otherBar) { otherBar.hidden = true; otherBar.style.flexGrow = '0'; }
-      if (barWrap) barWrap.setAttribute('aria-label', '감량 구성 데이터 부족');
+      if (barWrap) barWrap.setAttribute('aria-label', '감량 구성을 계산할 기록이 부족합니다');
       if (legendHost) legendHost.replaceChildren();
       if (verdictEl) {
         verdictEl.textContent = breakdown.verdict;
@@ -598,7 +598,7 @@
     if (barWrap) {
       barWrap.setAttribute(
         'aria-label',
-        `총 감량 ${breakdown.totalLossKg.toFixed(1)} kg 중 지방 ${breakdown.fatSharePct.toFixed(0)}%, 근육 ${breakdown.muscleSharePct.toFixed(0)}%, 그 밖 ${breakdown.otherSharePct.toFixed(0)}%`,
+        `총 감량 ${breakdown.totalLossKg.toFixed(1)} kg 중 지방 ${breakdown.fatSharePct.toFixed(0)}%, 근육 ${breakdown.muscleSharePct.toFixed(0)}%, 기타 ${breakdown.otherSharePct.toFixed(0)}%`,
       );
     }
 
@@ -606,7 +606,7 @@
       const items = [
         { key: 'fat', label: '지방', kg: breakdown.fatLossKg, pct: breakdown.fatSharePct },
         { key: 'muscle', label: '근육', kg: breakdown.muscleLossKg, pct: breakdown.muscleSharePct },
-        { key: 'other', label: '그 밖', kg: breakdown.otherLossKg, pct: breakdown.otherSharePct },
+        { key: 'other', label: '기타', kg: breakdown.otherLossKg, pct: breakdown.otherSharePct },
       ];
       legendHost.replaceChildren(...items.map((item) => {
         const box = makeEl('div', `breakdown-item breakdown-item--${item.key}`);
@@ -708,7 +708,7 @@
     const lines = [];
     if (target !== null) lines.push({ value: target, label: `목표 ${target.toFixed(1)} kg`, dash: [5, 4], alpha: 1 });
     if (checkpoint !== null && (target === null || Math.abs(checkpoint - target) >= 0.5)) {
-      lines.push({ value: checkpoint, label: `1차 ${checkpoint.toFixed(1)} kg`, dash: [3, 4], alpha: 0.65, insideOnly: true });
+      lines.push({ value: checkpoint, label: `중간 ${checkpoint.toFixed(1)} kg`, dash: [3, 4], alpha: 0.65, insideOnly: true });
     }
     return lines;
   }
@@ -936,15 +936,16 @@
     const dateLabel = fmtDate(dayIso(chosen), referenceDate());
     const items = [];
     if (Number.isFinite(rec.actual)) {
-      items.push({ label: rec.limited ? '실측(일부 반영)' : '실측', value: `${fmtMeasured(rec.actual)} kg`, tone: rec.limited ? 'guard' : '' });
+      items.push({ label: '측정', value: `${fmtMeasured(rec.actual)} kg`, tone: rec.limited ? 'guard' : '' });
     }
     if (Number.isFinite(rec.ewma)) items.push({ label: '추세', value: `${rec.ewma.toFixed(1)} kg`, tone: 'primary' });
     if (Number.isFinite(rec.pred)) {
       const ci = Number.isFinite(rec.lower) && Number.isFinite(rec.upper)
         ? ` (${rec.lower.toFixed(1)}~${rec.upper.toFixed(1)})`
         : '';
-      items.push({ label: '예측', value: `${rec.pred.toFixed(1)} kg${ci}`, tone: 'primary' });
+      items.push({ label: '예상', value: `${rec.pred.toFixed(1)} kg${ci}`, tone: 'primary' });
     }
+    if (rec.limited) items.push({ label: '', value: '크게 벗어난 날', tone: 'guard' });
     renderReadoutBar('weightChartReadout', dateLabel, items);
   }
 
@@ -979,6 +980,8 @@
     const isWeekly = state.chartMode === 'weekly';
     const dailyLegend = el('weightDailyLegend');
     if (dailyLegend) dailyLegend.hidden = state.chartMode !== 'daily';
+    const limitedHelp = el('limitedHelp');
+    if (limitedHelp && state.chartMode !== 'daily') limitedHelp.hidden = true;
 
     // 보기마다 축·플러그인이 다르므로 보기가 바뀌면 차트를 새로 만든다(일별과 용량별은 축 종류가 같아 축으로는 구분할 수 없다).
     if (state.charts.weight && canvas.dataset.chartMode !== state.chartMode) {
@@ -1072,12 +1075,15 @@
     const daily = sliceByRange(dailyAll, state.range);
     const limitedDates = new Set(s.modelDiagnostics?.dataQuality?.limitedDates || []);
     const actual = toXY(daily).map((pt) => (limitedDates.has(dayIso(pt.x)) ? { ...pt, limited: true } : pt));
-    document.querySelectorAll('[data-legend="limited"]').forEach((item) => { item.hidden = !actual.some((pt) => pt.limited); });
+    // 크게 벗어난 날이 보이는 기간에 없으면 범례와 설명을 함께 숨긴다.
+    const hasLimited = actual.some((pt) => pt.limited);
+    document.querySelectorAll('[data-legend="limited"]').forEach((item) => { item.hidden = !hasLimited; });
+    if (limitedHelp) limitedHelp.hidden = !hasLimited;
     const ewma = toXY(sliceByRange(s.series?.ewma || [], state.range));
     const pastDays = daily.length ? dayNumber(daily[daily.length - 1].date) - dayNumber(daily[0].date) : NaN;
     const forecast = visibleForecast(s, pastDays);
     document.querySelectorAll('[data-legend="forecast"]').forEach((item) => {
-      item.textContent = forecast.weeks ? `예측 · ${forecast.weeks}주` : '예측';
+      item.textContent = forecast.weeks ? `예상 · ${forecast.weeks}주` : '예상';
     });
 
     const goalLines = chartGoalLines(s, cfg);
@@ -1125,7 +1131,7 @@
     const datasets = [
       ...ciBandDatasets(band, 4),
       {
-        label: '예측',
+        label: '예상',
         data: predLine.map((p) => ({ x: dayNumber(p.date), y: p.valueKg, lower: p.lower80, upper: p.upper80 })),
         borderColor: THEME.predict,
         borderWidth: 2,
@@ -1150,7 +1156,7 @@
         order: 1,
       },
       {
-        label: '실측',
+        label: '측정',
         data: actual,
         showLine: false,
         borderColor: THEME.actual,
@@ -1187,7 +1193,7 @@
 
     state.readoutData.weight = { mode: 'daily', byDay, days: sortedDays, defaultDay: latestPastDay };
     renderWeightReadoutAt(latestPastDay);
-    chart.canvas.setAttribute('aria-label', `일별 체중 추이 및 예측 차트, ${fmtRangeLabel(state.range)}`);
+    chart.canvas.setAttribute('aria-label', `일별 체중 추이와 예상 차트, ${fmtRangeLabel(state.range)}`);
     chart.update(updateMode);
   }
 
@@ -1758,7 +1764,7 @@
     const items = [];
     if (Number.isFinite(rec.muscleMassKg)) items.push({ label: '골격근', value: `${rec.muscleMassKg.toFixed(1)} kg`, tone: 'primary' });
     if (Number.isFinite(rec.bodyFatKg)) items.push({ label: '체지방', value: `${rec.bodyFatKg.toFixed(1)} kg`, tone: 'fat' });
-    if (rec.inbodyAnchor) items.push({ label: '', value: '인바디 실측', tone: 'primary' });
+    if (rec.inbodyAnchor) items.push({ label: '', value: '인바디 측정', tone: 'primary' });
     else if (rec.source === 'calibrated') items.push({ label: '', value: '인바디 보정', tone: 'neutral' });
     if (rec.estimated) items.push({ label: '', value: '추정', tone: 'guard' });
     renderReadoutBar('bodyCompReadout', fmtDate(rec.date, referenceDate()), items);
@@ -1929,12 +1935,13 @@
     const days = [...byDay.keys()].sort((a, b) => a - b);
     state.readoutData.bodyComp = { byDay, days };
     renderBodyCompReadoutAt(days[days.length - 1]);
-    const modeLabel = calibrated ? '인바디 보정 기준' : 'Garmin 원본 기준';
+    const modeLabel = calibrated ? '인바디 보정' : 'Garmin 그대로';
     chart.canvas.setAttribute('aria-label', `골격근량과 체지방량 변화 차트 (${modeLabel}), ${fmtRangeLabel(state.range)}`);
     chart.update(updateMode);
   }
 
   // ====================== CHART 3: 예상 체중 (시나리오) ======================
+  const SCENARIO_LABELS = { optimistic: '낙관', base: '기본', conservative: '신중' };
   function renderForecastReadoutAt(dayKey) {
     const info = state.readoutData.forecast;
     if (!info || !info.days.length) {
@@ -1948,7 +1955,7 @@
     if (Number.isFinite(rec.pred)) {
       items.push({ label: '예상', value: `${rec.pred.toFixed(1)} kg`, tone: 'primary' });
       if (Number.isFinite(rec.lower) && Number.isFinite(rec.upper) && rec.upper - rec.lower >= 0.05) {
-        items.push({ label: '80% 구간', value: `${rec.lower.toFixed(1)}~${rec.upper.toFixed(1)} kg` });
+        items.push({ label: '예상 범위(80%)', value: `${rec.lower.toFixed(1)}~${rec.upper.toFixed(1)} kg` });
       }
     } else if (Number.isFinite(rec.ewma)) {
       items.push({ label: '추세', value: `${rec.ewma.toFixed(1)} kg`, tone: 'primary' });
@@ -2058,7 +2065,7 @@
     const days = [...byDay.keys()].sort((a, b) => a - b);
     state.readoutData.forecast = { byDay, days };
     renderForecastReadoutAt(days[days.length - 1]);
-    chart.canvas.setAttribute('aria-label', `예상 체중 시나리오 차트, ${state.scenario}`);
+    chart.canvas.setAttribute('aria-label', `예상 체중 차트, ${SCENARIO_LABELS[state.scenario] || SCENARIO_LABELS.base}`);
     chart.update(updateMode);
   }
 
@@ -2166,7 +2173,7 @@
       });
     });
 
-    // 시나리오 헤더 토글(낙관·기준·보수) -> 즉시 반영
+    // 시나리오 헤더 토글(낙관·기본·신중) -> 즉시 반영
     document.querySelectorAll('.scenario[data-scenario]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.scenario = btn.dataset.scenario;
@@ -2235,12 +2242,12 @@
     const lowCoverage = cov && cov.last30Pct < 70;
     const syncText = syncAgeHours != null
       ? syncAt.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-      : '데이터 로드됨';
+      : '불러옴';
     const notes = [];
-    if (offlineCopy) notes.push('새 요약을 받지 못해 이 기기에 저장된 마지막 요약을 보여 줍니다.');
-    if (syncLate) notes.push(`마지막 수집 성공 후 ${Math.floor(syncAgeHours)}시간이 지났습니다.`);
-    if (failedItems.length) notes.push(`일부 항목 수집 실패: ${failedItems.join(', ')} (${failedEndpoints.join(', ')})`);
-    if (stale) notes.push(`마지막 체중 측정 후 ${Math.round(daysSince)}일째 새 측정이 없습니다.`);
+    if (offlineCopy) notes.push('최신 기록을 불러오지 못해 이 기기에 저장된 마지막 내용을 보여 줍니다.');
+    if (syncLate) notes.push(`마지막 동기화 뒤 ${Math.floor(syncAgeHours)}시간이 지났습니다.`);
+    if (failedItems.length) notes.push(`일부 항목을 받지 못했습니다: ${failedItems.join(', ')} (${failedEndpoints.join(', ')})`);
+    if (stale) notes.push(`마지막 측정 뒤 ${Math.round(daysSince)}일째 새 측정이 없습니다.`);
 
     const otherWarn = Boolean(syncLate || stale || offlineCopy || failedItems.length);
     renderSyncPill({
@@ -2248,8 +2255,8 @@
       text: syncText,
       cov: cov ? ` · 측정 ${cov.last30Measured}/${cov.last30Total}일` : '',
       covWarn: Boolean(lowCoverage && !otherWarn),
-      extra: (offlineCopy ? ' · 오프라인 사본' : '')
-        + (syncLate ? ` · ${Math.floor(syncAgeHours)}시간째 수집 없음` : '')
+      extra: (offlineCopy ? ' · 저장된 기록 표시 중' : '')
+        + (syncLate ? ` · ${Math.floor(syncAgeHours)}시간째 동기화 안 됨` : '')
         + (failedItems.length ? ` · 일부 실패(${failedItems.join(', ')})` : '')
         + (stale ? ` · 마지막 측정 ${Math.round(daysSince)}일 전` : ''),
       warn: Boolean(otherWarn || lowCoverage),
@@ -2306,9 +2313,9 @@
       const [ok] = await Promise.all([chartLibrary(), doseSettled]);
       if (request !== chartRequest) return;
       if (!ok) {
-        setNotice('chartNotice', '차트 라이브러리를 불러오지 못했습니다. 숫자는 최신입니다.');
-        setNotice('bodyCompNotice', '차트 라이브러리를 불러오지 못했습니다.');
-        setNotice('forecastChartNotice', '차트 라이브러리를 불러오지 못했습니다.');
+        setNotice('chartNotice', '차트를 불러오지 못했습니다. 숫자는 최신입니다.');
+        setNotice('bodyCompNotice', '차트를 불러오지 못했습니다.');
+        setNotice('forecastChartNotice', '차트를 불러오지 못했습니다.');
         appRoot.dataset.chart = 'unavailable';
         return;
       }
@@ -2337,9 +2344,11 @@
     const skip = 'button, svg, #privateBrief, #inbodyPanel, #privateLog';
     const nodes = [...appRoot.querySelectorAll('.topbar, .topbar *, main, main *, .foot, .foot *')].filter((node) => !node.closest(skip));
     const isValue = (name) => /^(aria-|data-)|^(title|style|class|hidden)$/.test(name);
+    // 차트 아래 설명은 펼친 것도 접는다. 다른 접는 칸은 고른 버튼처럼 둔다.
+    const isHelpValue = (name) => name === 'open' || isValue(name);
     return nodes.map((node) => {
       // 캔버스의 크기와 표식은 Chart.js와 bindChartScrub의 것이다. 설명만 되돌린다.
-      const owns = node.tagName === 'CANVAS' ? (name) => name === 'aria-label' : isValue;
+      const owns = node.tagName === 'CANVAS' ? (name) => name === 'aria-label' : node.id === 'limitedHelp' ? isHelpValue : isValue;
       return {
         node,
         owns,
@@ -2477,7 +2486,7 @@
     const status = /\((\d{3})\)/.exec(String(err?.message || ''))?.[1];
     if (status) return `서버 응답 ${status}`;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return '오프라인';
-    if (err instanceof SyntaxError) return '자료 형식 오류';
+    if (err instanceof SyntaxError) return '기록 형식 오류';
     return '네트워크 오류';
   }
 
@@ -2548,10 +2557,10 @@
         const badge = el('statusBadge');
         if (badge) { badge.textContent = '불러오지 못함'; badge.className = 'status-badge status-badge--guardrail'; }
         setText('statusReason', `${why} · 다시 불러오기를 눌러 주세요`);
-        renderSyncPill({ text: '로드 실패', warn: true });
-        setText('statusLine', `데이터를 불러오지 못했습니다(${why}).`);
+        renderSyncPill({ text: '불러오기 실패', warn: true });
+        setText('statusLine', `기록을 불러오지 못했습니다(${why}).`);
       } else {
-        renderSyncPill({ text: `새로고침 실패(${why}) · 이전 자료 표시 중`, warn: true });
+        renderSyncPill({ text: `새로고침 실패(${why}) · 이전 기록 표시 중`, warn: true });
       }
       console.error('[garmin-weight load]', err);
     } finally {

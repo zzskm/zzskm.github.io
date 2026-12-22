@@ -122,19 +122,19 @@ def build_smart_scenarios(
         # 구체적 세션 기반 시나리오
         opt_extra = round(avg_session_kcal * 2, 0)        # +주2회
         con_extra = -round(avg_session_kcal * 2, 0)       # −주2회
-        opt_desc = f"주2회 추가 운동 (회당 ~{round(avg_session_kcal)}kcal) 가정"
-        con_desc = f"주2회 운동 누락 (회당 ~{round(avg_session_kcal)}kcal) 가정"
+        opt_desc = f"운동을 주 2회 더 할 때 (1회 약 {round(avg_session_kcal)}kcal)"
+        con_desc = f"운동을 주 2회 덜 할 때 (1회 약 {round(avg_session_kcal)}kcal)"
     else:
         # fallback: legacy pct 기반
         opt_extra = recent7_avg_kcal * opt_pct * 7
         con_extra = recent7_avg_kcal * con_pct * 7
-        opt_desc = f"하루 활동량 +{opt_pct*100:.0f}% 가정"
-        con_desc = f"하루 활동량 {con_pct*100:.0f}% 가정"
+        opt_desc = f"하루 활동량이 지금보다 +{opt_pct*100:.0f}%일 때"
+        con_desc = f"하루 활동량이 지금보다 {con_pct*100:.0f}%일 때"
 
     return {
         "optimistic": _scenario("낙관", opt_extra, opt_desc),
-        "base": _scenario("기준", 0.0, "현재 운동량 유지 기준 예측"),
-        "conservative": _scenario("보수적", con_extra, con_desc),
+        "base": _scenario("기본", 0.0, "지금 운동량이 이어질 때"),
+        "conservative": _scenario("신중", con_extra, con_desc),
     }
 
 
@@ -145,11 +145,11 @@ def build_pace_scenarios(
     *,
     warming_up: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """감량 페이스 기반 3개 시나리오(낙관 · 기준 · 보수).
+    """감량 페이스 기반 3개 시나리오(낙관 · 기본 · 신중).
 
     - 낙관(적극 반응): 현재 감량률의 1.2배, 주당 체중 1.0%(0.01) 건강 상한 캡 적용
-    - 기준(현재 페이스): 최근 2~3주 가중 감량률 + 기본 감쇠 γ
-    - 보수(완만·적응기): 현재 감량률의 0.55배 (정체기·용량 적응 반영)
+    - 기본(현재 페이스): 최근 2~3주 가중 감량률 + 기본 감쇠 γ
+    - 신중(완만·적응기): 현재 감량률의 0.55배 (정체기·용량 적응 반영)
     """
     gamma = clamp_damping_gamma(gamma)
     r = float(weekly_loss_ratio or 0.0)
@@ -172,11 +172,11 @@ def build_pace_scenarios(
         }
 
     if warming_up:
-        msg = "초기 추세 판단 중 — 현재 추세 체중 유지 가정"
+        msg = "초기 추세를 파악하는 중입니다. 지금 추세 체중이 유지된다고 보고 계산합니다."
         return {
             "optimistic": _item("낙관", 0.0, 1.2, msg),
-            "base": _item("기준", 0.0, 1.0, msg),
-            "conservative": _item("보수", 0.0, 0.55, msg),
+            "base": _item("기본", 0.0, 1.0, msg),
+            "conservative": _item("신중", 0.0, 0.55, msg),
         }
 
     if r > 0:
@@ -185,30 +185,30 @@ def build_pace_scenarios(
         r_opt = min(r_opt_raw, MAX_HEALTHY_WEEKLY_LOSS_PCT)
         r_con = r * 0.55
         if capped:
-            opt_text = f"현재 감량률의 1.2배 (주당 체중 1.0% 상한 · 주 {r_opt * 100:.2f}%)"
+            opt_text = f"최근 속도의 1.2배로 보되 주 1.0%를 넘지 않을 때 (주 {r_opt * 100:.2f}%)"
         else:
-            opt_text = f"현재 감량률의 1.2배 (주 {r_opt * 100:.2f}% · 감쇠 γ={gamma:.2f})"
-        base_text = f"최근 가중 감량률 유지 (주 {r * 100:.2f}% · 감쇠 γ={gamma:.2f})"
-        con_text = f"정체기·적응기 반영 0.55배 (주 {r_con * 100:.2f}% · 감쇠 γ={gamma:.2f})"
+            opt_text = f"지금보다 1.2배 빠르게 줄 때 (주 {r_opt * 100:.2f}%)"
+        base_text = f"최근 속도가 이어질 때 (주 {r * 100:.2f}%)"
+        con_text = f"지금의 절반쯤 속도로 줄 때 (주 {r_con * 100:.2f}%)"
         return {
             "optimistic": _item("낙관", r_opt, 1.2, opt_text),
-            "base": _item("기준", r, 1.0, base_text),
-            "conservative": _item("보수", r_con, 0.55, con_text),
+            "base": _item("기본", r, 1.0, base_text),
+            "conservative": _item("신중", r_con, 0.55, con_text),
         }
 
     if r < 0:
         r_con = r * 1.2
         return {
-            "optimistic": _item("낙관", 0.0, 0.0, "증량 멈춤·현재 체중 유지 전환 가정 (주 0.00%)"),
-            "base": _item("기준", r, 1.0, f"최근 증량 추세 유지 (주 +{abs(r) * 100:.2f}% · 감쇠 γ={gamma:.2f})"),
-            "conservative": _item("보수", r_con, 1.2, f"증량 추세 지속 가정 (주 +{abs(r_con) * 100:.2f}% · 감쇠 γ={gamma:.2f})"),
+            "optimistic": _item("낙관", 0.0, 0.0, "증가가 멈추고 지금 체중을 유지할 때 (주 0.00%)"),
+            "base": _item("기본", r, 1.0, f"최근 증가 속도가 이어질 때 (주 +{abs(r) * 100:.2f}%)"),
+            "conservative": _item("신중", r_con, 1.2, f"지금보다 1.2배 빠르게 늘 때 (주 +{abs(r_con) * 100:.2f}%)"),
         }
 
     r_opt = 0.0025
     return {
-        "optimistic": _item("낙관", r_opt, None, f"완만 감량 전환 가정 (주 {r_opt * 100:.2f}% · 감쇠 γ={gamma:.2f})"),
-        "base": _item("기준", 0.0, 1.0, "현재 체중 유지 가정 (주 0.00%)"),
-        "conservative": _item("보수", 0.0, 0.55, "정체 지속 가정 (주 0.00%)"),
+        "optimistic": _item("낙관", r_opt, None, f"다시 천천히 줄기 시작할 때 (주 {r_opt * 100:.2f}%)"),
+        "base": _item("기본", 0.0, 1.0, "지금 체중을 유지할 때 (주 0.00%)"),
+        "conservative": _item("신중", 0.0, 0.55, "정체가 이어질 때 (주 0.00%)"),
     }
 
 
@@ -335,7 +335,7 @@ def compute_calibration(
             "exerciseEfficiency": None,
             "samples": n,
             "windowDays": window,
-            "interpretation": f"표본 부족 ({n}/{min_samples}일) — 보정 비활성",
+            "interpretation": f"운동 기록이 부족해({n}/{min_samples}일) 보정하지 않습니다.",
         }
 
     avg_kcal = sum(kcal_vals) / len(kcal_vals)
@@ -352,11 +352,11 @@ def compute_calibration(
     efficiency = max(0.3, min(1.5, raw_ratio))
     pct = round(efficiency * 100)
     if efficiency >= 1.1:
-        msg = f"운동 효과가 기대보다 큽니다 ({pct}%) — 식이 통제도 기여 중."
+        msg = f"운동 효과가 기대보다 큽니다({pct}%). 식사 조절도 도움이 되고 있을 수 있습니다."
     elif efficiency >= 0.85:
-        msg = f"운동 효과가 기대치와 비슷합니다 ({pct}%)."
+        msg = f"운동 효과가 기대와 비슷합니다({pct}%)."
     else:
-        msg = f"운동 효과의 {pct}%만 실제 감량으로 이어졌습니다 — NEAT 감소·보상 섭취 가능성."
+        msg = f"운동 효과의 {pct}%만 실제 감량으로 이어졌습니다. 평소 움직임이 줄었거나 운동 뒤 더 먹었을 수 있습니다."
 
     return {
         "exerciseEfficiency": round(efficiency, 3),
@@ -1078,14 +1078,14 @@ def classify_prediction_confidence(
     score = coverage_points(coverage_pct, measured_days)
     reasons = []
     if coverage_pct < 65:
-        reasons.append("최근 측정률이 낮음")
+        reasons.append("최근에 잰 날이 적음")
     if measured_days < FULL_COVERAGE_DAYS:
-        reasons.append("최근 측정일 수 부족")
+        reasons.append(f"최근 30일 중 잰 날이 {FULL_COVERAGE_DAYS}일 미만")
 
     if std_residual is not None and std_residual <= 0.45:
         score += 1
     elif std_residual is not None and std_residual > 0.7:
-        reasons.append("일별 체중 변동이 큼")
+        reasons.append("하루하루 체중 출렁임이 큼")
 
     bt14 = backtests.get("14d") or {}
     if bt14.get("status") == "ok" and bt14.get("maeKg") is not None:
@@ -1094,9 +1094,9 @@ def classify_prediction_confidence(
         elif bt14["maeKg"] <= 0.7:
             score += 1
         else:
-            reasons.append("14일 예측 오차가 큼")
+            reasons.append("14일 예상 오차가 큼")
     else:
-        reasons.append("14일 백테스트 표본 부족")
+        reasons.append("14일 예상을 과거와 비교할 기록이 부족")
 
     if score >= 5:
         level, label = "high", "높음"
@@ -1108,7 +1108,7 @@ def classify_prediction_confidence(
     if warming_up is not None:
         points, required = warming_up
         level, label = "low", "낮음"
-        reasons.insert(0, f"추세 판단 중 ({points}/{required}일)")
+        reasons.insert(0, f"추세 파악 중 ({points}/{required}일)")
 
     return {
         "level": level,
@@ -1156,7 +1156,7 @@ def _is_flat_window(points: list[dict[str, Any]], ewma_map: dict[str, float | No
 
     양 끝만 보면 창 안에서 내려갔다 올라온 V자(또는 그 반대)도 평평이 된다(재검토 MD1). 그런 창은 최근 기울기가 0이 아니다.
     두 번째 조건은 추세 배지가 '유지'가 되는 조건과 같은 값이다(compute_weekly_loss_rate의 windowSlopes['7d']와
-    model_trend_exposure의 임계값). 그래서 "N일째 평평" 문구와 "감량 중"·"증량 중" 배지가 함께 나오지 않는다.
+    model_trend_exposure의 임계값). 그래서 "N일째 변화가 거의 없다"는 문구와 "감량 중"·"체중 증가 중" 배지가 함께 나오지 않는다.
     """
     change = _weekly_change(points)
     if change is None or abs(change) >= threshold_kg_per_week:
@@ -1286,7 +1286,7 @@ def build_insight(
     if ewma_kg is not None and current_kg is not None:
         diff = round(current_kg - ewma_kg, 2)
         if abs(diff) >= 0.3:
-            direction = "수분 증가로 일시적 상승" if diff > 0 else "수분 감소로 일시적 하락"
+            direction = "수분이 늘어 일시적으로 올랐을" if diff > 0 else "수분이 줄어 일시적으로 내렸을"
             if weight_date is not None and weight_date == latest_date:
                 when = "오늘"
             elif weight_date is not None:
@@ -1294,22 +1294,22 @@ def build_insight(
                 when = f"최근 측정({measured.month}/{measured.day})"
             else:
                 when = "최근 측정"
-            lines.append(f"{when} {current_kg}kg이지만 추세는 {ewma_kg}kg, {direction}일 수 있어요.")
+            lines.append(f"{when} {current_kg}kg이지만 추세는 {ewma_kg}kg입니다. {direction} 수 있습니다.")
 
     state = (trend or {}).get("state")
     days = (plateau or {}).get("durationDays", 0)
     remaining = f" 목표까지 {remaining_kg:.1f}kg 남았습니다." if remaining_kg is not None and remaining_kg > 0 else ""
     if state == "plateau_after_loss":
-        flat = f"마지막 측정까지 {days}일 동안 추세가 평평했습니다" if stale else f"{days}일째 추세가 평평합니다"
+        flat = f"마지막 측정까지 {days}일 동안 추세에 변화가 거의 없었습니다" if stale else f"{days}일째 추세에 변화가 거의 없습니다"
         lines.append(
             f"앞서 {trend['priorLossKg']:.1f}kg 줄어든 뒤 {flat}. "
-            "감량 뒤 몸이 적응하는 흔한 구간일 수 있어요. 운동량이나 식단을 조금 바꿔 보세요."
+            "감량 뒤 몸이 적응하는 흔한 시기일 수 있습니다. 운동량이나 식단을 조금 바꿔 보세요."
         )
     elif state == "plateau_no_loss":
         if stale:
-            lines.append(f"마지막 측정까지 {days}일 동안 체중 추세가 평평했습니다.{remaining}")
+            lines.append(f"마지막 측정까지 {days}일 동안 체중 추세에 변화가 거의 없었습니다.{remaining}")
         else:
-            lines.append(f"{days}일째 체중 추세가 평평합니다.{remaining}")
+            lines.append(f"{days}일째 체중 추세에 변화가 거의 없습니다.{remaining}")
     elif state == "gaining":
         rate = abs(weekly_loss_rate) if weekly_loss_rate is not None else None
         pace = f"주 {rate:.2f}kg씩 " if rate is not None else ""
@@ -1335,8 +1335,8 @@ def build_insight(
 
     if stale and weight_date is not None:
         measured = date.fromisoformat(weight_date)
-        lines.insert(0, f"마지막 체중 측정({measured.month}/{measured.day}) 뒤 {days_since}일이 지났습니다. "
-                        "새 측정이 들어올 때까지 추세는 그날 값에 머뭅니다.")
+        lines.insert(0, f"마지막 측정({measured.month}/{measured.day}) 뒤 {days_since}일이 지났습니다. "
+                        "새로 재기 전까지 추세는 그날 값에 머뭅니다.")
     return {"headline": lines[0] if lines else None, "lines": lines, "state": state, "stale": stale}
 
 

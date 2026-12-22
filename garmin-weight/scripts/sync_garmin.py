@@ -1435,7 +1435,7 @@ def _empty_summary(config: dict[str, Any], detail: bool) -> dict[str, Any]:
         },
         "modelDiagnostics": {
             "model": MODEL_NAME if features["ratioDampingForecast"] else LEGACY_MODEL_NAME,
-            "confidence": {"level": "low", "label": "낮음", "score": 0, "reasons": ["데이터 없음"]},
+            "confidence": {"level": "low", "label": "낮음", "score": 0, "reasons": ["기록 없음"]},
             "coverage": {"measuredDays": 0, "totalDays": 0, "pct": 0},
             "dataQuality": data_quality,
             "trend": trend,
@@ -1746,7 +1746,7 @@ def build_summary(rows: list[dict[str, Any]], config: dict[str, Any], detail: bo
             ratio_damping=use_ratio_damping, gamma=damping_gamma,
         )
         if warming_up and eta_status == "no_loss":
-            # 감량률을 아직 정할 수 없는 초기다. "감량 추세 아님"이 아니라 모르는 것이다(배지는 "추세 판단 중").
+            # 감량률을 아직 정할 수 없는 초기다. "감량 추세 아님"이 아니라 모르는 것이다(배지는 "추세 파악 중").
             eta_status = "unknown"
     eta_date = (date.fromisoformat(latest_date) + timedelta(days=eta_days)).isoformat() if eta_days is not None else None
 

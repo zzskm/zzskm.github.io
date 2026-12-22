@@ -15,10 +15,16 @@
   function longRangeCaveat(summary) {
     const longRange = summary?.modelDiagnostics?.longRange;
     if (!longRange || longRange.status === 'ok' || !hasWeights(summary)) return null;
-    if (longRange.status === 'worse_than_flat' && isFiniteNumber(longRange.maeKg) && isFiniteNumber(longRange.flatMaeKg)) {
-      return `3개월 값은 장기 추정입니다 · 84일 검증 오차 ${Number(longRange.maeKg).toFixed(2)} kg, 변화 없음 가정 ${Number(longRange.flatMaeKg).toFixed(2)} kg`;
+    return '3개월 뒤 예상은 참고로만 보세요.';
+  }
+
+  // 겉의 짧은 안내("참고로만 보세요")의 까닭. 상세 정보의 예상 오차에 적는다.
+  function longRangeReason(longRange) {
+    if (longRange?.status === 'worse_than_flat') {
+      return '과거 기록으로 84일 뒤를 맞혀 보니, 체중이 그대로라고 볼 때(변화 없음 가정)보다 오차가 컸습니다. 그래서 3개월 뒤 예상은 참고용입니다.';
     }
-    return '3개월 값은 장기 추정입니다 · 84일 검증 표본이 아직 모자랍니다';
+    if (longRange?.status === 'unverified') return '84일 뒤를 맞혀 볼 과거 기록이 아직 부족합니다. 그래서 3개월 뒤 예상은 참고용입니다.';
+    return '';
   }
 
   function readMae(backtest, horizon) {
@@ -77,9 +83,9 @@
       { label: modelLabel('current'), stats: diagnostics.backtest || {}, operational: true },
       hasLegacy && { label: modelLabel('legacy_target_decay'), stats: models.legacy_target_decay || {} },
       showShadow && {
-        label: `섀도 · ${modelLabel(shadow.name)}`,
+        label: `비교 후보 · ${modelLabel(shadow.name)}`,
         stats: models[shadow.name] || {},
-        note: shadow.passed ? '게이트 통과 · 예측에는 쓰지 않음' : '게이트 미통과',
+        note: shadow.passed ? '교체 기준 통과 · 예상에는 쓰지 않음' : '교체 기준 미달',
       },
       { label: modelLabel('kalman'), stats: models.kalman || {} },
       { label: modelLabel('ewma_flat'), stats: models.ewma_flat || {} },
@@ -95,7 +101,7 @@
     const head = table.createTHead().insertRow();
     const corner = document.createElement('th');
     corner.scope = 'col';
-    corner.textContent = '모델';
+    corner.textContent = '계산법';
     head.appendChild(corner);
     AUDIT_HORIZONS.forEach((h) => {
       const th = document.createElement('th');
@@ -103,7 +109,7 @@
       th.textContent = h.replace('d', '일');
       const n = document.createElement('span');
       n.className = 'audit-n';
-      n.textContent = `n=${Number.isFinite(counts[h]) ? counts[h] : '–'}`;
+      n.textContent = `${Number.isFinite(counts[h]) ? counts[h] : '–'}번`;
       th.appendChild(n);
       head.appendChild(th);
     });
@@ -132,15 +138,22 @@
 
     const label = document.createElement('p');
     label.className = 'audit-label';
-    label.textContent = '모델 검증 · 예측 오차(MAE, kg)';
+    label.textContent = '계산법별 평균 오차(kg)';
     const wrap = document.createElement('div');
     wrap.className = 'audit-table-wrap';
     wrap.appendChild(table);
     const verdict = document.createElement('p');
     verdict.className = 'audit-sub';
     const leader = diagnostics.selectedModel?.status === 'shadow_leader' ? modelLabel(diagnostics.selectedModel.name) : null;
-    verdict.textContent = `${leader ? `섀도 후보 ${leader}이(가) 게이트를 통과했지만` : '게이트를 통과한 섀도 후보가 없고'} 예측은 운영 모델로 계산합니다. 모든 모델을 같은 기준 시점(n)으로 비교했습니다.`;
+    verdict.textContent = `${leader ? `교체 기준을 넘은 후보(${leader})가 있지만` : '교체 기준을 넘은 후보가 없어'} 지금 계산법으로 예상합니다. `
+      + '모든 계산법으로 같은 날들의 7·14·28·84일 뒤를 맞혀 비교했습니다. ‘번’은 비교한 횟수입니다.';
     audit.replaceChildren(label, wrap, verdict);
+    // 매주 속도에 γ를 곱하는 계산법일 때만 그 뜻을 적는다(예전 목표 감쇠 모드는 방법이 다르다).
+    const gamma = summary?.rolling?.lossRateDetail?.dampingGamma;
+    if (String(diagnostics.model || '').includes('ratio_damping') && isFiniteNumber(gamma) && Number(gamma) < 1) {
+      const slower = Number(((1 - Number(gamma)) * 100).toFixed(1));
+      audit.append(node('p', 'audit-sub', `체중이 줄거나 느는 속도는 매주 ${slower}%씩 느려진다고 보고 예상합니다(감쇠 계수 γ=${Number(gamma).toFixed(2)}).`));
+    }
   }
 
   function renderPredictionGuard(summary) {
@@ -154,17 +167,17 @@
     if (!hasWeights(summary)) {
       guard.hidden = false;
       if (titleEl) titleEl.textContent = '기록 없음';
-      if (textEl) textEl.textContent = '체중을 재면 추세와 예측을 보여 줍니다.';
+      if (textEl) textEl.textContent = '체중을 재면 추세와 예상을 보여 줍니다.';
       if (noteEl) noteEl.textContent = '';
     } else if (isLowConfidence(summary)) {
       const diagnostics = summary?.modelDiagnostics || {};
       const reasons = (diagnostics.confidence?.reasons || []).filter(Boolean);
       guard.hidden = false;
-      if (titleEl) titleEl.textContent = '참고용 예측';
+      if (titleEl) titleEl.textContent = '참고용 예상';
       if (textEl) {
         textEl.textContent = reasons.length
           ? reasons.join(' · ')
-          : '최근 측정률이 낮아 예측 신뢰도가 낮습니다.';
+          : '최근에 잰 날이 적습니다. 예상은 참고로만 보세요.';
       }
       if (noteEl) {
         const score = diagnostics.confidence?.score ?? 0;
@@ -174,9 +187,9 @@
       }
     } else if (caveat) {
       guard.hidden = false;
-      if (titleEl) titleEl.textContent = '장기 추정';
+      if (titleEl) titleEl.textContent = '장기 참고용';
       if (textEl) textEl.textContent = caveat;
-      if (noteEl) noteEl.textContent = '12주 예측 참고용';
+      if (noteEl) noteEl.textContent = '';
     } else {
       guard.hidden = true;
     }
@@ -190,7 +203,7 @@
     return `${lossPct > 0 ? '−' : '+'}${magnitude}%`;
   }
 
-  const WEEK_STATE_LABELS = { fast: '빠름', ok: '적정', flat: '정체 수준', gain: '증가', unknown: '측정 부족' };
+  const WEEK_STATE_LABELS = { fast: '빠름', ok: '적정', flat: '변화 적음', gain: '증가', unknown: '측정 부족' };
   const TRACK_MIN = -0.5;
   const TRACK_MAX = 1.5;
   const trackPos = (lossPct) => ((Math.max(TRACK_MIN, Math.min(TRACK_MAX, lossPct)) - TRACK_MIN) / (TRACK_MAX - TRACK_MIN)) * 100;
@@ -262,7 +275,7 @@
     $('weeklyNote').replaceChildren(
       node('span', 'weekly-note-lead', lead),
       node('span', 'weekly-legend-swatch'),
-      document.createTextNode(` 색 띠는 주 ${WEEKLY_RULES.plateauPct}~${WEEKLY_RULES.fastPct}% 감량 구간, 세로선은 변화 없음입니다. `
+      document.createTextNode(` 색 띠는 주 ${WEEKLY_RULES.plateauPct}~${WEEKLY_RULES.fastPct}% 감량 구간, 세로선은 변화가 없는 자리입니다. `
         + `${WEEKLY_RULES.plateauPct}% 미만이 ${WEEKLY_RULES.plateauWeeks}주 이어지면 정체, ${WEEKLY_RULES.fastPct}%를 넘으면 빠름으로 봅니다.`),
     );
   }
@@ -295,7 +308,7 @@
         scaleBar('windows-bar-track', 'windows-bar-fill', (Math.abs(r.v) / maxAbs) * 100),
         node('span', 'windows-val', fmtWeekly(r.v)),
       ]));
-      detailTrend.replaceChildren(bars.length ? node('div', 'windows-bars', null, bars) : node('p', 'detail-note', '표본 부족'));
+      detailTrend.replaceChildren(bars.length ? node('div', 'windows-bars', null, bars) : node('p', 'detail-note', '기록 부족'));
     }
 
     const coverage = diagnostics.coverage || s.coverage || {};
@@ -303,14 +316,13 @@
     if (detailQuality) {
       const dq = diagnostics.dataQuality || {};
       const outliers = dq.outlierCandidates ?? 0;
-      const outlierLabel = isFiniteNumber(dq.outlierWindowDays) ? `이상치 · ${dq.outlierWindowDays}일` : '이상치';
-      const outlierHelp = '추세에서 0.8 kg 넘게 벗어나 추세에 일부만 반영한 측정 수입니다.';
+      const outlierLabel = isFiniteNumber(dq.outlierWindowDays) ? `크게 벗어난 날 · 최근 ${dq.outlierWindowDays}일` : '크게 벗어난 날';
       const coveragePct = dq.recentCoveragePct ?? (coverage.last30Pct ?? 0);
-      const outlierLevel = outliers <= 3 ? '낮음' : (outliers <= 8 ? '중간' : '높음');
+      const outlierLevel = outliers <= 3 ? '적음' : (outliers <= 8 ? '보통' : '많음');
       const coverageLevel = coveragePct >= 80 ? '좋음' : (coveragePct >= 50 ? '보통' : '부족');
       detailQuality.replaceChildren(node('div', 'quality-section', null, [
         node('div', 'quality-row', null, [
-          Object.assign(node('span', 'quality-row-label', outlierLabel), { title: outlierHelp }),
+          node('span', 'quality-row-label', outlierLabel),
           scaleBar('quality-bar-track', 'quality-bar-fill', outliers * 10),
           node('span', 'quality-val', `${outlierLevel}${outliers > 0 ? ` ${outliers}` : ''}`),
         ]),
@@ -319,6 +331,7 @@
           scaleBar('quality-bar-track', 'quality-bar-fill quality-bar-fill--accent', coveragePct),
           node('span', 'quality-val', `${coverageLevel} ${Number(coveragePct).toFixed(0)}%`),
         ]),
+        node('p', 'detail-note', '크게 벗어난 날은 추세와 0.8 kg 넘게 차이 난 날의 수입니다. 같은 방향으로 이어지면 세 번째부터는 세지 않습니다.'),
       ]));
     }
 
@@ -338,18 +351,20 @@
     if (detailMae) {
       const mae = (h) => {
         const bt = diagnostics.backtest?.[h];
-        return bt?.status === 'ok' ? `${Number(bt.maeKg).toFixed(2)} kg` : '표본 부족';
+        return bt?.status === 'ok' ? `${Number(bt.maeKg).toFixed(2)} kg` : '비교 기록 부족';
       };
       const ciHitRate = s.predictionCI?.hitRate || {};
-      const ci7 = Number.isFinite(ciHitRate['7d']) ? `${Math.round(Number(ciHitRate['7d']) * 100)}%` : '검증 대기';
+      const ci7 = Number.isFinite(ciHitRate['7d']) ? `${Math.round(Number(ciHitRate['7d']) * 100)}%` : '비교 대기';
       const longRange = diagnostics.longRange || {};
-      const flatMae = isFiniteNumber(longRange.flatMaeKg) ? ` · 변화 없음 ${Number(longRange.flatMaeKg).toFixed(2)} kg` : '';
+      const flatMae = isFiniteNumber(longRange.flatMaeKg) ? ` · 변화 없음 가정 ${Number(longRange.flatMaeKg).toFixed(2)} kg` : '';
       detailMae.replaceChildren(
-        detailRow('7일 예측 오차', mae('7d')),
-        detailRow('14일 예측 오차', mae('14d')),
-        detailRow('84일 예측 오차', `${mae('84d')}${diagnostics.backtest?.['84d']?.status === 'ok' ? flatMae : ''}`, longRange.status === 'worse_than_flat'),
-        detailRow('7일 신뢰구간 적중률', ci7, true),
+        detailRow('7일 예상 오차', mae('7d')),
+        detailRow('14일 예상 오차', mae('14d')),
+        detailRow('84일 예상 오차', `${mae('84d')}${diagnostics.backtest?.['84d']?.status === 'ok' ? flatMae : ''}`, longRange.status === 'worse_than_flat'),
+        detailRow('7일 예상 범위 적중률', ci7, true),
       );
+      const reason = hasWeights(s) ? longRangeReason(longRange) : '';
+      if (reason) detailMae.append(node('p', 'detail-note', reason));
     }
   }
 

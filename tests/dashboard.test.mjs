@@ -114,7 +114,7 @@ test('weightGoal computes checkpoint pin, BMI label, and next milestone', () => 
   assert.equal(g.checkpointReached, false);
   assert.equal(g.checkpointRemainingKg, 2.0);
   assert.ok(Math.abs(g.checkpointPinPct - (7 / 13) * 100) < 1e-6);
-  assert.deepEqual(g.nextMilestone, {label:'1차 목표',weightKg:78.0,remainKg:2.0});
+  assert.deepEqual(g.nextMilestone, {kind:'checkpoint',label:'중간 목표',weightKg:78.0,remainKg:2.0});
 
   // config이 없어도 summary.goal로 목표 체중을 안전하게 폴백한다.
   const fallback = M.weightGoal(s, null);

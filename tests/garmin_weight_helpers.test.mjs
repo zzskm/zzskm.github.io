@@ -249,7 +249,7 @@ test('milestoneInsight는 3/5/10/15/20% 마일스톤과 초기·유지 구간을
 
   const flat = plainOf(milestoneInsight(100, 100.2));
   assert.equal(flat.milestonePct, 0);
-  assert.equal(flat.headline, '시작 체중 근처에서 흐름을 기록 중이에요');
+  assert.equal(flat.headline, '시작 체중과 비슷합니다');
 });
 
 test('bodyCompositionBreakdown은 3단계 판정, 근육 비중 경보(muscleGuard), 0.5kg 미만 중립을 구분한다', () => {
@@ -272,7 +272,7 @@ test('bodyCompositionBreakdown은 3단계 판정, 근육 비중 경보(muscleGua
   assert.equal(good.tone, 'good');
   assert.equal(good.muscleGuard, false);
   assert.equal(good.hasEstimated, true);
-  assert.equal(good.verdict, '지방 위주로 잘 빠지고 있어요.');
+  assert.equal(good.verdict, '지방 위주로 잘 빠지고 있습니다.');
 
   // 2) 양호 구간 (60~74%): ok, muscleGuard=false
   const ok = plainOf(bodyCompositionBreakdown({
@@ -291,7 +291,7 @@ test('bodyCompositionBreakdown은 3단계 판정, 근육 비중 경보(muscleGua
   assert.equal(ok.muscleSharePct, 15);
   assert.equal(ok.tone, 'ok');
   assert.equal(ok.muscleGuard, false);
-  assert.equal(ok.verdict, '전반적으로 양호해요. 단백질·근력 운동을 챙겨주세요.');
+  assert.equal(ok.verdict, '전반적으로 좋습니다. 단백질과 근력 운동을 챙겨 주세요.');
 
   // 3) 근육 감량 비중 > 25%: warn, muscleGuard=true
   const highMuscleLoss = plainOf(bodyCompositionBreakdown({
@@ -308,7 +308,7 @@ test('bodyCompositionBreakdown은 3단계 판정, 근육 비중 경보(muscleGua
   assert.equal(highMuscleLoss.muscleSharePct, 30);
   assert.equal(highMuscleLoss.tone, 'warn');
   assert.equal(highMuscleLoss.muscleGuard, true);
-  assert.equal(highMuscleLoss.verdict, '근손실 비중이 높아졌어요. 최근 활동량과 단백질 섭취를 점검해 보세요.');
+  assert.equal(highMuscleLoss.verdict, '빠진 체중에서 근육이 차지하는 비중이 높습니다. 최근 활동량과 단백질 섭취를 점검해 보세요.');
 
   // 5) 총 감량 < 0.5kg 중립 케이스
   const smallLoss = plainOf(bodyCompositionBreakdown({
@@ -324,7 +324,7 @@ test('bodyCompositionBreakdown은 3단계 판정, 근육 비중 경보(muscleGua
   assert.equal(smallLoss.status, 'insufficient');
   assert.equal(smallLoss.tone, 'neutral');
   assert.equal(smallLoss.muscleGuard, false);
-  assert.equal(smallLoss.verdict, '감량폭이 0.5 kg 이상 쌓이면 구성을 분해해 보여 드립니다.');
+  assert.equal(smallLoss.verdict, '0.5 kg 이상 빠지면 구성을 나눠 보여 드립니다.');
 });
 
 test('finiteNumber는 null/빈문자열/boolean을 0으로 오인하지 않는다', () => {
@@ -362,28 +362,28 @@ test('milestoneLadder와 milestoneInsight는 171cm · 85→78→72kg 목표 사�
     ladder.map((s) => [s.weightKg, s.label]),
     [
       [80.8, '−5%'],
-      [78.0, '1차 목표'],
+      [78.0, '중간 목표'],
       [76.5, '−10%'],
-      [73.0, 'BMI < 25'],
-      [72.0, '메인 목표'],
+      [73.0, 'BMI 25 아래'],
+      [72.0, '목표'],
     ],
   );
 
   // 시작 직후(83.5kg): 첫 마일스톤 80.8kg 안내
   const mEarly = plainOf(milestoneInsight(85.0, 83.5, opts));
-  assert.equal(mEarly.tag, '다음 마일스톤');
+  assert.equal(mEarly.tag, '다음 단계 목표');
   assert.equal(mEarly.nextStep.weightKg, 80.8);
   assert.equal(mEarly.nextStep.remainKg, 2.7);
 
   // 1차 목표 통과(77.5kg): 1차 목표 달성, 다음은 76.5kg(-10%)
   const mCp = plainOf(milestoneInsight(85.0, 77.5, opts));
-  assert.equal(mCp.tag, '1차 목표 달성');
+  assert.equal(mCp.tag, '중간 목표 달성');
   assert.equal(mCp.nextStep.weightKg, 76.5);
   assert.deepEqual(mCp.steps.map((s) => s.achieved), [true, true, false, false, false]);
 
   // BMI 25 미만 진입(72.8kg): 비만 탈출, 다음은 72.0kg 메인 목표
   const mBmi = plainOf(milestoneInsight(85.0, 72.8, opts));
-  assert.equal(mBmi.tag, '비만 탈출');
+  assert.equal(mBmi.tag, 'BMI 25 아래');
   assert.equal(mBmi.nextStep.weightKg, 72.0);
 
   // 메인 목표 달성(71.8kg): 2차 확장 목표(68.0kg) 안내 포함
@@ -395,7 +395,7 @@ test('milestoneLadder와 milestoneInsight는 171cm · 85→78→72kg 목표 사�
   // 근접 마일스톤(0.35kg 이내)은 우선순위 높은 항목(1차 목표 > -10%)으로 병합
   const overlap = plainOf(milestoneLadder(85.0, 72.0, { checkpointKg: 76.6, heightCm: 171 }));
   assert.equal(overlap.filter((s) => Math.abs(s.weightKg - 76.6) <= 0.35).length, 1);
-  assert.equal(overlap.find((s) => Math.abs(s.weightKg - 76.6) <= 0.35).label, '1차 목표');
+  assert.equal(overlap.find((s) => Math.abs(s.weightKg - 76.6) <= 0.35).label, '중간 목표');
 });
 
 // ---------- 인바디 기반 체성분 보정 (2026-12-18) ----------

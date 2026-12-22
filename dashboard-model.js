@@ -117,17 +117,17 @@
       const raw = [];
       const pct5 = Math.round(startKg * 0.95 * 10) / 10;
       if (pct5 < startKg && pct5 > targetKg) raw.push({ kind: 'pct', pct: 5, weightKg: pct5, label: '−5%', priority: 2 });
-      if (hasCheckpoint) raw.push({ kind: 'checkpoint', weightKg: Math.round(checkpointKg * 10) / 10, label: '1차 목표', priority: 4 });
+      if (hasCheckpoint) raw.push({ kind: 'checkpoint', weightKg: Math.round(checkpointKg * 10) / 10, label: '중간 목표', priority: 4 });
       const pct10 = Math.round(startKg * 0.90 * 10) / 10;
       if (pct10 < startKg && pct10 > targetKg) raw.push({ kind: 'pct', pct: 10, weightKg: pct10, label: '−10%', priority: 2 });
       if (heightCm !== null && heightCm > 0) {
         const hm = heightCm / 100;
         if (startKg / (hm * hm) >= 25.0) {
           const bmi25 = Math.floor((25.0 * hm * hm - 0.01) * 2) / 2;
-          if (bmi25 < startKg && bmi25 > targetKg) raw.push({ kind: 'bmi', weightKg: Math.round(bmi25 * 10) / 10, label: 'BMI < 25', priority: 3 });
+          if (bmi25 < startKg && bmi25 > targetKg) raw.push({ kind: 'bmi', weightKg: Math.round(bmi25 * 10) / 10, label: 'BMI 25 아래', priority: 3 });
         }
       }
-      raw.push({ kind: 'goal', weightKg: Math.round(targetKg * 10) / 10, label: '메인 목표', priority: 5 });
+      raw.push({ kind: 'goal', weightKg: Math.round(targetKg * 10) / 10, label: '목표', priority: 5 });
       raw.sort((a, b) => b.weightKg - a.weightKg || b.priority - a.priority);
       const steps = [];
       for (const item of raw) {
@@ -137,7 +137,7 @@
         } else steps.push(item);
       }
       const next = steps.find(step => !((step.kind === 'pct' && lossPct >= step.pct) || currentKg <= step.weightKg + 1e-6));
-      if (next) nextMilestone = { label: next.label, weightKg: next.weightKg, remainKg: Math.max(0.1, Math.round((currentKg - next.weightKg) * 10) / 10) };
+      if (next) nextMilestone = { kind: next.kind, label: next.label, weightKg: next.weightKg, remainKg: Math.max(0.1, Math.round((currentKg - next.weightKg) * 10) / 10) };
     }
     return {
       startKg, checkpointKg, targetKg, extendedTargetKg, currentKg, bmi, bmiLabel: bmiLabel(bmi),
