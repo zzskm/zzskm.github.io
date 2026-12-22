@@ -171,7 +171,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let curMonthlyRent = housing.monthlyRent;         // 만/월
   let curDeposit     = housing.deposit;           // 만원 (보증금)
 
-  // 관리비·월세는 물가보다 조금 빨리, 전세 보증금은 집값과 같은 속도로 오른다. 나이와는 관계없다
+  // 관리비는 물가보다 조금 빨리, 월세는 물가만큼, 전세 보증금은 집값만큼 오른다. 나이와는 관계없다
   const hInfl      = assumptions.housingInflation;
   const hRentReal  = hInfl.rentRealAnnual;
   const hMaintReal = hInfl.maintenanceRealAnnual;

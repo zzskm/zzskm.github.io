@@ -48,7 +48,7 @@ export function QuickEditor({input,onChange,onPatch,onDetailed}) {
 
    <SectionTitle>생활비 (오늘의 돈)</SectionTitle>
    <QuickNumber label="근로기 월 생활비" field="workingLivingCost" input={input} onChange={onChange}
-     hint="대출·관리비·자녀비를 제외하고 입력하세요. 식료품과 교육비를 중복 입력하지 않도록 확인하세요." />
+     hint="대출·관리비·자녀비를 제외하고 입력하세요. 50세 전 의료비는 포함하세요. 식료품과 교육비를 중복 입력하지 않도록 확인하세요." />
    <QuickNumber label="퇴직 후 연금 전 월 생활비" field="bridgeLivingCost" input={input} onChange={onChange} />
    <button type="button" onClick={()=>onChange('bridgeLivingCost')(input.workingLivingCost)}
      className="text-xs text-blue-700 underline mb-3">근로기 생활비와 같게 설정</button>

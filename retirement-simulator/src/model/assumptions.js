@@ -87,7 +87,7 @@ const ASSUMPTIONS = {
     dcAnnualContributionSalaryDivisor: 12,
     readinessMaxRatio: 300,
     includeSeveranceLumpSumDefault: false,
-    serviceYearsDefault: 8,             // TODO source
+    serviceYearsDefault: 8,             // 추정. 평균 근속기간의 원문 통계를 찾지 못했다. 퇴직금을 고를 때만 쓰고 화면에서 바꿀 수 있다
     housingLiquidationThreshold: 600,   // 만원 — 이 이하로 떨어지면 자동 cascade
     fallbackMonthlyRent: 80,            // 만/월 — jeonse→monthly_rent 전환 시 기본 시세
     fallbackDepositOnRent: 5000,        // 만원 — 월세 전환 후 유지할 잔존 보증금
