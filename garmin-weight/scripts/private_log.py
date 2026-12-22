@@ -1,13 +1,14 @@
 """Garmin 캘린더 메모로 비공개 기록을 만든다. 저장소에는 암호문만 남는다.
 
 저장소와 Pages는 공개라서 메모의 제목·날짜·내용은 평문으로 어디에도 쓰지 않는다(파일, 요약, 실행 주석, 로그).
-키는 GitHub secret에서 오는 비밀번호이고, 화면(private-log.js)은 같은 비밀번호로 브라우저 안에서 푼다.
+지금 형식은 봉투 v2(vault_envelope.py, update_vault)이고, 화면(private-log.js)은 잠금 공용 모듈로 브라우저 안에서 푼다.
 
-형식(버전 1): {"v", "kdf": "PBKDF2-SHA256", "iterations", "salt", "iv", "data"}. data는 AES-256-GCM 암호문에
+예전 형식(버전 1, 비밀번호): 화면은 더 읽지 않는다(2026-12-22). 여기 코드는 오래된 사본을 v2로 옮길 때 쓴다.
+모양은 {"v", "kdf": "PBKDF2-SHA256", "iterations", "salt", "iv", "data"}. data는 AES-256-GCM 암호문에
 인증 태그를 붙인 것(WebCrypto의 AES-GCM 출력과 같은 배치)이고 base64다. 평문은 {"v": 1, "notes": [...]} JSON을
 공백으로 PAD_BLOCK의 배수까지 채운 것이다(파일 크기로 메모 개수가 드러나지 않게).
 
-암호문은 git 기록에 영원히 남는다. 그러므로 보호는 비밀번호의 강도가 전부다.
+암호문은 git 기록에 영원히 남는다. 그러므로 보호는 코드(v1은 비밀번호)의 강도가 전부다.
 """
 
 from __future__ import annotations
