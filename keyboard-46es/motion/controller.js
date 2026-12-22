@@ -10,7 +10,7 @@ import {
 } from './materials.js';
 import { buildAssemblyScene, PICK_LAYER } from './sceneBuilder.js';
 import { createCameraRig, LENS_MM } from './cameraRig.js';
-import { evaluateTimeline, evaluateManualStep, evaluateWorkStep, easeOutCubic, STEP_DURATION_MS } from './timeline.js';
+import { evaluateTimeline, evaluateManualStep, evaluateWorkStep, easeOutCubic, STEP_DURATION_MS, workStepDuration, LIFT_OUT_MM } from './timeline.js';
 import { buildBomGrid } from './bomGrid.js';
 import { createOverlayHud } from './overlayHud.js';
 import { createStudio } from './studio.js';
@@ -113,7 +113,7 @@ async function main() {
   let workStep = Number(document.body.dataset.step) || 0;
   let workStart = 0;
   const finished = {
-    visible: data.parts.map((p) => p.id).concat(data.procedural_parts), highlight: [], travel: [], stages: [], lift: {}, labels: [], view: {},
+    visible: data.parts.map((p) => p.id).concat(data.procedural_parts), highlight: [], travel: [], stages: [], sequence: [], lift_out: [], lift: {}, labels: [], view: {},
   };
   const workSteps = [finished, ...data.work_steps];
 
@@ -264,11 +264,12 @@ async function main() {
     const view = step.view;
     const azimuthDeg = view.az ?? -34;
     const elevationDeg = view.el ?? 35.264;
+    const out = new Set(step.lift_out);
     const boxOf = (ids) => {
       const box = new THREE.Box3();
       for (const pid of ids) {
         const b = assets.metrics.partBoxes.get(pid);
-        if (b) box.union(b.clone().translate(new THREE.Vector3(0, 0, step.lift[pid] || 0)));
+        if (b) box.union(b.clone().translate(new THREE.Vector3(0, 0, (step.lift[pid] || 0) + (out.has(pid) ? LIFT_OUT_MM : 0))));
       }
       return box;
     };
@@ -369,7 +370,7 @@ async function main() {
       node.position.z = state.partOffsets?.get(pid) || 0;
     }
 
-    // 3. Individual 42 fastener physical insertion offsets along exact local CAD axis
+    // 3. Physical fastener insertion offsets along exact local CAD axis
     const progByPart = state.fasteners?.progressByPart || {};
     for (const { node, inst } of assets.fastenerNodes.values()) {
       const prog = progByPart[inst.part_id] ?? 1;
@@ -977,7 +978,8 @@ async function main() {
     getState: () => ({
       viewMode,
       workStep,
-      stepProgress: viewMode !== 'steps' ? null : reducedMotion ? 1 : Math.min(1, (performance.now() - workStart) / STEP_DURATION_MS),
+      offsets: Object.fromEntries([...assets.partNodes].filter(([, node]) => node.position.z).map(([pid, node]) => [pid, node.position.z])),
+      stepProgress: viewMode !== 'steps' ? null : reducedMotion ? 1 : Math.min(1, (performance.now() - workStart) / workStepDuration(workSteps[workStep])),
       shownParts: Array.from(assets.partNodes.entries()).filter(([, node]) => {
         for (let p = node; p; p = p.parent) if (!p.visible) return false;
         return true;
@@ -1033,7 +1035,7 @@ async function main() {
     let needsRender = pending;
     pending = false;
 
-    if (viewMode === 'steps' && !reducedMotion && now - workStart <= STEP_DURATION_MS + 100) {
+    if (viewMode === 'steps' && !reducedMotion && now - workStart <= workStepDuration(workSteps[workStep]) + 100) {
       needsRender = true;
     } else if (playing && manualStep === null) {
       currentT += dt * playbackSpeed;

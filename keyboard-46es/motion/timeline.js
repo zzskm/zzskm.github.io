@@ -17,30 +17,39 @@ const PHASES = [
   { start: 32.0, end: 36.0, index: 6, code: '완성 치수' },
 ];
 
-// Overview build, in the real order (guide/work_steps.py checks the group order): the plate module is put together
-// above the case (hover height), lowered into it as one piece and then screwed down.
+// Overview build, in the real order (guide/work_steps.py checks the group order): the bare plate is joined above the case,
+// screwed into it and filled with switches. Then the M3 screws come out, the module is lifted to the hover height, wired,
+// lowered again and screwed down for good.
 const HOVER_Z = 30;
 const EXPLODED = null; // stands for the group's own explode height
-const GROUP_MOVES = [
-  [{ t0: 4.05, t1: 4.45, from: EXPLODED, to: 0 }],
-  [{ t0: 4.05, t1: 4.45, from: EXPLODED, to: HOVER_Z }, { t0: 6.95, t1: 7.4, from: HOVER_Z, to: 0 }],
-  [{ t0: 5.75, t1: 6.15, from: EXPLODED, to: HOVER_Z }, { t0: 6.95, t1: 7.4, from: HOVER_Z, to: 0 }],
-  [{ t0: 6.15, t1: 6.55, from: EXPLODED, to: HOVER_Z }, { t0: 6.95, t1: 7.4, from: HOVER_Z, to: 0 }],
-  [{ t0: 6.15, t1: 6.55, from: EXPLODED, to: HOVER_Z }, { t0: 6.95, t1: 7.4, from: HOVER_Z, to: 0 }],
-  [{ t0: 8.8, t1: 9.35, from: EXPLODED, to: 0 }],
-  [{ t0: 9.5, t1: 10.4, from: EXPLODED, to: 0 }],
-];
+const FIX = { t0: 5.85, t1: 6.3 };
+const UNFIX = { t0: 6.75, t1: 7.05 };
+const REFIX = { t0: 8.5, t1: 8.95 };
+const OUT = { t0: 7.05, t1: 7.5, from: 0, to: HOVER_Z };
+const BACK = { t0: 8.1, t1: 8.5, from: HOVER_Z, to: 0 };
+const WIRE_FROM = 7.45; // the wiring waits out of sight: its place is under the plate, inside the case
+const GROUP_MOVES = {
+  'G1-CASE': [{ t0: 4.05, t1: 4.45, from: EXPLODED, to: 0 }],
+  'G2-PLATE': [{ t0: 4.05, t1: 4.45, from: EXPLODED, to: HOVER_Z }, { t0: 5.5, t1: 5.85, from: HOVER_Z, to: 0 }, OUT, BACK],
+  'G3-FIT': [{ t0: 5.2, t1: 5.5, from: EXPLODED, to: 0 }],
+  'G4-SWITCH': [{ t0: 6.3, t1: 6.75, from: EXPLODED, to: 0 }, OUT, BACK],
+  'G5-WIRE': [{ t0: WIRE_FROM, t1: 7.8, from: HOVER_Z - 22, to: HOVER_Z }, BACK],
+  'G6-COVER': [{ t0: 9.2, t1: 9.65, from: EXPLODED, to: 0 }],
+  'G7-KEYCAP': [{ t0: 9.7, t1: 10.4, from: EXPLODED, to: 0 }],
+};
 const FASTENER_WINDOWS = [
-  { pids: ['inserts'], t0: 4.45, t1: 4.8 },
-  { pids: ['case-screws'], t0: 4.8, t1: 5.15 },
-  { pids: ['magnets-plate', 'm2-nut-seam', 'm2-5'], t0: 5.15, t1: 5.45 },
-  { pids: ['m2-nuts-spine', 'm2-plate'], t0: 5.45, t1: 5.75 },
-  { pids: ['m2-nuts-bracket', 'm2-bracket'], t0: 6.55, t1: 6.95 },
-  { pids: ['m3-upper'], t0: 7.4, t1: 8.4 },
-  { pids: ['magnets-cover'], t0: 8.45, t1: 8.8 },
+  { pids: ['inserts'], t0: 4.45, t1: 4.7 },
+  { pids: ['case-screws'], t0: 4.7, t1: 4.95 },
+  { pids: ['magnets-plate', 'm2-nut-seam', 'm2-seam'], t0: 4.95, t1: 5.35 },
+  { pids: ['m3-upper'], ...FIX },
+  { pids: ['m2-nuts-bracket', 'm2-bracket'], t0: 7.8, t1: 8.1 },
+  { pids: ['m3-upper'], ...REFIX },
+  { pids: ['magnets-cover'], t0: 8.95, t1: 9.2 },
 ];
+// Until when a caption stands: the group on the move, and what happens where the group's own name does not say it
 const BUILD_CODES = [
-  [5.15, 0], [5.75, 1], [6.15, 2], [6.95, 3], [8.4, 4], [9.45, 5], [Infinity, 6],
+  [4.95, 'G1-CASE'], [5.35, 'G2-PLATE'], [6.3, 'G3-FIT'], [6.75, 'G4-SWITCH'], [7.5, 'G5-WIRE', '나사를 풀고 꺼내기'],
+  [8.1, 'G5-WIRE'], [8.95, 'G5-WIRE', '다시 넣고 고정'], [9.65, 'G6-COVER'], [Infinity, 'G7-KEYCAP'],
 ];
 
 function makeFastenerState(metrics, defaultProg = 1) {
@@ -56,6 +65,10 @@ function makeFastenerState(metrics, defaultProg = 1) {
     activePartIds: [],
     activeTag: null,
   };
+}
+
+function everythingBut(metrics, hidden) {
+  return new Set(metrics.groups.flatMap((g) => g.parts).filter((pid) => pid !== hidden));
 }
 
 /** Text for the fasteners being inserted; the screw is named rather than its nut. */
@@ -83,6 +96,9 @@ function runFastenerStages(fasteners, metrics, stages, k, idleGuide = 0.35) {
 }
 
 export const STEP_DURATION_MS = 1200;
+export const LIFT_OUT_MM = 48; // how high the module ends above the case in the step that takes it out
+/** A step that takes the module out of the case has two movements to show, one after the other. */
+export const workStepDuration = (step) => (step?.lift_out?.length ? 3200 : step?.sequence?.length ? 2000 : STEP_DURATION_MS);
 
 export function evaluateTimeline(tRaw, metrics, isCompact = false) {
   const dur = metrics.durationSec || 36.0;
@@ -109,6 +125,7 @@ export function evaluateTimeline(tRaw, metrics, isCompact = false) {
   let coreFocus = 0;
   let ghostOpacity = 1;
   let phaseCode = phase.code;
+  let partVisible = null;
 
   // Segment feature states
   let bboxDraw = 0;
@@ -160,16 +177,18 @@ export function evaluateTimeline(tRaw, metrics, isCompact = false) {
     } else if (t < 10.40) {
       for (let i = 0; i < nGroups; i++) {
         let z = baseExplode[i];
-        for (const mv of GROUP_MOVES[i]) {
+        for (const mv of GROUP_MOVES[metrics.groups[i].code]) {
           if (t < mv.t0) break;
           const from = mv.from === EXPLODED ? baseExplode[i] : mv.from;
           z = lerp(from, mv.to, easeInOutCubic(seg(t, mv.t0, mv.t1)));
         }
         groupExplodeZ[i] = z;
+        groupVisibility[i] = metrics.groups[i].code !== 'G5-WIRE' || t >= WIRE_FROM;
       }
       for (const fw of FASTENER_WINDOWS) {
         for (const pid of fw.pids) {
           if (t < fw.t0) {
+            if (fw !== FASTENER_WINDOWS.find((w) => w.pids.includes(pid))) continue; // a second time: seated until taken out
             fasteners.progressByPart[pid] = 0;
           } else if (t <= fw.t1) {
             fasteners.progressByPart[pid] = easeInOutCubic(seg(t, fw.t0, fw.t1));
@@ -182,8 +201,16 @@ export function evaluateTimeline(tRaw, metrics, isCompact = false) {
           }
         }
       }
-      const at = BUILD_CODES.find(([end]) => t < end)[1];
-      phaseCode = `${at + 1} · ${metrics.groups[at].label}`;
+      // The M3 screws come out for the wiring and stay away until they go in again
+      if (t >= UNFIX.t0 && t < REFIX.t0) {
+        fasteners.progressByPart['m3-upper'] = 1 - easeInOutCubic(seg(t, UNFIX.t0, UNFIX.t1));
+        fasteners.guideOpacityByPart['m3-upper'] = 1 - seg(t, UNFIX.t1, UNFIX.t1 + 0.1);
+        if (t < UNFIX.t1) fasteners.activePartIds.push('m3-upper');
+        if (t >= UNFIX.t1) partVisible = everythingBut(metrics, 'm3-upper');
+      }
+      const [, code, what] = BUILD_CODES.find(([end]) => t < end);
+      const at = metrics.groups.findIndex((g) => g.code === code);
+      phaseCode = `${at + 1} · ${what || metrics.groups[at].label}`;
 
       layerTagsOpacity = 1 - easeOutCubic(seg(t, 4.10, 4.75));
     } else {
@@ -192,9 +219,9 @@ export function evaluateTimeline(tRaw, metrics, isCompact = false) {
     }
 
     // Camera choreography across 0–11s:
-    // Pull back during explode, subtly zoom in while the module is screwed down (6.2–8.3s), then return cleanly by 10.6s
+    // Pull back during explode, subtly zoom in from the first fixing to the last (5.5–8.95s), then return cleanly by 10.6s
     const camExplode = easeInOutCubic(seg(t, 2.00, 3.80)) * (1 - easeInOutCubic(seg(t, 8.95, 10.60)));
-    const heroBoltK = easeInOutCubic(seg(t, 6.20, 7.10)) * (1 - easeInOutCubic(seg(t, 8.05, 8.85)));
+    const heroBoltK = easeInOutCubic(seg(t, 5.20, 5.90)) * (1 - easeInOutCubic(seg(t, 8.75, 9.35)));
     zoom = lerp(1.0, 0.68, camExplode) + 0.28 * heroBoltK;
     elevationDeg = lerp(35.264, 38.5, heroBoltK);
     azimuthDeg = lerp(-34, -30, heroBoltK);
@@ -331,6 +358,7 @@ export function evaluateTimeline(tRaw, metrics, isCompact = false) {
     camera: { azimuthDeg, elevationDeg, zoom, targetOffset, screenShiftX, screenShiftY },
     groupExplodeZ,
     groupVisibility,
+    partVisible,
     fasteners,
     materials: {
       mono,
@@ -359,15 +387,14 @@ export function evaluateTimeline(tRaw, metrics, isCompact = false) {
 }
 
 // Fasteners inserted while one overview group is shown on its own
-const GROUP_STAGES = [
-  [['inserts'], ['case-screws']],
-  [['magnets-plate', 'm2-nut-seam', 'm2-5'], ['m2-nuts-spine', 'm2-plate']],
-  [],
-  [['m2-nuts-bracket', 'm2-bracket']],
-  [['m3-upper']],
-  [['magnets-cover']],
-  [],
-];
+const GROUP_STAGES = {
+  'G1-CASE': [['inserts'], ['case-screws']],
+  'G2-PLATE': [['magnets-plate', 'm2-nut-seam', 'm2-seam']],
+  'G3-FIT': [['m3-upper']],
+  'G5-WIRE': [['m2-nuts-bracket', 'm2-bracket']],
+  'G6-COVER': [['m3-upper'], ['magnets-cover']],
+};
+const MODULE_GROUPS = new Set(['G2-PLATE', 'G4-SWITCH', 'G5-WIRE']);
 
 /** Split the time after the bodies have landed evenly over the fastener stages. */
 function spreadStages(list, bodyEnd) {
@@ -384,17 +411,27 @@ export function evaluateManualStep(stepNum, elapsedMs, metrics, manualExplodeWei
   const groupVisibility = Array.from({ length: nGroups }, (_, i) => i < stepNum);
   const fasteners = makeFastenerState(metrics, 1);
 
-  const list = GROUP_STAGES[idx] || [];
-  const bodyEnd = list.length ? 0.4 : 1;
-  const bodyK = clamp01(k / bodyEnd);
+  // The wiring is done on the module lifted out of the case; the next group starts by putting it back
+  const wiring = step.code === 'G5-WIRE';
+  const back = step.code === 'G6-COVER';
+  const list = GROUP_STAGES[step.code] || [];
+  const start = wiring ? 0.45 : 0; // first the M3 screws and the module come out
+  const bodyEnd = wiring ? 0.75 : list.length ? 0.4 : 1;
+  const bodyK = clamp01((k - start) / (bodyEnd - start));
+  const moduleZ = wiring ? HOVER_Z * easeInOutCubic(seg(k, 0.2, 0.45)) : back ? HOVER_Z * (1 - easeInOutCubic(seg(k, 0, 0.35))) : 0;
   runFastenerStages(fasteners, metrics, spreadStages(list, bodyEnd), k);
   if (k >= 0.99 && list.length) fasteners.activeTag = fastenerTag(metrics, list[list.length - 1]);
 
-  const drop = seatDown(bodyK) * 22.0;
+  if (wiring) {
+    fasteners.progressByPart['m3-upper'] = 1 - easeInOutCubic(seg(k, 0, 0.2));
+    if (k < start) groupVisibility[idx] = false;
+  }
+
+  const drop = seatDown(bodyK) * (wiring ? -22.0 : 22.0);
   const pulse = Math.sin(bodyK * Math.PI);
   const groupExplodeZ = metrics.groups.map((g, i) => {
     const baseExp = i < stepNum ? g.explodeZ * manualExplodeWeight : 0;
-    return baseExp + (i === idx ? drop : 0);
+    return baseExp + (i === idx ? drop : 0) + (MODULE_GROUPS.has(g.code) ? moduleZ : 0);
   });
 
   return {
@@ -414,6 +451,7 @@ export function evaluateManualStep(stepNum, elapsedMs, metrics, manualExplodeWei
     },
     groupExplodeZ,
     groupVisibility,
+    partVisible: wiring && k > 0.2 ? everythingBut(metrics, 'm3-upper') : null,
     fasteners,
     materials: {
       mono: 0.32,
@@ -442,18 +480,38 @@ export function evaluateManualStep(stepNum, elapsedMs, metrics, manualExplodeWei
  * parts handled in the step move into place and are tinted. `view` is resolved by the controller (fit to the parts).
  */
 export function evaluateWorkStep(step, elapsedMs, metrics, camera, explodeWeight = 0) {
-  const k = clamp01(elapsedMs / STEP_DURATION_MS);
+  const k = clamp01(elapsedMs / workStepDuration(step));
   const highlight = new Set(step.highlight);
   const staged = step.stages;
   const travel = new Set(step.travel);
   const bodyEnd = staged.length ? (travel.size ? 0.45 : 0.05) : 1;
   const drop = seatDown(clamp01(k / bodyEnd)) * (step.from_below ? -26 : 26);
   const fasteners = makeFastenerState(metrics, 1);
-  runFastenerStages(fasteners, metrics, spreadStages(staged, bodyEnd), k, 0);
-
   const partOffsets = new Map();
+  const stages = step.sequence.length ? spreadStages(step.sequence, 0) : spreadStages(staged, bodyEnd);
+  const isFastener = (pid) => metrics.fastenerPartIds.includes(pid);
+  runFastenerStages(fasteners, metrics, stages.map((st) => ({ ...st, pids: st.pids.filter(isFastener) })), k, 0);
+  if (step.sequence.length) travel.clear();
+  // A slot with bodies puts them down as one piece, with the hardware that is already in them
+  for (const st of stages) {
+    if (st.pids.every(isFastener)) continue;
+    for (const pid of st.pids) {
+      partOffsets.set(pid, seatDown(seg(k, st.k0, st.k1)) * 40);
+      if (isFastener(pid)) {
+        fasteners.progressByPart[pid] = 1;
+        fasteners.guideOpacityByPart[pid] = 0;
+      }
+    }
+  }
+  // Lift-out: the seam is on show for a moment, the M3 screws come out, then all that hangs on the plate goes straight up
+  if (step.lift_out.length) {
+    fasteners.progressByPart['m3-upper'] = 1 - easeInOutCubic(seg(k, 0.15, 0.45)) * 0.8;
+    fasteners.guideOpacityByPart['m3-upper'] = 0.9 * seg(k, 0.1, 0.2);
+    const up = LIFT_OUT_MM * easeInOutCubic(seg(k, 0.5, 1));
+    for (const pid of step.lift_out) partOffsets.set(pid, up);
+  }
   for (const pid of step.visible) {
-    const z = (step.lift[pid] || 0) + (travel.has(pid) ? drop : 0);
+    const z = (partOffsets.get(pid) || 0) + (step.lift[pid] || 0) + (travel.has(pid) ? drop : 0);
     if (z) partOffsets.set(pid, z);
   }
   // labels may sit on hardware that is not shown, such as the insert hole of a bare mount

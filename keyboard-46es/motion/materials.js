@@ -17,7 +17,7 @@ export const PALETTE = Object.freeze({
 });
 
 // Groups that stay solid while the core is shown; the rest turns into a ghost
-const CORE_GROUPS = new Set(['G2-PLATE', 'G3-SWITCH', 'G4-WIRE', 'G5-FIT']);
+const CORE_GROUPS = new Set(['G2-PLATE', 'G3-FIT', 'G4-SWITCH', 'G5-WIRE']);
 
 // Colours that depend on what the owner has: change them here only (3D views and parts list follow).
 export const OWNED = {

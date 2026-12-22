@@ -134,7 +134,7 @@ function buildProceduralDiodes(keys, groupCode, step, materialRecords, pickableM
   return { diodeGroup, node };
 }
 
-function buildProceduralMatrixWires(keys, pads, spineGrooves, groupCode, materialRecords) {
+function buildProceduralMatrixWires(keys, pads, wireChannels, groupCode, materialRecords) {
   const wireGroup = new THREE.Group();
   wireGroup.name = 'procedural-matrix-wires';
 
@@ -156,9 +156,9 @@ function buildProceduralMatrixWires(keys, pads, spineGrooves, groupCode, materia
     wireGroup.add(mesh);
   }
 
-  const groovesY = spineGrooves.ys || [49, 64, 72];
-  const grooveZ = spineGrooves.z || 4.0;
-  const seamX = spineGrooves.seam_x || 131.0;
+  const groovesY = wireChannels.ys || [49, 64, 72];
+  const grooveZ = wireChannels.z || 4.0;
+  const seamX = wireChannels.seam_x || 131.0;
 
   for (let r = 0; r < 4; r++) {
     const rowRec = createPartMaterials('matrix-wires', groupCode, rowColors[r], false, 'wiring');
@@ -179,8 +179,8 @@ function buildProceduralMatrixWires(keys, pads, spineGrooves, groupCode, materia
     if (left.length && right.length) {
       const avgY = (left[left.length - 1].y + right[0].y) / 2;
       const gy = groovesY.reduce((best, y) => (Math.abs(y - avgY) < Math.abs(best - avgY) ? y : best), groovesY[0]);
-      pts.push(new THREE.Vector3(spineGrooves.x_min - 1.5, gy, grooveZ));
-      pts.push(new THREE.Vector3(spineGrooves.x_max + 1.5, gy, grooveZ));
+      pts.push(new THREE.Vector3(wireChannels.x_min - 1.5, gy, grooveZ));
+      pts.push(new THREE.Vector3(wireChannels.x_max + 1.5, gy, grooveZ));
     }
     for (const k of right) {
       pts.push(new THREE.Vector3(k.pins[0][0] + 2.8, k.pins[0][1], zWire));
@@ -556,15 +556,15 @@ export async function buildAssemblyScene(data, onProgress) {
   if (switchGroups.length !== 46 || keycapGroups.length !== 46) {
     throw new Error(`Expected 46 switches/keycaps, got ${switchGroups.length}/${keycapGroups.length}`);
   }
-  if (fastenerNodes.size !== 42) {
-    throw new Error(`Expected 42 fastener instances, got ${fastenerNodes.size}`);
+  if (fastenerNodes.size !== 38) {
+    throw new Error(`Expected 38 fastener instances, got ${fastenerNodes.size}`);
   }
 
   // Procedural wiring (not in the CAD): 46 diodes & 4x12 matrix wires
   const wiringIdx = data.steps.findIndex((s) => s.parts.includes('diodes'));
   const wiringCode = data.steps[wiringIdx].code;
   const { diodeGroup, node: diodeNode } = buildProceduralDiodes(data.keys, wiringCode, wiringIdx + 1, materialRecords, pickableMeshes);
-  const wireGroup = buildProceduralMatrixWires(data.keys, data.controller_pads, data.spine_grooves, wiringCode, materialRecords);
+  const wireGroup = buildProceduralMatrixWires(data.keys, data.controller_pads, data.wire_channels, wiringCode, materialRecords);
   groups.get(wiringCode).add(diodeNode, wireGroup);
   partNodes.set('diodes', diodeNode);
   partNodes.set('matrix-wires', wireGroup);
@@ -585,7 +585,7 @@ export async function buildAssemblyScene(data, onProgress) {
 
   const toWorld = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(assemblyRoot.matrixWorld);
 
-  // Assemble 150 scan target world coordinates (42 fasteners + 92 switch pins + 16 Pro Micro pads)
+  // Assemble 146 scan target world coordinates (38 fasteners + 92 switch pins + 16 Pro Micro pads)
   const scanTargets = [];
   for (const inst of data.fastener_instances || []) {
     const [cx, cy, cz] = inst.center_local;
@@ -726,13 +726,13 @@ export async function buildAssemblyScene(data, onProgress) {
     const mjfCount = printedParts.filter((p) => p.material === 'MJF PA12').reduce((acc, p) => acc + p.instance_count, 0);
     const resinCount = printedParts.filter((p) => p.material === 'SLA 8001 Resin').reduce((acc, p) => acc + p.instance_count, 0);
 
-    // Fastener breakdown from 42 CAD instances
+    // Fastener breakdown from the CAD instances
     const fList = data.fastener_instances || [];
     const fastenerBreakdown = {
       total: fList.length,
       m3: fList.filter((f) => f.part_id === 'm3-upper').length,
       ins: fList.filter((f) => f.part_id === 'inserts').length,
-      m2: fList.filter((f) => ['case-screws', 'm2-bracket', 'm2-plate', 'm2-5'].includes(f.part_id)).length,
+      m2: fList.filter((f) => ['case-screws', 'm2-bracket', 'm2-seam'].includes(f.part_id)).length,
       nut: fList.filter((f) => f.kind === 'nut').length,
       mag: fList.filter((f) => f.kind === 'magnet').length,
     };
