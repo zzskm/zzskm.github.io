@@ -33,9 +33,11 @@
   const AUTH_URL = './auth.enc.json';
   const AUTH_SITE_NAME = 'me/dose/auth.enc.json';
 
-  const SIMPLE_SITES = ['왼', '오른'];
   const AREA_SITES = ['복부 왼', '복부 오른', '허벅지 왼', '허벅지 오른'];
-  const ALL_SITE_CHIPS = ['왼', '오른', '복부 왼', '복부 오른', '허벅지 왼', '허벅지 오른', '없음'];
+  const ALL_SITE_CHIPS = [...AREA_SITES, '없음'];
+  const DEFAULT_SITE = AREA_SITES[0];
+  // 부위 없이 좌우만 적은 예전 메모는 복부로 읽는다.
+  const SIDE_ONLY_SITES = { 왼: AREA_SITES[0], 오른: AREA_SITES[1] };
 
   const STORAGE_KEYS = {
     repo: 'me.dose.repo',
@@ -210,34 +212,27 @@
     const lastUsed = new Map();
     const counts = new Map();
     for (const dose of doses || []) {
-      const site = siteOfNote(dose.note, doseTrendApi);
-      if (!site) continue;
+      const found = siteOfNote(dose.note, doseTrendApi);
+      if (!found) continue;
+      const site = SIDE_ONLY_SITES[found] || found;
       history.push({ date: dose.date, site });
       lastUsed.set(site, dose.date);
       counts.set(site, (counts.get(site) || 0) + 1);
     }
     if (!history.length) {
-      return { last: null, recommended: '왼', pool: SIMPLE_SITES, lastUsed: {}, counts: {}, history: [] };
+      return { last: null, recommended: DEFAULT_SITE, pool: AREA_SITES.slice(0, 2), lastUsed: {}, counts: {}, history: [] };
     }
     const last = history[history.length - 1];
-    const usedArea = history.some((item) => item.site.includes(' '));
-    let pool;
-    let recommended;
-    if (usedArea) {
-      // 실제 사용한 부위가 2개 이상이면 그 풀에서 가장 오래 안 쓴 곳, 1개면 반대쪽 또는 표준 부위 풀에서 추천
-      const usedSites = [...lastUsed.keys()].filter((s) => s.includes(' '));
-      pool = usedSites.length >= 2 ? usedSites : AREA_SITES;
-      recommended = pool
-        .filter((s) => s !== last.site)
-        .sort((a, b) => {
-          const da = lastUsed.get(a) || '0000-00-00';
-          const db = lastUsed.get(b) || '0000-00-00';
-          return da < db ? -1 : da > db ? 1 : 0;
-        })[0] || pool[0];
-    } else {
-      pool = SIMPLE_SITES;
-      recommended = last.site === '왼' ? '오른' : last.site === '오른' ? '왼' : SIMPLE_SITES[0];
-    }
+    // 실제 사용한 부위가 2개 이상이면 그 풀에서 가장 오래 안 쓴 곳, 1개면 표준 부위 풀에서 추천
+    const usedSites = [...lastUsed.keys()].filter((s) => s.includes(' '));
+    const pool = usedSites.length >= 2 ? usedSites : AREA_SITES;
+    const recommended = pool
+      .filter((s) => s !== last.site)
+      .sort((a, b) => {
+        const da = lastUsed.get(a) || '0000-00-00';
+        const db = lastUsed.get(b) || '0000-00-00';
+        return da < db ? -1 : da > db ? 1 : 0;
+      })[0] || pool[0];
     return {
       last,
       recommended,
@@ -563,7 +558,7 @@
     tab: 'dose',
     editingNoteId: null,
     manualContent: false,
-    site: '왼',
+    site: DEFAULT_SITE,
     penTotalMg: Number(readStore(STORAGE_KEYS.penTotalMg, '30')) || 30,
     steps: [2.5, 3.5, 5.0],
     publicKeyDoc: null,
