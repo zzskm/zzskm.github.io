@@ -96,16 +96,19 @@ test('설정 메모 포맷이 private-log.js parseSettings와 왕복 호환된�
 });
 
 test('투여 부위 추출과 순환 추천(좌우 / 부위별)', () => {
+  assert.equal(Entry.analyzeSiteRotation([], Trend).recommended, '복부 왼');
+
+  // 좌우만 적은 메모는 복부로 센다.
   const dosesSimple = [
     { date: '2026-12-03', note: { title: '기록', content: '2.5mg/20클릭/왼' } },
     { date: '2026-12-10', note: { title: '기록', content: '2.5mg/20클릭/오른' } },
     { date: '2026-12-17', note: { title: '기록', content: '2.5mg/20클릭/왼' } },
   ];
   const rot1 = Entry.analyzeSiteRotation(dosesSimple, Trend);
-  assert.equal(rot1.last.site, '왼');
-  assert.equal(rot1.recommended, '오른');
-  assert.equal(rot1.counts['왼'], 2);
-  assert.equal(rot1.counts['오른'], 1);
+  assert.equal(rot1.last.site, '복부 왼');
+  assert.equal(rot1.recommended, '복부 오른');
+  assert.equal(rot1.counts['복부 왼'], 2);
+  assert.equal(rot1.counts['복부 오른'], 1);
 
   const dosesArea = [
     { date: '2026-12-03', note: { title: '기록', content: '2.5mg/20클릭/복부 왼' } },
