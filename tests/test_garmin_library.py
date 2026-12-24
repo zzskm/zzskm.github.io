@@ -175,6 +175,35 @@ class ContractTests(LibraryTestCase):
         self.assertEqual("garmin_tokens.json", sync_garmin.TOKEN_FILE_NAME)
 
 
+class NoteWriteTests(LibraryTestCase):
+    """add_garmin_note.py의 쓰기가 고정한 라이브러리에서 실제로 POST·PUT 요청이 되는지 본다."""
+
+    def test_create_and_update_send_post_and_put(self) -> None:
+        path = Path(__file__).resolve().parents[1] / "garmin-weight" / "scripts" / "add_garmin_note.py"
+        spec = importlib.util.spec_from_file_location("add_garmin_note_for_library_tests", path)
+        add_note = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(add_note)
+        client = self.client()
+        client.client.di_token = "aaa.bbb.ccc"
+        sent: list[tuple[str, str, dict]] = []
+
+        def send(adapter, request, **kwargs):
+            sent.append((request.method, urlsplit(request.url).path, json.loads(request.body)))
+            return api_response(request, 200)
+
+        note = {"date": DAY, "title": "t", "content": "c"}
+        transport = Transport()
+        transport.send = send
+        with transport.installed():
+            add_note.post_calendar_note(client, note)
+            add_note.post_calendar_note(client, {**note, "noteId": 7})
+        body = {"noteName": "t", "content": "c", "date": DAY}
+        self.assertEqual([
+            ("POST", "/calendar-service/note", body),
+            ("PUT", "/calendar-service/note/7", {**body, "id": 7}),
+        ], sent)
+
+
 class PublicLogTests(LibraryTestCase):
     """재검토 SY5: 재시도가 끝난 5xx와 네트워크 오류에서 라이브러리는 요청 경로를 logger.exception으로 남긴다."""
 

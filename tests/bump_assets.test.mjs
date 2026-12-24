@@ -54,8 +54,8 @@ test('a changed shell file fails --check until the versions are written, and wri
 test('every file of the shell and of the lock module moves a version', (t) => {
   const root = copyRepo(t);
   for (const file of plan(ROOT).inputs) {
-    // 버전만 적히는 두 화면은 어느 버전에도 들어가지 않는다.
-    if (file === 'dashboard.html' || file === 'vault/index.html') continue;
+    // 버전만 적히는 화면은 어느 버전에도 들어가지 않는다.
+    if (file === 'dashboard.html' || file === 'vault/index.html' || file === 'me/dose/index.html') continue;
     write(root);
     const before = versions(root);
     const original = readFileSync(join(root, file));
@@ -74,7 +74,7 @@ test('the lock version is the same in the three pages and reaches the weight app
   const after = write(root);
   assert.notEqual(after.lockVersion, before.lockVersion);
   assert.notEqual(after.appVersion, before.appVersion);
-  for (const page of ['vault/index.html', 'dashboard.html', 'garmin-weight/index.html']) {
+  for (const page of ['vault/index.html', 'dashboard.html', 'garmin-weight/index.html', 'me/dose/index.html']) {
     const used = [...readFileSync(join(root, page), 'utf8').matchAll(/(?:vault-core\.js|vault\.js|page\.js|vault\.css)\?v=([0-9a-z]+)/g)];
     assert.ok(used.length >= 3, page);
     for (const match of used) assert.equal(match[1], after.lockVersion, page);
