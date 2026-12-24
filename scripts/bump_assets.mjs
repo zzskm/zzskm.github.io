@@ -14,7 +14,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LOCK_FILES = ['vault/vault-core.js', 'vault/vault.js', 'vault/page.js', 'vault/vault.css'];
-const LOCK_PAGES = ['vault/index.html', 'dashboard.html', 'garmin-weight/index.html'];
+const LOCK_PAGES = ['vault/index.html', 'dashboard.html', 'garmin-weight/index.html', 'me/dose/index.html'];
 const APP = 'garmin-weight';
 const TEXT_TYPES = new Set(['.js', '.css', '.html', '.svg', '.json', '.webmanifest']);
 

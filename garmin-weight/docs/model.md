@@ -187,7 +187,7 @@ Garmin 캘린더의 **메모**를 암호화해 `data/private.enc.json`에 둔다
    node scripts/vault_seal.mjs rotate --scope me
    ```
 
-4. 네 파일을 새 키로 다시 잠그고 확인한다. 뒤의 두 파일은 이 저장소의 `garmin-weight/data/`에 생기므로 feeds로 옮기고 여기에는 커밋하지 않는다.
+4. 네 파일을 새 키로 다시 잠그고 확인한다. `me/dose/auth.enc.json`이 있으면 함께 다시 봉인한다([`note-input.md`](note-input.md)). 뒤의 두 파일은 이 저장소의 `garmin-weight/data/`에 생기므로 feeds로 옮기고 여기에는 커밋하지 않는다.
 
    ```sh
    node scripts/vault_seal.mjs data --scope me --out garmin-weight/config.json /tmp/gw/plain/config.json

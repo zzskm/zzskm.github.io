@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#F7F8FA" />
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml" />
+  <title>투약 기록 입력</title>
+  <link rel="stylesheet" href="../../vault/vault.css?v=910eb28802" />
+  <link rel="stylesheet" href="../../garmin-weight/tokens.css" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app" id="doseForm">
+    <header class="topbar">
+      <div class="topbar-title-wrap">
+        <h1 class="page-title">투약 기록 입력</h1>
+        <p class="page-sub">Garmin 캘린더 메모를 빠르게 만들어 암호화 전송합니다.</p>
+      </div>
+      <div class="topbar-actions">
+        <button id="vaultLockBtn" class="pill-btn" type="button" hidden>잠그기</button>
+        <a class="pill-btn" href="../../garmin-weight/">체중 대시보드</a>
+      </div>
+    </header>
+
+    <!-- Vault 연동 상태 (선택: 잠금 해제 시 현재 용량/펜 상태/최근 설정 자동 로드) -->
+    <section class="card vault-card" aria-label="기존 기록 연동">
+      <div class="card-head">
+        <h2 class="card-title">현재 상태</h2>
+        <span class="card-meta" id="vaultLoadMsg"></span>
+      </div>
+      <div id="vaultLockedArea">
+        <p class="vault-hint">잠금 해제하면 최근 투약·펜 잔여량·설정을 자동으로 불러옵니다. 잠겨 있어도 입력과 복사는 바로 쓸 수 있습니다.</p>
+        <div id="vaultGateEntry"></div>
+      </div>
+      <div id="vaultUnlockedArea" hidden>
+        <div class="status-grid" id="vaultStatusGrid"></div>
+        <div class="stepup-card" id="stepUpCard" hidden></div>
+        <details class="recent-notes" id="recentNotesWrap" hidden>
+          <summary>최근 메모 보기 · 수정</summary>
+          <ul class="recent-list" id="recentNotesList"></ul>
+        </details>
+      </div>
+    </section>
+
+    <!-- 입력 폼 -->
+    <section class="card" aria-label="메모 작성">
+      <div class="seg" role="tablist" aria-label="입력 종류">
+        <button class="seg-btn is-active" type="button" role="tab" data-tab="dose" aria-selected="true">투약 기록</button>
+        <button class="seg-btn" type="button" role="tab" data-tab="inbody" aria-selected="false">인바디</button>
+        <button class="seg-btn" type="button" role="tab" data-tab="settings" aria-selected="false">설정 메모</button>
+      </div>
+
+      <div class="edit-banner" id="editBanner" hidden>
+        <span id="editBannerText"></span>
+        <button class="btn btn-sm" type="button" id="cancelEditBtn">새 메모로</button>
+      </div>
+
+      <div class="field-grid" style="margin-bottom: 12px;">
+        <div class="field">
+          <label class="field-label" for="noteDate">날짜</label>
+          <div class="date-row">
+            <input class="input" id="noteDate" type="date" />
+            <button class="btn btn-sm" type="button" id="dateTodayBtn">오늘</button>
+            <button class="btn btn-sm" type="button" id="dateYesterdayBtn">어제</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="noteTitle">
+            <span>메모 제목</span>
+            <span class="field-hint">브라우저에만 기억</span>
+          </label>
+          <input class="input" id="noteTitle" type="text" maxlength="200" placeholder="Garmin 캘린더 메모 제목" autocomplete="off" />
+        </div>
+      </div>
+
+      <!-- 탭 1: 투약 기록 -->
+      <div data-panel="dose">
+        <div class="insight-strip" id="doseScheduleInfo" hidden></div>
+
+        <div class="field">
+          <label class="field-label" for="doseMg">
+            <span>용량 (mg)</span>
+            <span class="field-hint">단계 버튼 또는 직접 입력</span>
+          </label>
+          <div class="chip-row" id="doseStepChips" style="margin-bottom: 4px;"></div>
+          <input class="input" id="doseMg" type="number" min="0.1" step="0.1" inputmode="decimal" placeholder="예: 2.5" />
+        </div>
+
+        <div class="field">
+          <span class="field-label">
+            <span>펜 총량 (1회 60클릭 기준)</span>
+            <span class="field-hint">4회분 다회용 펜</span>
+          </span>
+          <div class="chip-row" id="dosePenChips"></div>
+        </div>
+
+        <div class="calc-banner" id="doseCalcBanner" hidden></div>
+        <div class="insight-strip" id="dosePenAfterInfo" hidden></div>
+
+        <div class="field">
+          <span class="field-label">
+            <span>투여 부위</span>
+            <span class="field-hint" id="doseSiteHint"></span>
+          </span>
+          <div class="insight-strip" id="doseSiteRecommend" hidden></div>
+          <div class="chip-row" id="doseSiteChips" style="margin-bottom: 4px;"></div>
+          <input class="input" id="doseSiteCustom" type="text" placeholder="직접 입력 (선택)" autocomplete="off" />
+        </div>
+
+        <label class="check-row" for="doseNewPen">
+          <input id="doseNewPen" type="checkbox" />
+          <span>새 펜 개봉 (메모에 ‘새 펜’ 표시)</span>
+        </label>
+
+        <div class="field-grid" style="margin-bottom: 12px;">
+          <div class="field">
+            <label class="field-label" for="doseClicks">
+              <span>클릭 수 직접 지정</span>
+              <span class="field-hint">비우면 자동</span>
+            </label>
+            <input class="input" id="doseClicks" type="number" min="1" step="1" inputmode="numeric" placeholder="자동 계산" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="doseMemo">추가 메모 (선택)</label>
+            <input class="input" id="doseMemo" type="text" placeholder="컨디션, 증상 등" autocomplete="off" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 탭 2: 인바디 -->
+      <div data-panel="inbody" hidden>
+        <div class="field-grid" style="margin-bottom: 12px;">
+          <div class="field">
+            <label class="field-label" for="inbodyWeight">체중 (kg)</label>
+            <input class="input" id="inbodyWeight" type="number" min="30" max="250" step="0.1" inputmode="decimal" placeholder="예: 84.0" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inbodyMuscle">골격근량 (kg)</label>
+            <input class="input" id="inbodyMuscle" type="number" min="5" max="120" step="0.1" inputmode="decimal" placeholder="예: 30.2" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inbodyFatKg">체지방량 (kg)</label>
+            <input class="input" id="inbodyFatKg" type="number" min="1" max="150" step="0.1" inputmode="decimal" placeholder="예: 30.1" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inbodyFatPct">체지방률 (%)</label>
+            <input class="input" id="inbodyFatPct" type="number" min="3" max="75" step="0.1" inputmode="decimal" placeholder="예: 35.9" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inbodyVisceral">내장지방 레벨</label>
+            <input class="input" id="inbodyVisceral" type="number" min="1" max="50" step="1" inputmode="numeric" placeholder="예: 14" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="inbodyBmr">기초대사량 (kcal)</label>
+            <input class="input" id="inbodyBmr" type="number" min="500" max="5000" step="1" inputmode="numeric" placeholder="선택" />
+          </div>
+        </div>
+        <div class="calc-banner" id="inbodyDerivedHint" hidden></div>
+        <div class="field">
+          <label class="field-label" for="inbodyMemo">추가 메모 (선택)</label>
+          <input class="input" id="inbodyMemo" type="text" placeholder="측정 조건 등" autocomplete="off" />
+        </div>
+      </div>
+
+      <!-- 탭 3: 설정 메모 -->
+      <div data-panel="settings" hidden>
+        <div class="field">
+          <label class="field-label" for="settingsSteps">
+            <span>용량 단계 (mg)</span>
+            <span class="field-hint">쉼표로 구분</span>
+          </label>
+          <input class="input" id="settingsSteps" type="text" placeholder="예: 2.5, 3.5, 5.0" autocomplete="off" />
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="settingsPen">펜 총량</label>
+            <select class="select" id="settingsPen">
+              <option value="10">10mg (1회 2.5mg)</option>
+              <option value="20">20mg (1회 5mg)</option>
+              <option value="30" selected>30mg (1회 7.5mg)</option>
+              <option value="40">40mg (1회 10mg)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="settingsPenFormat">기록 형식</label>
+            <select class="select" id="settingsPenFormat">
+              <option value="perDose" selected>1회분 = Xmg = 60클릭</option>
+              <option value="total">총량 (펜: Xmg)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 미리보기 & 저장 -->
+    <section class="card" id="previewCard" aria-label="미리보기 및 저장">
+      <div class="card-head">
+        <h2 class="card-title">저장할 메모</h2>
+        <span class="card-meta" id="previewModeNote">입력값으로 자동 생성</span>
+      </div>
+      <div class="preview-box">
+        <div class="preview-meta">
+          <span>날짜 <strong id="previewDate">–</strong></span>
+          <span>제목 <strong id="previewTitle">–</strong></span>
+        </div>
+        <textarea class="preview-textarea" id="previewContent" rows="3" aria-label="저장할 메모 내용"></textarea>
+        <div class="copy-row">
+          <span class="field-hint">내용을 직접 고칠 수도 있습니다.</span>
+          <div>
+            <button class="btn btn-sm" type="button" id="resetPreviewBtn" hidden>자동 생성으로 되돌리기</button>
+            <button class="btn btn-sm" type="button" id="copyTitleBtn">제목 복사</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <button class="btn btn-block" type="button" id="copyBtn">내용 복사</button>
+        <button class="btn btn-primary btn-block" type="button" id="sendBtn">Garmin에 저장</button>
+      </div>
+      <p class="feedback" id="sendFeedback" role="status" hidden></p>
+    </section>
+
+    <!-- 연동 설정 -->
+    <details class="card accordion" id="setupDetails">
+      <summary class="accordion-summary">
+        <span>연동 설정</span>
+        <span class="inline-badge" id="setupBadge">미설정</span>
+        <span class="accordion-hint" id="setupHint"></span>
+      </summary>
+      <div class="accordion-body">
+        <p class="vault-hint">브라우저에서 공개키로 암호화한 뒤, GitHub Actions(<code>workflow_dispatch</code>)로 <code>zzskm/feeds</code>에 전송합니다. 메모 평문은 저장소나 로그에 남지 않습니다. 토큰은 잠금으로 봉인한 것을 쓰므로, 봉인하지 않았을 때만 아래에 입력합니다.</p>
+
+        <div class="field-grid" style="margin-bottom: 12px;">
+          <div class="field">
+            <label class="field-label" for="setupRepo">GitHub 저장소</label>
+            <input class="input" id="setupRepo" type="text" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="setupWorkflow">워크플로 파일명</label>
+            <input class="input" id="setupWorkflow" type="text" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="setupRef">브랜치</label>
+          <input class="input" id="setupRef" type="text" autocomplete="off" />
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="setupToken">
+            <span>GitHub Fine-grained PAT</span>
+            <span class="field-hint" id="tokenStatus">저장된 토큰 없음</span>
+          </label>
+          <input class="input" id="setupToken" type="password" autocomplete="off" placeholder="Actions: Read and write 권한 토큰" />
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="setupPublicKey">
+            <span>공개키 JSON (선택)</span>
+            <span class="field-hint" id="keyStatus">확인 중…</span>
+          </label>
+          <textarea class="textarea" id="setupPublicKey" rows="3" placeholder='{"v":1,"alg":"RSA-OAEP-256+A256GCM","kid":"...","spki":"..."}'></textarea>
+        </div>
+
+        <div class="setup-actions">
+          <button class="btn btn-primary btn-sm" type="button" id="saveSetupBtn">설정 저장</button>
+          <button class="btn btn-sm" type="button" id="clearTokenBtn">토큰 삭제</button>
+          <a class="btn btn-sm" href="https://connect.garmin.com/modern/calendar" target="_blank" rel="noopener noreferrer">Garmin 캘린더 열기 →</a>
+        </div>
+      </div>
+    </details>
+
+    <footer class="foot">
+      <a href="../">← 개인 페이지 목록</a>
+      <a href="../../garmin-weight/">체중 대시보드 →</a>
+    </footer>
+  </div>
+
+  <script defer src="../../vault/vault-core.js?v=910eb28802"></script>
+  <script defer src="../../vault/vault.js?v=910eb28802"></script>
+  <script defer src="../../garmin-weight/app.helpers.js"></script>
+  <script defer src="../../garmin-weight/dose-trend.js"></script>
+  <script defer src="../../garmin-weight/private-log.js"></script>
+  <script defer src="./dose-entry.js"></script>
+</body>
+</html>

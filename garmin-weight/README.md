@@ -9,6 +9,7 @@ Garmin Connect에서 하루 집계(체중·체성분·걸음·심박·수면·�
 | 이 파일 | 소개, 실행, 배포, 설정 |
 | [`docs/model.md`](docs/model.md) | 수집 규칙(로그인, 창, 병합), CSV와 요약의 형식, 예측 모델, 비공개 기록의 저장, 키 바꾸기 |
 | [`docs/page.md`](docs/page.md) | 화면 구성, 차트와 로딩, 비공개 기록의 화면과 계산, 인바디, 서비스 워커 |
+| [`docs/note-input.md`](docs/note-input.md) | `me/dose/` 투약·인바디·설정 메모 입력 페이지, 암호화 전송, `feeds` 워크플로 설정 |
 
 ## 흐름
 

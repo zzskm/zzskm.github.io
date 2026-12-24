@@ -11,8 +11,10 @@ on:
       - 'garmin-weight/*.css'
       - 'garmin-weight/manifest.webmanifest'
       - 'garmin-weight/icons/**'
+      - 'me/dose/**'
       - 'tests/test_garmin*'
       - 'tests/garmin_weight*'
+      - 'tests/garmin_dose_entry.test.mjs'
       - 'tests/fixtures/garmin_*'
       # 체중 화면은 잠금 모듈을 불러 쓰고, 브라우저 테스트는 잠금 픽스처로 만든 금고를 연다.
       - 'vault/**'
@@ -32,8 +34,10 @@ on:
       - 'garmin-weight/*.css'
       - 'garmin-weight/manifest.webmanifest'
       - 'garmin-weight/icons/**'
+      - 'me/dose/**'
       - 'tests/test_garmin*'
       - 'tests/garmin_weight*'
+      - 'tests/garmin_dose_entry.test.mjs'
       - 'tests/fixtures/garmin_*'
       # 체중 화면은 잠금 모듈을 불러 쓰고, 브라우저 테스트는 잠금 픽스처로 만든 금고를 연다.
       - 'vault/**'
@@ -85,12 +89,12 @@ jobs:
         run: python tests/garmin_weight_smoke.py
       - name: Front-end syntax check
         run: |
-          for f in garmin-weight/app.js garmin-weight/app.helpers.js garmin-weight/dose-trend.js garmin-weight/enhancements.js garmin-weight/private-log.js garmin-weight/sw.js; do
+          for f in garmin-weight/app.js garmin-weight/app.helpers.js garmin-weight/dose-trend.js garmin-weight/enhancements.js garmin-weight/private-log.js garmin-weight/sw.js me/dose/dose-entry.js; do
             node --check "$f"
           done
       # 서비스 워커의 설치·활성화·요청 처리를 Cache API 흉내로 확인한다. 실제 브라우저 확인은 browser 잡에 있다.
       - name: Service worker and page helper tests
-        run: node --test tests/garmin_weight_sw.test.mjs tests/garmin_weight_helpers.test.mjs tests/garmin_weight_private_log.test.mjs tests/garmin_weight_dose_trend.test.mjs
+        run: node --test tests/garmin_weight_sw.test.mjs tests/garmin_weight_helpers.test.mjs tests/garmin_weight_private_log.test.mjs tests/garmin_weight_dose_trend.test.mjs tests/garmin_dose_entry.test.mjs
 
   # 고정한 garminconnect 버전으로 수집 코드의 가정을 확인한다. 로그인도 네트워크 호출도 하지 않는다(전송 계층을 가짜로 바꾼다).
   # - 수집이 부르는 메서드와 토큰 갱신 함수가 있다.
