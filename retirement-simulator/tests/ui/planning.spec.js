@@ -336,10 +336,18 @@ test('the age table shows income, spending and their difference for each stretch
 });
 test('the details hold a cash flow chart with at most seven groups and its numbers in text',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);await expect(page.getByRole('img',{name:'월 현금흐름 차트'})).toHaveCount(0);
- await openDetails(page);const legend=page.getByRole('img',{name:'월 현금흐름 차트'}).locator('.recharts-legend-item-text');
- await expect(legend).toHaveText(['근로','연금','생활','주거·대출','의료·건보','자녀','차이(수입−지출)']);
+ await openDetails(page);const legend=page.getByRole('list',{name:'월 현금흐름 색 안내'}).getByRole('listitem');
+ await expect(legend).toHaveText(['수입 (+)근로연금','지출 (−)생활주거·대출의료·건보자녀','차이(수입−지출)']);
+ await expect(page.getByRole('img',{name:'자산 구성 변화 차트'}).locator('.recharts-legend-item-text').last()).toHaveText('대출 (−)');
  await expect(page.getByRole('list',{name:'연령대별 월 수입·지출 항목'}).getByRole('listitem')).toHaveCount(5);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+test('money running out is marked below zero in the asset chart, and only then',async({page})=>{
+ await seed(page,{retireAge:55},{retirementLivingCost:100,bridgeLivingCost:100,spouseEnabled:false,careEnabled:false,scenarioBandSpread:0,savingsBalance:90000});
+ const graph=page.getByRole('region',{name:'자산 그래프'});
+ await expect(graph.getByText('0 아래 = 돈이 모자람')).toBeVisible();await expect(graph.locator('.asset-short path').first()).toHaveAttribute('stroke','url(#short-p0)');
+ const area=graph.locator('.recharts-reference-area-rect[fill="#dc2626"]');await expect(area).toHaveCount(1);expect((await area.boundingBox()).height).toBeGreaterThan(10);
+ await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(graph.locator('.asset-short')).toHaveCount(0);
 });
 test('the comparison menu closes with Escape, stops at four plans and can undo a group',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
