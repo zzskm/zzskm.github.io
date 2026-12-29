@@ -26,7 +26,8 @@ import { AssumptionsModal } from "./components/Modal.jsx";
 import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
 import { AGES_UPDATED_NOTICE, currentMonth, withBalanceMonth } from "./state/planYear.js";
-import { LS_KEY, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
+import { LS_KEY, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, readFlag, writeFlag } from "./state/scenarioStore.js";
+import { retireName, withInput } from "./state/planName.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { UpgradeNotice } from "./features/upgrade/UpgradeNotice.jsx";
 
@@ -78,14 +79,12 @@ function App() {
     setScenarios(prev => prev.map(s => {
       if (s.id !== active.id) return s;
       const newInput = normalizeInput({ ...s.input, ...withBalanceMonth(s.input, { [k]: v }), _sources: { ...s.input._sources, [k]: "user" } });
-      const update = { ...s, input: newInput };
-      if (k === "retireAge" && AUTO_NAME_RE.test(s.name)) update.name = `퇴직 ${v}세`;
-      return update;
+      return withInput(s, newInput);
     }));
   };
   const setInputPatch = (patch, options) => {
     setScenarios(prev => prev.map(s =>
-      s.id === active.id ? { ...s, input: applyInputPatch(s.input, patch, options) } : s
+      s.id === active.id ? withInput(s, applyInputPatch(s.input, patch, options)) : s
     ));
   };
   const renameScenario = (id, name) => {
@@ -105,7 +104,7 @@ function App() {
     setScenarios(prev => [...prev, next]);
     setActiveId(next.id);
   };
-  const addRetirementPlan = () => addPlan(`퇴직 ${nextRetireAge}세`, { ...active.input, retireAge: nextRetireAge });
+  const addRetirementPlan = () => addPlan(retireName(nextRetireAge), { ...active.input, retireAge: nextRetireAge });
   const copyPlan = () => addPlan(`${active.name} 복사`, active.input);
 
   const removeScenario = (id) => {
@@ -120,7 +119,7 @@ function App() {
   const resetActive = () => {
     if (!resetArmed) { setResetArmed(true); return; }
     setResetArmed(false);
-    setScenarios(prev => prev.map(s => s.id === activeId ? { ...s, input: normalizeInput({ ...KR_DEFAULTS, balanceMonth: currentMonth() }) } : s));
+    setScenarios(prev => prev.map(s => s.id === activeId ? withInput(s, normalizeInput({ ...KR_DEFAULTS, balanceMonth: currentMonth() })) : s));
   };
 
   const applyPreset = (preset) => {
@@ -152,7 +151,7 @@ function App() {
 
   const handleWizardComplete = (result) => {
     setScenarios(prev => prev.map(s => s.id === active.id
-      ? { ...s, name: AUTO_NAME_RE.test(s.name) ? `퇴직 ${result.retireAge}세` : s.name, input: normalizeInput(result) }
+      ? withInput(s, normalizeInput(result))
       : s));
     closeWizard();
   };

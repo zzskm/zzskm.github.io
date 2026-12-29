@@ -524,6 +524,20 @@ test('work after a late retirement can be entered, and clearing the age follows 
  await inputPanel(page);await income.getByRole('button',{name:'몇 세까지 일할지 기본값 복원',exact:true}).click();
  await expect.poll(async()=>(await stored(page)).scenarios[0].input.postRetireWorkUntilAge).toBe(null);await expect(until).toHaveValue('65');
 });
+test('a plan made from the work card is renamed when its values change, and a name typed in stays',async({page})=>{
+ await seed(page,{});
+ await page.getByRole('region',{name:'퇴직 후 일하기'}).locator('[data-rework="60"]').getByRole('button',{name:/65세까지/}).last().click();
+ const tab=page.locator('.scenario-tab').nth(1),name=async()=>(await stored(page)).scenarios[1]?.name;
+ await expect.poll(name).toMatch(/^65세까지 월 \d+만원$/);
+ await inputPanel(page);const income=await openMore(page,'버는 돈');
+ const amount=income.getByLabel('퇴직 후 일해서 버는 월 소득',{exact:true}),until=income.getByLabel('몇 세까지 일할지',{exact:true}),retire=page.getByLabel('퇴직 나이',{exact:true});
+ await amount.fill('150');await amount.press('Enter');await until.fill('70');await until.press('Enter');
+ await expect.poll(name).toBe('70세까지 월 150만원');await expect(tab).toContainText('70세까지 월 150만원');
+ await retire.fill('55');await retire.press('Enter');await expect.poll(name).toBe('55세 퇴직 · 70세까지 월 150만원');
+ await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('retirement-sim-v5'));s.scenarios[1].name='내 계획';localStorage.setItem('retirement-sim-v5',JSON.stringify(s));});
+ await page.reload();await inputPanel(page);await openMore(page,'버는 돈');await amount.fill('200');await amount.press('Enter');
+ await expect.poll(async()=>(await stored(page)).scenarios[1].input.postRetireSideIncome).toBe(200);expect(await name()).toBe('내 계획');
+});
 test('the success rate says what it leaves out',async({page})=>{
  await seed(page,{},{homePensionEnabled:true});const scope=page.locator('[data-chance-scope]');
  await expect(scope).toHaveText('투자 수익률만 흔든 값입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다. 집은 쓰지 않은 결과입니다.');

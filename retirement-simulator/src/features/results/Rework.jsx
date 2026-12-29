@@ -1,7 +1,8 @@
 import React from "react";
 import { REWORK_GOALS, REWORK_MAX, reworkCases } from "../../insights/rework.js";
+import { reworkName } from "../../state/planName.js";
 
-const planName = (c, o) => `${c.early ? `${c.retireAge}세 퇴직 · ` : ""}${o.end}세까지 월 ${o.income}만원`;
+const planName = (c, o) => reworkName({ retireAge: c.early ? c.retireAge : null, end: o.end, income: o.income });
 
 // 성공확률 목표마다 퇴직 후 얼마를 벌어야 하는지. 조정안보다 오래 걸려 나중에 채워진다
 export function Rework({ input, rework, failed, canCompare, onCompare }) {
