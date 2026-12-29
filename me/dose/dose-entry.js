@@ -28,6 +28,15 @@
   // 보낸 뒤 아직 자료에 없는 메모의 임시 번호. Garmin 번호보다 커서 같은 날 메모 가운데 맨 뒤에 놓인다.
   const PENDING_ID = Number.MAX_SAFE_INTEGER - 1000;
 
+  // 보낸 뒤 실행 결과를 보는 때. 실행은 보통 1분 안에 끝나지만 앞의 수집이 돌고 있으면 기다린다. 약 3분 뒤에는 그만 본다.
+  const WATCH_FIRST_MS = 15000;
+  const WATCH_EVERY_MS = 10000;
+  const WATCH_TRIES = 18;
+  // feeds의 garmin_weight_sync.yml에 있는 단계 이름. 메모 단계는 실패해도 계속하게(continue-on-error) 되어 있어 결과가
+  // 성공으로 보일 수 있다. 메모가 실패했을 때만 도는 마지막 단계를 함께 본다.
+  const NOTE_STEP = 'Add calendar note';
+  const NOTE_FAILED_STEP = 'Report a failed note';
+
   const DEFAULT_REPO = 'zzskm/feeds';
   const DEFAULT_WORKFLOW = 'garmin_weight_sync.yml';
   const DEFAULT_REF = 'main';
@@ -377,6 +386,33 @@
     return asks.length ? asks.join(' ') : null;
   }
 
+  // 실행 요청의 응답에서 결과를 볼 실행 { id, url }. 없으면(204이거나 모르는 모양) null.
+  function runOf(body) {
+    const id = body?.workflow_run_id;
+    if (!Number.isSafeInteger(id) || id < 1) return null;
+    const url = typeof body.html_url === 'string' && body.html_url.startsWith('https://github.com/') ? body.html_url : null;
+    return { id, url };
+  }
+
+  // 실행의 작업 목록에서 메모가 저장됐는지 본다. state: pending | saved | failed | unknown.
+  // 수집만 실패한 것은 메모 실패가 아니다(collectFailed로 따로 알린다). savedAt은 메모 단계가 끝난 때(ms)다.
+  function noteRunResult(jobs) {
+    const list = Array.isArray(jobs) ? jobs : [];
+    const stepOf = (job, name) => (job.steps || []).find((step) => step.name === name);
+    const job = list.find((item) => stepOf(item, NOTE_STEP));
+    if (!job) return { state: list.length && list.every((item) => item.status === 'completed') ? 'unknown' : 'pending' };
+    const note = stepOf(job, NOTE_STEP);
+    const report = stepOf(job, NOTE_FAILED_STEP);
+    // skipped는 앞 단계가 실패해 메모 단계까지 가지 못한 것이다.
+    if (['failure', 'skipped'].includes(note.conclusion) || report?.conclusion === 'failure') return { state: 'failed' };
+    if (job.status !== 'completed') return { state: 'pending' };
+    // 취소되거나 시간이 넘은 실행은 마지막 단계가 돌지 않아 메모의 결과를 알 수 없다.
+    const settled = job.conclusion === 'success' || (job.conclusion === 'failure' && report?.conclusion === 'skipped');
+    if (note.conclusion !== 'success' || !settled) return { state: 'unknown' };
+    const savedAt = Date.parse(note.completed_at || '');
+    return { state: 'saved', savedAt: Number.isFinite(savedAt) ? savedAt : null, collectFailed: job.conclusion === 'failure' };
+  }
+
   // ---------- 기존 메모 요약 (잠금 해제 시) ----------
   function parseSettingsFromNote(note) {
     const text = `${note?.title || ''}\n${note?.content || ''}`;
@@ -583,6 +619,8 @@
     noteKey,
     mergeSentNotes,
     draftQuestion,
+    runOf,
+    noteRunResult,
     parsePublicKeyDoc,
     encryptNoteEnvelope,
     encodeEnvelopeBase64,
@@ -623,7 +661,9 @@
     day: todayKst(), // 화면이 "오늘"로 알고 있는 날
     dayChanged: false, // 열어 둔 사이에 날이 바뀌었고 고른 날짜는 그대로다
     dateTouched: false, // 날짜를 직접 골랐는가
-    sent: [], // 이 화면에서 보낸 메모 [{ key, draft, savedAt }]
+    // 이 화면에서 보낸 메모 [{ key, draft, status, run, savedAt, collectFailed, stop }].
+    // status: sent(보냄) | saved(저장 확인) | failed(실패) | unknown(확인 못 함). 실패한 것은 기록에 얹지 않는다.
+    sent: [],
     askedKey: '', // 되물은 메모. 같은 내용으로 한 번 더 누르면 보낸다.
     lockCount: 0, // 잠글 때마다 는다. 기다리던 일이 잠긴 뒤의 화면을 건드리지 않게 한다.
     loadTicket: 0,
@@ -649,24 +689,26 @@
     return node;
   }
 
-  function setFeedback(text, tone = '', link = null) {
+  // link: { label, href, blank }, action: { label, run }
+  function setFeedback(text, tone = '', link = null, action = null) {
     const box = $('sendFeedback');
     if (!box) return;
-    if (!text) {
-      box.hidden = true;
-      box.textContent = '';
-      box.dataset.tone = '';
-      return;
-    }
-    box.hidden = false;
-    box.dataset.tone = tone;
-    box.replaceChildren(text);
+    box.hidden = !text;
+    box.dataset.tone = text ? tone : '';
+    box.replaceChildren(text || '');
+    if (!text) return;
     if (link) {
       box.append(' ', Object.assign(el('a', '', link.label), {
         href: link.href,
         target: link.blank ? '_blank' : '_self',
         rel: link.blank ? 'noopener noreferrer' : '',
       }));
+    }
+    if (action) {
+      const btn = el('button', 'btn btn-sm', action.label);
+      btn.type = 'button';
+      btn.addEventListener('click', action.run);
+      box.append(btn);
     }
   }
 
@@ -744,10 +786,10 @@
     }
   }
 
-  // 이미 보낸 메모와 같은 내용인가. 보낸 뒤에도 입력은 그대로 두므로, 내용을 바꿀 때까지 다시 보내지 못하게 한다.
+  // 이 내용으로 보낸 기록. 보낸 뒤에도 입력은 그대로 두므로, 실패가 아니면 내용을 바꿀 때까지 다시 보내지 못하게 한다.
   function sentEntry(draft = currentDraft()) {
     const key = noteKey(draft);
-    return state.sent.find((entry) => entry.key === key) || null;
+    return state.sent.find((entry) => entry.key === key && entry.status !== 'failed') || null;
   }
 
   function updateDoseBanner() {
@@ -924,10 +966,12 @@
 
   function renderSendButton() {
     const btn = $('sendBtn');
-    const sent = !state.sending && sentEntry();
-    btn.disabled = state.sending || Boolean(sent);
+    const sent = sentEntry();
+    const locked = Boolean(sent) && sent.status !== 'unknown';
+    btn.disabled = state.sending || locked;
     if (state.sending) btn.textContent = '암호화 · 전송 중…';
-    else if (sent) btn.textContent = '보냈습니다';
+    else if (locked) btn.textContent = sent.status === 'saved' ? '저장됐습니다' : '보냈습니다';
+    else if (state.sent.some((entry) => entry.key === noteKey(currentDraft()))) btn.textContent = '다시 보내기';
     else if (state.askedKey) btn.textContent = '그래도 저장';
     else btn.textContent = state.editingNoteId !== null ? 'Garmin 메모 수정' : 'Garmin에 저장';
   }
@@ -955,16 +999,20 @@
 
   // 며칠 열어 둔 탭이 지난 날짜로 저장하지 않게 한다. 탭이 다시 보일 때와 저장하기 직전에 부른다. 날이 바뀌었으면 true.
   // 수정 중이거나 직접 고른 날짜는 그대로 두고 알리기만 한다. 보낸 메모의 날짜는 할 일을 다 했으므로 오늘로 옮긴다.
-  function checkDay() {
+  function checkDay({ keepFeedback = false } = {}) {
     const today = todayKst();
     if (today === state.day) return false;
+    // 결과를 보고 있으면 보낸 내용을 그대로 둔다. 다 보고 나서 옮긴다(실패면 같은 내용으로 다시 보내야 한다).
+    if (state.sent.some((entry) => entry.stop)) return false;
     state.day = today;
     state.dayChanged = true;
-    setFeedback('');
+    const failed = state.sent.some((entry) => entry.status === 'failed');
+    if (!failed && !keepFeedback) setFeedback('');
     let moved = false;
     if (state.editingNoteId === null) {
       const sent = Boolean(sentEntry());
-      moved = sent || !state.dateTouched;
+      // 실패한 메모는 그 날짜로 다시 보내야 하므로 옮기지 않는다.
+      moved = sent || !(state.dateTouched || state.sent.some((entry) => entry.key === noteKey(currentDraft())));
       if (sent) clearSentInputs();
       if (moved) pickDate(today);
     }
@@ -1150,6 +1198,7 @@
 
   // 입력 칸을 페이지를 처음 열었을 때로 되돌린다. 용량, 날짜, 부위와 거기서 나온 안내가 잠긴 화면에 남지 않게 한다.
   function resetForm() {
+    for (const entry of state.sent) entry.stop?.();
     state.sent = [];
     state.askedKey = '';
     state.beforeEdit = null;
@@ -1404,7 +1453,7 @@
   function rebuildContext() {
     const today = todayKst();
     const collected = Date.parse(state.weightSummary?.generatedAt || '');
-    const notes = mergeSentNotes(state.privateNotes, state.sent, Number.isFinite(collected) ? collected : null);
+    const notes = mergeSentNotes(state.privateNotes, state.sent.filter((entry) => entry.status !== 'failed'), Number.isFinite(collected) ? collected : null);
     state.summary = summarizePrivateNotes(notes, today, root.GWDoseTrend);
     state.analysis = (state.weightSummary && root.GWPrivateLog?.analyze)
       ? root.GWPrivateLog.analyze(state.weightSummary, notes, today)
@@ -1502,7 +1551,8 @@
       return;
     }
     const draft = currentDraft();
-    if (sentEntry(draft)) return;
+    const sent = sentEntry(draft);
+    if (sent && sent.status !== 'unknown') return;
     const invalid = validateDraft(draft);
     if (invalid) {
       setFeedback(invalid, 'error');
@@ -1538,7 +1588,6 @@
     const repo = readStore(STORAGE_KEYS.repo, DEFAULT_REPO).trim() || DEFAULT_REPO;
     const workflow = readStore(STORAGE_KEYS.workflow, DEFAULT_WORKFLOW).trim() || DEFAULT_WORKFLOW;
     const ref = readStore(STORAGE_KEYS.ref, DEFAULT_REF).trim() || DEFAULT_REF;
-    const titleKey = activeTitleKey();
     const { lockCount } = state;
 
     state.sending = true;
@@ -1566,23 +1615,21 @@
           'Content-Type': 'application/json',
           'X-GitHub-Api-Version': '2022-11-28',
         },
-        body: JSON.stringify({ ref, inputs: { payload: b64Payload } }),
+        // return_run_details를 주면 204 대신 200과 만든 실행의 번호가 온다. 오지 않으면 결과를 보지 않고 보낸 것까지만 알린다.
+        body: JSON.stringify({ ref, inputs: { payload: b64Payload }, return_run_details: true }),
       });
 
-      if (response.status === 204) {
-        const actionsUrl = `https://github.com/${repo}/actions/workflows/${encodeURIComponent(workflow)}`;
-        const link = { label: '실행 상태 보기 →', href: actionsUrl, blank: true };
+      if (response.status === 204 || response.status === 200) {
+        const run = response.status === 200 ? runOf(await response.json().catch(() => null)) : null;
+        const actionsUrl = run?.url || `https://github.com/${repo}/actions/workflows/${encodeURIComponent(workflow)}`;
         if (lockCount !== state.lockCount) {
-          setFeedback('저장 요청을 보냈습니다. 그 사이에 잠겨서 결과는 확인하지 않습니다.', 'ok', link);
+          setFeedback('요청을 보냈습니다. 그 사이에 잠겨서 결과는 확인하지 않습니다.', 'ok', { label: '실행 상태 보기 →', href: actionsUrl, blank: true });
           return;
         }
-        if (draft.noteId === null) writeStore(titleKey, draft.title);
-        accepted(draft);
-        setFeedback(
-          draft.noteId ? '수정 요청을 보냈습니다. 약 1분 뒤 Garmin과 대시보드에 반영됩니다.' : '저장 요청을 보냈습니다. 약 1분 뒤 Garmin과 대시보드에 반영됩니다.',
-          'ok',
-          link,
-        );
+        if (draft.noteId === null && noteKey(currentDraft()) === noteKey(draft)) writeStore(activeTitleKey(), draft.title);
+        const entry = accepted(draft, { id: run?.id ?? null, url: actionsUrl });
+        if (run) watchRun(entry, `https://api.github.com/repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, token);
+        showResult(entry);
       } else if (response.status === 401) {
         setFeedback('토큰을 쓸 수 없습니다 (HTTP 401). 만료됐거나 잘못된 토큰입니다. 새 토큰으로 바꿔 주세요.', 'error');
       } else if (response.status === 403) {
@@ -1601,13 +1648,89 @@
   }
 
   // GitHub이 요청을 받았다. 보낸 내용을 기억해 같은 메모를 또 보내지 못하게 하고, 화면의 기록에도 바로 더한다.
-  function accepted(draft) {
-    const entry = { key: noteKey(draft), draft, savedAt: null };
+  function accepted(draft, run) {
+    const entry = { key: noteKey(draft), draft, status: 'sent', run, savedAt: null, collectFailed: false, stop: null };
     state.sent = [...state.sent.filter((other) => other.key !== entry.key), entry];
     state.sending = false;
     if (draft.noteId !== null && draft.noteId === state.editingNoteId) setEditing(null);
     refreshSent();
     return entry;
+  }
+
+  // 보낸 메모가 어떻게 됐는지 알린다. 앞서 실패한 다른 메모가 있으면 잊히지 않게 덧붙인다.
+  function showResult(entry) {
+    const when = `${fmtKoreanDate(entry.draft.date)} 메모`;
+    const isEdit = entry.draft.noteId !== null;
+    const [tone, text] = {
+      sent: ['ok', entry.stop
+        ? `${when}의 ${isEdit ? '수정' : '저장'} 요청을 보냈습니다. 결과를 확인하는 중입니다.`
+        : `${isEdit ? '수정' : '저장'} 요청을 보냈습니다. 약 1분 뒤 Garmin과 대시보드에 반영됩니다.`],
+      saved: ['ok', `${when}가 Garmin에 저장됐습니다. ${entry.collectFailed
+        ? '이번 기록 수집은 실패해서 대시보드에는 다음 수집 뒤에 나옵니다.' : '대시보드에는 조금 뒤에 나옵니다.'}`],
+      failed: ['error', `${when}를 저장하지 못했습니다.`],
+      unknown: ['', `${when}가 저장됐는지 아직 확인하지 못했습니다. 실행 상태를 보고, 실패했으면 다시 보내 주세요.`],
+    }[entry.status];
+    const failedBefore = state.sent.filter((other) => other !== entry && other.status === 'failed')
+      .map((other) => ` ${fmtKoreanDate(other.draft.date)} 메모는 저장하지 못했습니다.`).join('');
+    const canResend = entry.status === 'failed' || entry.status === 'unknown';
+    setFeedback(
+      text + failedBefore,
+      failedBefore ? 'error' : tone,
+      { label: '실행 상태 보기 →', href: entry.run.url, blank: true },
+      // 같은 메모가 이미 있으면 서버가 새로 만들지 않으므로 다시 보내도 겹치지 않는다.
+      canResend ? { label: '다시 보내기', run: () => sendDraft(entry.draft) } : null,
+    );
+  }
+
+  // 실행의 메모 단계가 끝날 때까지 정해진 횟수만 본다. entry.stop()은 보기를 멈춘다(잠금, 페이지를 떠남).
+  function watchRun(entry, url, token) {
+    const abort = new AbortController();
+    let timer = 0;
+    let tries = 0;
+    entry.stop = () => {
+      entry.stop = null;
+      clearTimeout(timer);
+      abort.abort();
+    };
+    const finish = (result) => {
+      entry.stop();
+      entry.status = result.state;
+      entry.savedAt = result.savedAt ?? null;
+      entry.collectFailed = Boolean(result.collectFailed);
+      refreshSent();
+      showResult(entry);
+      if (entry.status !== 'failed' && checkDay({ keepFeedback: true })) return; // 날이 바뀌었으면 기록도 새로 받는다
+      if (entry.status === 'saved' && window.Vault?.isUnlocked('me')) loadPrivateContext();
+    };
+    const look = async () => {
+      tries += 1;
+      let result = { state: 'pending' };
+      try {
+        const response = await fetch(url, {
+          cache: 'no-store', // 이 응답은 1분 동안 캐시된다
+          signal: abort.signal,
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+        });
+        if (response.ok) result = noteRunResult((await response.json()).jobs);
+      } catch {
+        // 잠깐 끊긴 것일 수 있다. 남은 횟수 안에서 다시 본다.
+      }
+      if (!entry.stop) return;
+      if (result.state !== 'pending') finish(result);
+      else if (tries >= WATCH_TRIES) finish({ state: 'unknown' });
+      else timer = setTimeout(look, WATCH_EVERY_MS);
+    };
+    timer = setTimeout(look, WATCH_FIRST_MS);
+  }
+
+  // 페이지를 떠나면 보기를 멈춘다. 뒤로 가기로 되살아나면 확인하지 못한 것으로 보인다.
+  function stopWatching() {
+    for (const entry of state.sent.filter((item) => item.stop)) {
+      entry.stop();
+      entry.status = 'unknown';
+      refreshSent();
+      showResult(entry);
+    }
   }
 
   function init() {
@@ -1706,6 +1829,7 @@
     });
 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDay(); });
+    window.addEventListener('pagehide', stopWatching);
     window.addEventListener('pageshow', (event) => { if (event.persisted) checkDay(); });
 
     window.addEventListener('vault:change', (event) => {

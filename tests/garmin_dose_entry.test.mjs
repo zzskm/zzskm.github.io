@@ -148,6 +148,30 @@ test('보낸 메모는 자료에 나올 때까지만 기록에 얹고, 겹치지
   assert.deepEqual(plain(Entry.mergeSentNotes([old], [{ draft: edit }])), [{ id: 1, date: edit.date, title: '기록', content: edit.content }]);
 });
 
+test('실행 응답과 작업 목록에서 메모의 결과를 읽는다', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const url = 'https://github.com/o/r/actions/runs/5';
+  assert.deepEqual(plain(Entry.runOf({ workflow_run_id: 5, html_url: url })), { id: 5, url });
+  assert.equal(Entry.runOf({ workflow_run_id: 5, html_url: 'https://example.com/' }).url, null);
+  for (const body of [null, {}, { workflow_run_id: '5' }, { workflow_run_id: 0 }]) assert.equal(Entry.runOf(body), null);
+
+  const jobs = (note, report, conclusion) => [{
+    status: conclusion ? 'completed' : 'in_progress', conclusion,
+    steps: [{ name: 'Add calendar note', conclusion: note, completed_at: '2030-05-14T03:00:00Z' }, { name: 'Report a failed note', conclusion: report }],
+  }];
+  const stateOf = (...args) => Entry.noteRunResult(jobs(...args)).state;
+  assert.equal(Entry.noteRunResult([]).state, 'pending');
+  assert.equal(stateOf(null, null, null), 'pending');
+  assert.equal(stateOf('success', null, null), 'pending');
+  assert.equal(stateOf('success', 'failure', null), 'failed');
+  assert.equal(stateOf('failure', 'skipped', 'success'), 'failed');
+  assert.equal(stateOf('success', 'skipped', 'timed_out'), 'unknown');
+  assert.deepEqual(plain(Entry.noteRunResult(jobs('success', 'skipped', 'failure'))),
+    { state: 'saved', savedAt: Date.parse('2030-05-14T03:00:00Z'), collectFailed: true });
+  // 단계 이름이 바뀌면 저장됐다고 하지 않는다.
+  assert.equal(Entry.noteRunResult([{ status: 'completed', conclusion: 'success', steps: [] }]).state, 'unknown');
+});
+
 test('단계표에 없는 용량과 오늘에서 먼 날짜만 되묻는다', () => {
   const ask = (date, content, more = {}) => Entry.draftQuestion({
     draft: { date, title: '기록', content }, today: '2030-05-14', steps: [5, 7.5, 10], doseTrendApi: Trend, ...more,
