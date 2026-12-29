@@ -11,7 +11,8 @@ export function useAnalysis(input) {
   let worker,cancelled=false;
   setError(null);
   const cached=cache.get(key);
-  if(cached){setState(cached);return;}
+  if(cached){setState(cached);if(cached.rework)return;}
+  let latest=cached;
   const timer=setTimeout(()=>{
    // Older browsers retain deterministic results and a smaller MC run.
    if(typeof Worker==='undefined'){
@@ -24,10 +25,12 @@ export function useAnalysis(input) {
      if(cancelled||data.requestId!==sequence.current||data.key!==key)return;
      if(data.error){setError(`분석 계산 실패: ${data.error}`);worker.terminate();return;}
      if(data.partial){setState(data);return;}
-     cache.set(key,data);setState(data);worker.terminate();
+     latest={...latest,...data};setState(latest);
+     if(!data.reworkFailed)cache.set(key,latest);
+     if(data.rework||data.reworkFailed)worker.terminate();
     };
     worker.onerror=()=>{if(!cancelled)setError('분석을 불러오지 못했습니다. 다시 계산해주세요.');worker.terminate();};
-    worker.postMessage({requestId,key,input});
+    worker.postMessage({requestId,key,input,successRate:cached?.mc.successRate});
    }catch{if(!cancelled)setError('분석 Worker를 시작하지 못했습니다. 다시 계산해주세요.');}
   },300);
   return ()=>{cancelled=true;clearTimeout(timer);worker?.terminate();};

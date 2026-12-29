@@ -29,13 +29,15 @@ v7에서 바꾼 것:
 준비율(`readinessRatio`)은 부족이 있으면 퇴직 후 기간 중 부족하지 않은 해의 비율(최대 99%)이다. 화면에는 나오지 않고
 조정안 순위와 `retirement-story`가 쓴다.
 
-결과 화면(`src/features/results`)의 순서는 결론 → 조정해 보기 → 자산 그래프 → 연령대별 월 수입·지출 → 자세히(접힘)다.
+결과 화면(`src/features/results`)의 순서는 결론 → 조정해 보기 → 퇴직 후 일하기 → 자산 그래프 → 연령대별 월 수입·지출 → 자세히(접힘)다.
 - 결론 문장은 `insights/conclusion.js`가 정한다. '매달 부족액'은 퇴직 후 월 생활비(연금 전·후 똑같이)를 줄여 부족한 해가
   없어지는 가장 작은 금액이고, 같은 고정 수익률 모델로 찾는다. 퇴직 전에 이미 부족하거나 0원으로 줄여도 부족하면 금액이 없다.
 - 조정안은 `insights/adjustments.js`가 서로 다른 종류로 3개까지 고른다. 성공확률은 본 결과와 같은 횟수·시드로 계산해
   비교 계획을 만들었을 때의 값과 같다.
+- '퇴직 후 일하기'(`Rework.jsx`, `insights/rework.js`)는 성공확률 70·80·90% 중 아직 넘지 못한 목표마다 필요한 월 소득을 10만원 단위로 찾는다.
+  본 결과와 같은 횟수·시드를 쓰고, 분석 worker가 성공확률과 조정안을 보낸 뒤 마지막에 계산해 따로 보낸다.
 - 월 수입·지출의 묶음, 연령 구간, 사건 목록은 `features/results/monthlyFlow.js`에 있다. 월 투자 적립은 지출로 세지 않는다.
-- 비교 계획은 '조정해 보기'와 탭 옆의 `+ 비교`(`CompareMenu.jsx`)에서만 만든다.
+- 비교 계획은 '조정해 보기', '퇴직 후 일하기'와 탭 옆의 `+ 비교`(`CompareMenu.jsx`)에서만 만든다.
 
 입력 화면(`src/features/inputs`)은 하나뿐이다. 기본 항목(`CoreFields.jsx`)은 빠른 설정과 입력 화면이 함께 쓴다.
 - `InputPanel.jsx`의 여섯 묶음은 자주 고치는 값만 보이고 나머지는 '세부 설정'에 접힌다. 항목을 옮기면 `state/sections.js`도 고친다.
@@ -61,6 +63,8 @@ v7에서 바꾼 것:
 주거 형태별 입력값은 모두 저장하고, 계산에는 `model/effectiveInput.js`의 `effectiveHousing`이 고른 값만 쓴다.
 퇴직급여는 DC 적립 / 퇴직금 / 없음 중 하나다(`severanceMode`). `includeSeveranceLumpSum`이 true면 퇴직금,
 아니면 `dcContributionEnabled`가 false일 때 없음, 그 밖에는 DC다.
+퇴직 후 소득(`postRetireSideIncome`)은 퇴직부터 `postRetireWorkUntilAge`세가 되기 전까지 들어온다. null이면 국민연금 시작 나이를 따라가고
+(`sideWorkEndAge`), 이 항목이 없던 계획이 여기에 해당한다. 생활비 구간은 이 나이와 관계없이 연금 시작 나이로 나눈다.
 퇴직 나이가 현재 나이 이하면 이미 은퇴한 계획이다(`isAlreadyRetired`). 이때 `totalAssetsAtRetirement`는 현재
 금융자산이고, 시장 충격·준비율은 지금부터(`retirementStartAge`) 계산한다. 퇴직금은 더하지 않는다.
 현재 나이는 슬라이더로 85세, 직접 입력과 백업으로 100세까지 받는다.
