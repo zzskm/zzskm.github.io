@@ -222,6 +222,12 @@ class CiCoverageTests(unittest.TestCase):
         self.assertIn("if: matrix.shard == 1", block)
         self.assertIn("tests.test_garmin_weight_sw_browser", block)
 
+    def test_the_note_page_browser_tests_run(self) -> None:
+        block = step_block("garmin_weight_tests.yml", "Note page")
+        self.assertIn("if: matrix.shard == 2", block)
+        self.assertIn("GARMIN_REQUIRE_BROWSER_TESTS: '1'", block)
+        self.assertIn("tests.test_garmin_dose_browser", block)
+
 
 class WorkflowLayoutTests(unittest.TestCase):
     """수집은 feeds에서만 돈다. 두 곳에서 돌면 같은 Garmin 계정에 로그인이 겹치고 결과가 두 갈래로 갈라진다."""
