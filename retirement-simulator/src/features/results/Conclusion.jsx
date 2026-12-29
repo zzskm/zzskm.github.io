@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { buildConclusion, chanceSentence, mcVerdict } from "../../insights/conclusion.js";
+import { buildConclusion, chanceScope, chanceSentence, mcVerdict } from "../../insights/conclusion.js";
 import { TERMS } from "../../insights/terms.js";
 import { Help } from "../../components/Help.jsx";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
@@ -24,6 +24,7 @@ export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
         {mc ? <>
           <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {chance.text} <Help term="성공확률">{TERMS.chance}</Help></p>
           <p className="text-sm text-slate-700">{chanceSentence(result, mc)}</p>
+          <p className="text-[13px] text-slate-600" data-chance-scope>{chanceScope(input)}</p>
         </> : <p className="text-sm text-slate-600">성공확률 계산 중…</p>}
       </div>
       {input.projectionStress === true && (
