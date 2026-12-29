@@ -125,7 +125,7 @@ def refresh_months(window_start: date, today: date) -> list[tuple[int, int]]:
     return months_between(min(window_start, today - timedelta(days=REFRESH_DAYS)), today)
 
 
-def _note_from_item(item: dict[str, Any]) -> dict[str, Any] | None:
+def note_from_item(item: dict[str, Any]) -> dict[str, Any] | None:
     note_id, day = item.get("id"), item.get("date")
     if str(item.get("itemType")).lower() != "note" or not isinstance(note_id, int) or isinstance(note_id, bool):
         return None
@@ -178,7 +178,7 @@ def fetch_notes(client: Any, months: list[tuple[int, int]], call: Call,
             continue
         months_ok.add((year, month))
         for item in items:
-            note = _note_from_item(item) if isinstance(item, dict) else None
+            note = note_from_item(item) if isinstance(item, dict) else None
             # 앞뒤 달의 날이 목록에 섞여 올 수 있다. 그 날은 그 달을 읽을 때 센다.
             if note is not None and _note_month(note) == (year, month):
                 notes[note["id"]] = note

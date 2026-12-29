@@ -5,6 +5,7 @@
 #
 # 사용: bash tests/garmin_weight_ci.sh <unittest 인자...>
 #   예: bash tests/garmin_weight_ci.sh tests.test_garmin_weight_browser
+#       bash tests/garmin_weight_ci.sh tests.test_garmin_dose_browser
 #       bash tests/garmin_weight_ci.sh discover -s tests -p 'test_garmin*.py'
 set -uo pipefail
 

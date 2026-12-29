@@ -8,11 +8,11 @@
     fatText: '#BE185D',
     guardrail: '#D97706',
     textPrimary: '#14171F',
-    actual: '#6B7280',
+    actual: '#676E7B',
     predict: '#6D28D9',
     predictFill: 'rgba(109, 40, 217, 0.09)',
-    target: '#6B7280',
-    tick: '#6B7280',
+    target: '#676E7B',
+    tick: '#676E7B',
     crosshair: '#EAECEF',
     font: '"Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif',
   };
@@ -32,6 +32,30 @@
     const mag = Math.abs(delta).toFixed(digits);
     if (Number(mag) === 0) return `±${mag} kg`;
     return `${delta > 0 ? '+' : '−'}${mag} kg`;
+  }
+
+  // 빠진 체중의 구성에서 성분마다 보일 글자. 늘어난 성분과 전체보다 많이 줄어든 성분에는 몫(%)을 쓰지 않는다: 음수나 100%를 넘는 몫은 읽을 수 없다.
+  // note는 지방이 전체보다 많이 줄었을 때의 한 줄(아니면 '').
+  function breakdownTexts(breakdown) {
+    const items = [
+      ['fat', '지방', breakdown.fatLossKg, breakdown.fatSharePct],
+      ['muscle', '근육', breakdown.muscleLossKg, breakdown.muscleSharePct],
+      ['other', '기타', breakdown.otherLossKg, breakdown.otherSharePct],
+    ].map(([key, label, lossKg, sharePct]) => {
+      const size = Math.abs(lossKg).toFixed(1);
+      const share = Math.round(sharePct);
+      return {
+        key,
+        label,
+        kg: Number(size) === 0 ? `${size} kg` : `${lossKg > 0 ? '−' : '+'}${size} kg`,
+        pct: lossKg >= 0 && share <= 100 ? `${share}%` : '',
+      };
+    });
+    return {
+      items,
+      spoken: items.map(({ label, kg, pct }) => `${label} ${pct || kg}`).join(', '),
+      note: breakdown.fatLossKg > breakdown.totalLossKg && !items[0].pct ? '지방이 체중보다 더 줄었습니다(다른 성분이 늘었습니다).' : '',
+    };
   }
 
   function makeEl(tag, className, text, children = []) {
@@ -1129,6 +1153,7 @@
 
   window.GWAppHelpers = {
     THEME,
+    breakdownTexts,
     WEEKLY_RULES,
     finiteNumber,
     isFiniteNumber,

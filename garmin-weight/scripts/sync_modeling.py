@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 import statistics
 from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -1238,6 +1239,11 @@ def classify_trend_state(
     return {"state": "maintaining", "priorLossKg": None}
 
 
+def _kg1(value: float) -> str:
+    """문장에 쓰는 체중. 화면의 toFixed(1)과 같은 글자가 되게 반올림한다(f"{84.25:.1f}"는 84.2, 화면은 84.3)."""
+    return str(Decimal(value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
 def build_insight(
     current_kg: float | None,
     ewma_kg: float | None,
@@ -1271,7 +1277,7 @@ def build_insight(
                 when = f"최근 측정({measured.month}/{measured.day})"
             else:
                 when = "최근 측정"
-            lines.append(f"{when} {current_kg}kg이지만 추세는 {ewma_kg}kg입니다. {direction} 수 있습니다.")
+            lines.append(f"{when} {_kg1(current_kg)}kg이지만 추세는 {_kg1(ewma_kg)}kg입니다. {direction} 수 있습니다.")
 
     state = (trend or {}).get("state")
     days = (plateau or {}).get("durationDays", 0)

@@ -6,6 +6,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import logging
 import subprocess
 import sys
 import tempfile
@@ -30,10 +31,21 @@ SPEC.loader.exec_module(add_note)
 
 
 class FakeGarminClient:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, str, dict]] = []
+    """notes는 Garmin에 이미 있는 메모 [(id, 날짜, 제목, 내용)]. 목록에는 실제처럼 내용이 없고 id로 다시 받아야 한다."""
 
+    def __init__(self, notes: tuple = ()) -> None:
+        self.calls: list[tuple[str, str, dict]] = []
+        self.reads: list[str] = []
+        self.notes = list(notes)
         self.client = self
+
+    def connectapi(self, path: str):
+        self.reads.append(path)
+        if path.startswith("/calendar-service/year/"):
+            return {"calendarItems": [{"itemType": "activity", "id": 1, "date": "2030-05-14", "title": "x"},
+                                      *({"itemType": "note", "id": i, "date": day, "title": title} for i, day, title, _ in self.notes)]}
+        note = next(n for n in self.notes if path == f"/calendar-service/note/{n[0]}")
+        return {"id": note[0], "noteName": note[2], "content": note[3], "date": note[1]}
 
     def post(self, _domain: str, path: str, json=None):
         self.calls.append((path, "POST", json))
@@ -99,6 +111,80 @@ class AddGarminNoteTests(unittest.TestCase):
         self.assertEqual(client.calls[1], (
             "/calendar-service/note/99", "PUT", {"id": 99, "noteName": "제목2", "content": "내용2", "date": "2026-12-24"},
         ))
+
+    def run_main(self, client: FakeGarminClient, payload: dict) -> tuple[int, str]:
+        """봉인한 메모로 main을 돌린다. (종료 코드, 출력과 로그)."""
+        sync_mod = add_note._load_sync_garmin()
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            key, sealed = Path(tmp) / "note.pem", Path(tmp) / "payload.txt"
+            key.write_bytes(self.private_pem)
+            sealed.write_text(json.dumps(add_note.encrypt_note_payload(self.public_doc, payload)), encoding="utf-8")
+            handler = logging.StreamHandler(out)
+            add_note.LOGGER.addHandler(handler)
+            try:
+                with mock.patch.object(add_note, "_load_sync_garmin", return_value=sync_mod), \
+                     mock.patch.object(sync_mod, "build_client", return_value=(client, "token")), \
+                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    code = add_note.main(["--private-key-file", str(key), "--payload-file", str(sealed)])
+            finally:
+                add_note.LOGGER.removeHandler(handler)
+        return code, out.getvalue()
+
+    NOTE = {"v": 1, "date": "2030-05-14", "title": "SECRET_TITLE", "content": "7.5mg/60클릭/복부 왼\nSECRET_MEMO"}
+
+    def test_a_note_that_is_already_there_is_not_created_again(self) -> None:
+        # Garmin이 줄바꿈이나 앞뒤 빈칸을 다르게 돌려줘도 같은 메모다.
+        there = (7, "2030-05-14", " SECRET_TITLE ", "7.5mg/60클릭/복부 왼\r\nSECRET_MEMO\n")
+        client = FakeGarminClient(((5, "2030-05-14", "SECRET_TITLE", "다른 내용"), there))
+        code, out = self.run_main(client, self.NOTE)
+        self.assertEqual((0, []), (code, client.calls), out)
+        self.assertIn("status=duplicate", out)
+        self.assertEqual("/calendar-service/year/2030/month/4", client.reads[0])
+        for secret in ("SECRET", "2030-05-14", "7.5mg"):
+            self.assertNotIn(secret, out)
+
+    def test_a_note_that_differs_in_day_title_or_content_is_created(self) -> None:
+        day, title, content = self.NOTE["date"], self.NOTE["title"], self.NOTE["content"]
+        for other in ((7, "2030-05-07", title, content), (7, day, "다른 제목", content), (7, day, title, content + "!")):
+            with self.subTest(other=other[1:3]):
+                client = FakeGarminClient((other,))
+                code, out = self.run_main(client, self.NOTE)
+                self.assertEqual((0, ["POST"]), (code, [method for _, method, _ in client.calls]), out)
+                self.assertIn("status=created", out)
+
+    def test_an_edit_does_not_look_for_duplicates(self) -> None:
+        client = FakeGarminClient(((7, "2030-05-14", self.NOTE["title"], self.NOTE["content"]),))
+        code, out = self.run_main(client, {**self.NOTE, "noteId": 7})
+        self.assertEqual((0, ["PUT"], []), (code, [method for _, method, _ in client.calls], client.reads), out)
+
+    def test_nothing_is_created_when_the_day_cannot_be_read(self) -> None:
+        existing = ((7, "2030-05-14", self.NOTE["title"], self.NOTE["content"]),)
+
+        def broken(where: str, answer):
+            client = FakeGarminClient(existing)
+            real = client.connectapi
+
+            def connectapi(path: str):
+                if where not in path:
+                    return real(path)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            client.connectapi = connectapi
+            return client
+
+        for where, answer in (("/month/", RuntimeError("SECRET_URL")), ("/month/", None), ("/month/", {}),
+                              ("/note/", RuntimeError("SECRET_URL")), ("/note/", None)):
+            with self.subTest(where=where, answer=type(answer).__name__):
+                client = broken(where, answer)
+                code, out = self.run_main(client, self.NOTE)
+                self.assertEqual((1, []), (code, client.calls), out)
+                self.assertIn("status=failed", out)
+                self.assertIn("NoteLookupError", out)
+                for secret in ("SECRET", "2030-05-14", "7.5mg"):
+                    self.assertNotIn(secret, out)
 
     def test_longest_note_fits_the_payload_limit(self) -> None:
         payload = {"v": 1, "date": "2026-12-24", "title": "가" * 200, "content": "가" * 4000, "noteId": 10**10}

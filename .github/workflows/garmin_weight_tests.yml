@@ -147,6 +147,13 @@ jobs:
           GARMIN_REQUIRE_BROWSER_TESTS: '1'
           GARMIN_BROWSER_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bash tests/garmin_weight_ci.sh tests.test_garmin_weight_browser
+      # 투약 기록 입력 페이지. GitHub로 가는 요청은 테스트가 모두 가로챈다.
+      - name: Note page
+        if: matrix.shard == 2
+        env:
+          PYTHONUTF8: '1'
+          GARMIN_REQUIRE_BROWSER_TESTS: '1'
+        run: bash tests/garmin_weight_ci.sh tests.test_garmin_dose_browser
       # 프로필을 유지한 채 브라우저를 여러 번 다시 띄워 설치·배포·오프라인을 본다.
       - name: Service worker life cycle
         if: matrix.shard == 1

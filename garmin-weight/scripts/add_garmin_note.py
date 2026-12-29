@@ -20,6 +20,7 @@ import os
 import sys
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 LOGGER = logging.getLogger("garmin_weight")
@@ -44,15 +45,23 @@ class NoteError(ValueError):
     """암호문이나 메모 입력을 쓸 수 없다. 메시지에 키나 내용을 넣지 않는다."""
 
 
-def _load_sync_garmin() -> Any:
-    path = Path(__file__).resolve().parent / "sync_garmin.py"
-    spec = importlib.util.spec_from_file_location("sync_garmin", path)
+class NoteLookupError(RuntimeError):
+    """그날 메모를 읽지 못해 겹치는지 알 수 없다. 메시지에 날짜나 내용을 넣지 않는다."""
+
+
+def _load_module(name: str) -> Any:
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
-        raise RuntimeError("sync_garmin module not found")
+        raise RuntimeError(f"{name} module not found")
     module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault("sync_garmin", module)
+    sys.modules.setdefault(name, module)
     spec.loader.exec_module(module)
     return module
+
+
+def _load_sync_garmin() -> Any:
+    return _load_module("sync_garmin")
 
 
 def _b64(raw: bytes) -> str:
@@ -199,6 +208,14 @@ def decrypt_note_payload(private_pem: bytes | str, envelope: Any) -> dict[str, A
     return payload
 
 
+def _clean_title(text: str) -> str:
+    return text.strip()
+
+
+def _clean_content(text: str) -> str:
+    return text.replace("\r\n", "\n").strip()
+
+
 def validate_note(payload: Any) -> dict[str, Any]:
     """복호화한 메모 필드를 엄격히 확인한다."""
     if not isinstance(payload, dict):
@@ -216,14 +233,14 @@ def validate_note(payload: Any) -> dict[str, Any]:
     title_raw = payload.get("title")
     if not isinstance(title_raw, str):
         raise NoteError("title must be text")
-    title = title_raw.strip()
+    title = _clean_title(title_raw)
     if not title or len(title) > MAX_TITLE_CHARS:
         raise NoteError("title length out of range")
 
     content_raw = payload.get("content", "")
     if not isinstance(content_raw, str):
         raise NoteError("content must be text")
-    content = content_raw.replace("\r\n", "\n").strip()
+    content = _clean_content(content_raw)
     if len(content) > MAX_CONTENT_CHARS:
         raise NoteError("content too long")
 
@@ -236,6 +253,47 @@ def validate_note(payload: Any) -> dict[str, Any]:
     if note_id is not None:
         result["noteId"] = note_id
     return result
+
+
+def has_same_note(client: Any, note: dict[str, Any], sync_garmin: Any) -> bool:
+    """그날 Garmin에 날짜·제목·내용이 같은 메모가 이미 있는가. 읽지 못하면 NoteLookupError.
+
+    읽는 길은 수집(private_log.fetch_notes)과 같다: 달 목록에서 그날 메모를 찾고, 목록에 없는 내용은 메모마다 받는다.
+    """
+    def read(name: str, path: str) -> dict[str, Any]:
+        # safe_call은 실패해도 이름, 예외 클래스, HTTP 상태만 로그에 남긴다.
+        value, status = sync_garmin.safe_call(SimpleNamespace(**{name: lambda: client.connectapi(path)}), name)
+        if status == "failed" or not isinstance(value, dict):
+            raise NoteLookupError("calendar could not be read")
+        return value
+
+    day = date.fromisoformat(note["date"])
+    month = read("calendar_month", f"/calendar-service/year/{day.year}/month/{day.month - 1}")  # 월은 0부터
+    items = month.get("calendarItems")
+    if not isinstance(items, list):
+        raise NoteLookupError("calendar could not be read")
+    note_from_item = _load_module("private_log").note_from_item
+    for item in items:
+        found = note_from_item(item) if isinstance(item, dict) else None
+        if found is None or found["date"] != note["date"]:
+            continue
+        detail = read("calendar_note", f"/calendar-service/note/{found['id']}")
+        title = detail["noteName"] if isinstance(detail.get("noteName"), str) else found["title"]
+        content = detail["content"] if isinstance(detail.get("content"), str) else ""
+        if _clean_title(title) == note["title"] and _clean_content(content) == note["content"]:
+            return True
+    return False
+
+
+def save_note(client: Any, note: dict[str, Any], sync_garmin: Any) -> str:
+    """메모를 저장한다. 새 메모가 이미 있는 것과 같으면 만들지 않는다. 반환값: created | updated | duplicate.
+
+    같은 메모를 두 번 보내도(다시 누름, 새로 고친 뒤 다시 보냄) 하나만 남긴다. 겹치면 펜 사용량이 두 번 빠진다.
+    메모 실행은 한 번에 하나씩 돌므로(feeds의 concurrency) 확인과 저장 사이에 다른 실행이 끼어들지 않는다.
+    """
+    if "noteId" not in note and has_same_note(client, note, sync_garmin):
+        return "duplicate"
+    return post_calendar_note(client, note)
 
 
 def post_calendar_note(client: Any, note: dict[str, Any]) -> str:
@@ -352,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        status = post_calendar_note(client, note)
+        status = save_note(client, note, sync_garmin)
     except Exception as exc:
         sync_garmin.annotate("error", f"garmin note status=failed auth={auth} error={sync_garmin.describe_error(exc)}")
         return 1
