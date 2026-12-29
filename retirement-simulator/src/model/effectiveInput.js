@@ -45,3 +45,8 @@ export function serviceYearsAtRetirement(input) {
 // retirement-time events are over, and everything that would start at retirement starts now.
 export function isAlreadyRetired(input) { return input.retireAge <= input.currentAge; }
 export function retirementStartAge(input) { return Math.max(input.retireAge, input.currentAge); }
+
+// Work after retirement pays until the planner reaches this age: 70 means through 69.
+// Plans that do not set it follow the start of the national pension, as every plan did before the setting existed.
+export function sideWorkEndAge(input) { return input.postRetireWorkUntilAge ?? input.selfPensionStartAge; }
+export function hasSideWork(input) { return input.postRetireSideIncome > 0 && sideWorkEndAge(input) > retirementStartAge(input); }

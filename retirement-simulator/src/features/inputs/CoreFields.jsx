@@ -2,7 +2,7 @@ import React from "react";
 import { UI_RANGES } from "../../model/defaults.js";
 import { CURRENT_YEAR, ASSUMPTIONS } from "../../model/assumptions.js";
 import { estimatedPensionMonthlyFor } from "../../model/pension.js";
-import { isAlreadyRetired, retirementStartAge } from "../../model/effectiveInput.js";
+import { isAlreadyRetired, retirementStartAge, sideWorkEndAge } from "../../model/effectiveInput.js";
 import { NumericField, SalaryInput } from "../../components/NumericField.jsx";
 import { Toggle } from "../../components/Section.jsx";
 import { resizeChildren, monthlyBudget } from "../../components/quickEntry.js";
@@ -72,6 +72,18 @@ export function IncomeFields({ input, onChange }) {
     {isAlreadyRetired(input) && <Note>은퇴한 뒤에는 본인 소득을 국민연금 추정에만 씁니다. 퇴직 전 금액을 넣어 주세요.</Note>}
     {input.spouseEnabled && salary("spouse")}
     <PensionFields person="self" input={input} onChange={onChange} />
+  </>;
+}
+
+export function SideWorkFields({ input, onChange }) {
+  const end = sideWorkEndAge(input), start = retirementStartAge(input), f = { input, onChange };
+  return <>
+    <Num k="postRetireSideIncome" label="퇴직 후 일해서 버는 월 소득" {...f} hint="재취업이나 부업으로 버는 세후 금액입니다. 오늘 돈으로 넣으세요." />
+    <Num k="postRetireWorkUntilAge" label="몇 세까지 일할지" {...f} value={end}
+      hint={end > start
+        ? `${end}세가 되기 전까지 번다고 봅니다.${input.postRetireWorkUntilAge === null ? " 정하지 않으면 국민연금 시작 나이를 따라갑니다." : ""}`
+        : `${start}세보다 늦어야 이 소득을 더합니다.`} />
+    {input.postRetireSideIncome > 0 && <Note>다시 일하면서 국민연금을 더 내거나 직장 건강보험에 드는 것은 반영하지 않습니다.{end > Math.max(start, input.selfPensionStartAge) && ` 국민연금을 받는 동안 월평균소득금액이 약 ${ASSUMPTIONS.krPolicy.npEarningsLimitMonthly}만원 이상이면 연금이 깎일 수 있지만 이것도 빼지 않습니다(2026년 기준).`}</Note>}
   </>;
 }
 

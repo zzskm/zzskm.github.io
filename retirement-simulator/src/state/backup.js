@@ -33,6 +33,10 @@ export function parseBackup(text, year) {
       if(typeof def==='boolean' && typeof input[key]!=='boolean') throw new Error(`${key}: 선택값을 확인해주세요.`);
     }
     for(const [key,range] of Object.entries(UI_RANGES)) {
+      if(key==='postRetireWorkUntilAge') {
+        if(input[key]===null) continue;   // 정하지 않은 계획
+        if(!Number.isInteger(input[key])) throw new Error(`${key}: 정수가 필요합니다.`);
+      }
       const v=input[key], hi=Math.max(range.max,range.typedMax??range.max);
       // Accept existing ages and zero living costs from legacy versions, but bound imported work.
       if(v < (['workingLivingCost','bridgeLivingCost','retirementLivingCost'].includes(key)?0:range.min) || v > hi) throw new Error(`${key}: 허용 범위를 벗어났습니다.`);
