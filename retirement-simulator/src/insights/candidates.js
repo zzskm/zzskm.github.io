@@ -31,7 +31,7 @@ export function buildCandidates(input, mode='improve') {
   if(homePlan(input)==='pension')break;   // 이미 고른 집 활용 방법은 바꾸지 않는다
   if(input.downsizeEnabled&&ratio>=input.downsizeRatio)continue;
   const age=retireStart;
-  if(age<input.selfLifeExpectancy)add(`house${ratio}`,`${age}세에 집값 ${Math.round(ratio*100)}%짜리 집으로 옮기기`,'집값의 차액을 금융자산으로 옮깁니다.',{downsizeEnabled:true,downsizeAge:age,downsizeRatio:ratio},Math.ceil((1-ratio)*5),'housing');
+  if(age<input.selfLifeExpectancy)add(`house${ratio}`,`${age}세에 집값 ${Math.round(ratio*100)}%짜리 집으로 옮기기`,input.hasMortgage?'집값 차액에서 이사 비용을 빼고, 남은 대출을 갚은 뒤 예금에 넣습니다.':'집값 차액에서 이사 비용을 빼고 예금에 넣습니다.',{downsizeEnabled:true,downsizeAge:age,downsizeRatio:ratio},Math.ceil((1-ratio)*5),'housing');
  }
  if(input.housingMode==='own'&&input.housePrice>0&&homePlan(input)==='none')for(const start of [65,70,75]){
   const age=Math.max(start,retireStart);

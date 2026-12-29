@@ -64,6 +64,8 @@ function notes(input, result) {
   if (input.housingMode === "own" && input.hasMortgage) {
     const paid = result.yearlyAssetFlow.find(y => y.age >= input.retireAge && y.mortgage === 0)?.age;
     const how = { scheduled: "정해진 원리금만 갚습니다", surplus: "남는 돈으로 원금을 먼저 갚습니다", buffered: "2년 치 지출을 남기고 예금으로 원금을 갚습니다" }[input.mortgagePriority ?? "surplus"];
+    const sale = result.downsizeEvents.find(e => e.label === "주택 다운사이징" && e.repaid > 0);
+    if (sale) list.push(`${sale.age}세에 집을 줄이면서 차액으로 대출 ${fmt만원(sale.repaid)}을 갚습니다.${sale.loanLeft > 0 ? ` 남은 ${fmt만원(sale.loanLeft)}은 새 집에 이어집니다.` : ""}`);
     list.push(`퇴직 후 대출은 ${how}. ${paid === undefined ? "계획 기간 안에 다 갚지 못합니다." : paid <= retirementStartAge(input) ? "퇴직할 때는 대출이 남지 않습니다." : `${paid}세에 다 갚습니다.`}`);
   }
   if (input.housingMode === "own") list.push(input.allowAutoHousingConversion === true

@@ -4,6 +4,6 @@ export const SECTION_FIELDS = {
   '버는 돈': ['selfCurrentSalary','selfSalaryBasis','spouseCurrentSalary','spouseSalaryBasis','selfNpInputMode','selfNpManualMonthly','selfNpAutoMode','selfNpYears','selfPensionStartAge','spouseNpInputMode','spouseNpManualMonthly','spouseNpAutoMode','spouseNpYears','spousePensionStartAge','applyBasicPension','salaryGrowthRate','postRetireSideIncome','includeSeveranceLumpSum','dcContributionEnabled','serviceYears'],
   '쓰는 돈': ['workingLivingCost','bridgeLivingCost','retirementLivingCost','lateLifeSpendingCut','applyMedicalCost','medicalCostMultiplier','careEnabled','careYears','careMonthlyCost','applyHealthInsurance'],
   '가진 돈': ['savingsBalance','investmentBalance','investmentReturnRate','savingsReturnRate','returnVolatility','monthlyAddSaving'],
-  '집과 대출': ['housingMode','housePrice','hasMortgage','mortgageBalance','monthlyMortgagePayment','mortgageRate','mortgagePriority','deposit','monthlyRent','housingMaintenance','houseInflationRate','allowAutoHousingConversion','downsizeEnabled','downsizeAge','downsizeRatio','homePensionEnabled','homePensionAge'],
+  '집과 대출': ['housingMode','housePrice','hasMortgage','mortgageBalance','monthlyMortgagePayment','mortgageRate','mortgagePriority','deposit','monthlyRent','housingMaintenance','houseInflationRate','allowAutoHousingConversion','downsizeEnabled','downsizeAge','downsizeRatio','downsizeCostRate','homePensionEnabled','homePensionAge'],
   '물가와 시장 충격': ['inflationRate','stressTest','projectionStress','scenarioBandSpread'],
 };

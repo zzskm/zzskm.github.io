@@ -41,6 +41,7 @@ const UI_RANGES = {
   childCostMultiplier:      { min: 0.5, max: 2.0, step: 0.1, unit: "×" },
   downsizeAge:              { min: 40, max: 105, step: 1, unit: "세" },
   downsizeRatio:            { min: 0, max: 1, step: 0.05, unit: "" },
+  downsizeCostRate:         { min: 0, max: 10, step: 0.1, unit: "%" },
   homePensionAge:           { min: 55, max: 105, step: 1, unit: "세" },
   careYears:                { min: 0, max: 15, step: 1, unit: "년" },
   careMonthlyCost:          { min: 0, max: 600, step: 10, unit: "만원/월", typedMax: 2000 },
@@ -116,6 +117,7 @@ const PRESETS = {
     downsizeEnabled: false,
     downsizeAge: 65,
     downsizeRatio: 0.6,
+    downsizeCostRate: ASSUMPTIONS.assetRules.downsizeCostRateDefault,   // % — 파는 집값 대비 중개보수·취득세·이사비
     homePensionEnabled: false,     // 집 축소와 함께 켜지지 않는다 — effectiveInput.js의 homePlan
     homePensionAge: 70,            // 본인 나이. 월지급금은 그때 부부 중 어린 쪽 나이로 정한다 (평균 가입 나이 72세)
     // 의료비

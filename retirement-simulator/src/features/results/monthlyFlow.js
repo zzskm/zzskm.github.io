@@ -31,11 +31,11 @@ export function planEvents(input, result) {
   if(result.spouseNpMonthly>0&&lives(input.spousePensionStartAge))add(at(input.spousePensionStartAge),'배우자 국민연금 시작');
  }
  for(const e of result.childEventList)add(e.age,e.label);
- for(const e of result.downsizeEvents)add(e.age,e.label==='주택 다운사이징'?'집 줄이기':e.label);
+ for(const e of result.downsizeEvents)add(e.age,e.label!=='주택 다운사이징'?e.label:!(e.repaid>0)?'집 줄이기':e.loanLeft>0?'집 줄이고 대출 일부 갚음':'집 줄이고 대출 다 갚음');
  years.forEach((y,n)=>{
   const before=years[n-1];
   if(!before)return;
-  if(before.mortgage>0&&y.mortgage===0&&!result.downsizeEvents.some(e=>e.age===y.age))add(y.age,'대출 다 갚음');
+  if(before.mortgage>0&&y.mortgage===0&&!result.downsizeEvents.some(e=>e.age===y.age&&(e.label!=='주택 다운사이징'||e.repaid>0&&e.loanLeft===0)))add(y.age,'대출 다 갚음');
   if(!(before.careMonthly>0)&&y.careMonthly>0)add(y.age,'간병비 시작');
  });
  return events.sort((a,b)=>a.age-b.age);

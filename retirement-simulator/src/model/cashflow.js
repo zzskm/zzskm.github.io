@@ -152,6 +152,14 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
   let financialSavings     = input.savingsBalance;      // 저축성 (예금·MMF, 스트레스 미적용)
   let financialInvestments = input.investmentBalance;   // 투자성 (DC/IRP·주식·ETF, 스트레스 적용)
 
+  // 저축성 → 투자성 순으로 꺼낸다. 둘 다 바닥나면 저축성이 음수가 되어 소진을 나타낸다
+  const withdraw = amount => {
+    const fromSav = Math.min(Math.max(0, financialSavings), amount);
+    const fromInv = Math.min(Math.max(0, financialInvestments), amount - fromSav);
+    financialInvestments -= fromInv;
+    financialSavings -= amount - fromInv;
+  };
+
   // ── 주거 모드 초기화 (cascade로 변경 가능 — mutable 로컬 변수) ──
   const housing = effectiveHousing(input);   // 다른 주거 형태용으로 남겨 둔 값은 여기서 걸러진다
   let simHousingMode = housing.housingMode;
@@ -353,10 +361,18 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     // ── 수동 다운사이징 (자가 모드만) ──
     if (!downsizeDone && isOwn() && housing.downsizeEnabled && age === input.downsizeAge) {
       const liquidated = house * (1 - input.downsizeRatio);
-      financialSavings += liquidated;
+      const cost = house * (input.downsizeCostRate ?? 0) / 100;
+      // 판 집의 대출부터 갚는다. 모자라면 남은 대출이 같은 조건으로 새 집에 이어진다. 갚는 돈은 그해 돈으로 맞춘다
+      const proceeds = Math.max(0, liquidated - cost);
+      const repaidNom = Math.min(mortgageNom, proceeds * nominal);
+      const repaid = repaidNom / nominal;
+      mortgageNom -= repaidNom;
+      mortgage = mortgageNom / Math.pow(1 + inflRate, t + 1);
+      financialSavings += proceeds - repaid;
+      withdraw(Math.max(0, cost - liquidated));   // 차액보다 이사 비용이 크면 모아 둔 돈으로 낸다
       house = house * input.downsizeRatio;
       downsizeDone = true;
-      downsizeEvents.push({ age, label: "주택 다운사이징", liquidated });
+      downsizeEvents.push({ age, label: "주택 다운사이징", liquidated, cost, repaid, toSavings: proceeds - repaid, loanLeft: mortgageNom / nominal, newHouse: house });
     }
 
     // 퇴직 시점 금융자산 = 퇴직 해 현금흐름·수익 반영 이전 잔액 (퇴직금 일시금·다운사이징 반영 후)
@@ -428,12 +444,7 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     financialInvestments += extraSavingAnnual;
     const net = cashflowAfterMortgage - extraSavingAnnual;
     if (net >= 0) financialSavings += net;
-    else {
-      const fromSav = Math.min(Math.max(0, financialSavings), -net);
-      const fromInv = Math.min(Math.max(0, financialInvestments), -net - fromSav);
-      financialInvestments -= fromInv;
-      financialSavings -= -net - fromInv;   // 둘 다 바닥나면 음수로 소진을 나타낸다
-    }
+    else withdraw(-net);
 
     // Optional proactive paydown from *liquid savings only*. Keep 24 months of
     // estimated total outflow in reserve; investment and pension assets remain untouched.
