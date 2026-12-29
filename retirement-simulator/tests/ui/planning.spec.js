@@ -366,9 +366,9 @@ test('people with plans from the older model see the change once, new people nev
  await page.evaluate(v=>sessionStorage.setItem('seen',v),seen);await page.reload();await resultsPanel(page);
  await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);await expect(notice).toHaveCount(0);
 });
-test('a new visitor gets no comparison and does not load the old model',async({browser})=>{
+test('a new visitor gets no comparison and does not load the old model',async({browser,baseURL})=>{
  const context=await browser.newContext(),page=await context.newPage(),loaded=[];page.on('request',r=>loaded.push(r.url()));
- await page.goto('http://127.0.0.1:4173/retirement-simulator/');
+ await page.goto(`${baseURL}/retirement-simulator/`);
  await expect(page.getByRole('dialog')).toBeVisible();await expect(page.getByRole('region',{name:'계산 방식 변경 안내'})).toHaveCount(0);
  expect(loaded.some(url=>/upgradeWorker/.test(url))).toBe(false);await context.close();
 });
@@ -383,6 +383,53 @@ test('home choices are exclusive and the home pension explains its amount or its
  await expect(home.getByRole('status')).toContainText('55세가 되어야');
  await group.getByRole('button',{name:'집 축소',exact:true}).click();
  await expect.poll(async()=>{const i=(await stored(page)).scenarios[0].input;return [i.homePensionEnabled,i.downsizeEnabled];}).toEqual([false,true]);
+});
+test('downsizing shows the moving cost, the loan it repays and what is left',async({page})=>{
+ await page.goto('/retirement-simulator/');await inputPanel(page);
+ const home=await openMore(page,'집과 대출');await expect(home.locator('[data-field-key="downsizeCostRate"]')).toHaveCount(0);
+ await home.getByRole('group',{name:'노후 집 활용'}).getByRole('button',{name:'집 축소',exact:true}).click();
+ const cost=home.getByLabel('이사 비용 (파는 집값 대비)',{exact:true}),status=home.getByRole('status');
+ await expect(cost).toHaveValue('2');
+ await expect(status).toContainText('이사 비용으로 600만원을 씁니다. 예금에 1.1억원을 넣습니다.');
+ const loan=home.locator('[data-field-key="mortgageBalance"]'),pay=home.locator('[data-field-key="monthlyMortgagePayment"]');
+ await loan.fill('25000');await loan.press('Enter');await pay.fill('100');await pay.press('Enter');
+ await expect(status).toContainText(/남은 대출을 갚는 데 [\d,.]+(만|억)원/);
+ await cost.fill('0');await cost.press('Enter');await expect(status).toContainText('이사 비용으로 0만원');
+ await expect.poll(async()=>(await stored(page)).scenarios[0].input.downsizeCostRate).toBe(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ await resultsPanel(page);await expect(page.getByText(/집 줄이고 대출 (다|일부) 갚음/)).toBeVisible();
+ await openDetails(page);await expect(page.getByText(/집을 줄이면서 차액으로 대출/)).toBeVisible();
+});
+test('editing a balance makes it this month, and only the months left are added',async({page})=>{
+ const year=new Date().getFullYear();await page.clock.setFixedTime(new Date(year,11,10,12));
+ await page.goto('/retirement-simulator/');await inputPanel(page);
+ const note=page.locator('#inputs-panel [data-balance-month]'),month=async()=>(await stored(page)).scenarios[0].input.balanceMonth;
+ await expect(note).toContainText('올해 1월 금액으로 봅니다. 올해 1년 치');
+ const age=page.getByLabel('현재 나이',{exact:true});await age.fill('41');await age.press('Enter');
+ await expect.poll(async()=>(await stored(page)).scenarios[0].input.currentAge).toBe(41);expect(await month()).toBe(1);
+ const savings=page.getByLabel('예금·현금',{exact:true});await savings.fill('4100');await savings.press('Enter');
+ await expect.poll(month).toBe(12);await expect(note).toContainText('올해는 남은 1개월 치만');await expect(note.getByRole('button')).toHaveCount(0);
+ const input=(await stored(page)).scenarios[0].input;await resultsPanel(page);
+ await expect(page.locator('[data-success-rate]')).toHaveText(`${runMonteCarlo(input).successRate}%`);
+});
+test('unchanged balances can be confirmed for this month, and a reset plan starts in it',async({page})=>{
+ const year=new Date().getFullYear();await page.clock.setFixedTime(new Date(year,6,10,12));
+ await page.goto('/retirement-simulator/');await inputPanel(page);
+ const note=page.locator('#inputs-panel [data-balance-month]');
+ await note.getByRole('button',{name:'7월 금액으로 바꾸기'}).click();await expect(note).toContainText('올해는 남은 6개월 치만');
+ const reset=page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'});await reset.click();await page.getByRole('button',{name:/한 번 더 누르면/}).click();
+ await expect.poll(async()=>{const i=(await stored(page)).scenarios[0].input;return [i.balanceMonth,i.savingsBalance];}).toEqual([7,KR_DEFAULTS.savingsBalance]);
+});
+test('a new plan and a household example start in this month',async({browser,baseURL})=>{
+ const context=await browser.newContext(),page=await context.newPage();await page.clock.setFixedTime(new Date(new Date().getFullYear(),6,10,12));
+ await page.goto(`${baseURL}/retirement-simulator/`);const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();
+ await expect.poll(async()=>(await stored(page)).scenarios[0].input.balanceMonth).toBe(7);
+ await dialog.getByLabel('비슷한 가구의 예시로 시작 (선택)').selectOption('couple');
+ for(let n=0;n<2;n++)await dialog.getByRole('button',{name:'다음',exact:true}).click();
+ await expect(dialog.locator('[data-balance-month="7"]')).toBeVisible();
+ await dialog.getByRole('button',{name:'계획에 반영'}).click();
+ await expect.poll(async()=>{const i=(await stored(page)).scenarios[0].input;return [i.balanceMonth,i.housingMode];}).toEqual([7,'jeonse']);
+ await context.close();
 });
 test('the late-life cut shows the resulting amount next to the living cost',async({page})=>{
  await page.goto('/retirement-simulator/');await inputPanel(page);
