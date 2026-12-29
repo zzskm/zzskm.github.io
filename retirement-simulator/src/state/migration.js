@@ -45,6 +45,7 @@ function normalizeInput(raw = {}) {
     spouseNpInputMode:   raw.spouseNpInputMode    ?? "auto",
     spouseNpManualMonthly: raw.spouseNpManualMonthly ?? 0,
     postRetireSideIncome: raw.postRetireSideIncome ?? raw.sideIncomeSelf ?? KR_DEFAULTS.postRetireSideIncome,
+    postRetireWorkUntilAge: raw.postRetireWorkUntilAge ?? null,
     // v4→v5 bucket rename: retirementBalance→investmentBalance, cashSavings→savingsBalance
     // 개인연금(privatePensionBalance)은 투자성 자산으로 통합
     investmentBalance:   raw.investmentBalance

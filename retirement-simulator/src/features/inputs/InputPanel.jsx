@@ -8,7 +8,7 @@ import { FieldContext } from "../../components/NumericField.jsx";
 import { Section, Toggle } from "../../components/Section.jsx";
 import { HomePlanFields, homePlanSummary } from "../../components/HomePlanFields.jsx";
 import { LateLifeCutField, CareFields } from "../../components/LaterLifeFields.jsx";
-import { Num, Note, Choice, FamilyFields, IncomeFields, PensionFields, SpendingFields, AssetFields, HousingFields } from "./CoreFields.jsx";
+import { Num, Note, Choice, FamilyFields, IncomeFields, PensionFields, SideWorkFields, SpendingFields, AssetFields, HousingFields } from "./CoreFields.jsx";
 
 const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만원`).join(" · ");
 const percent = v => `${v.toFixed(1)}%`;
@@ -39,13 +39,13 @@ export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
       <FamilyFields {...f} />
     </Section>
 
-    <Section title="버는 돈" more="연금 시작 나이, 소득 증가, 퇴직급여" details={<>
+    <Section title="버는 돈" more="연금 시작 나이, 퇴직 후 소득, 퇴직급여" details={<>
       {spouse && <PensionFields person="spouse" {...f} />}
       <PensionTiming person="self" {...f} />
       {spouse && <PensionTiming person="spouse" {...f} />}
       <Toggle label="기초연금 반영" value={input.applyBasicPension !== false} onChange={onChange("applyBasicPension")} hint="65세부터, 소득과 재산이 기준보다 적을 때만 더합니다." />
       {!retired && <Num k="salaryGrowthRate" label="연봉 상승률" {...f} hint="물가 상승을 포함한 비율입니다." />}
-      {retirementStartAge(input) < input.selfPensionStartAge && <Num k="postRetireSideIncome" label="퇴직 후 연금 받기 전 월 소득" {...f} hint="재취업이나 부업으로 버는 세후 금액입니다." />}
+      <SideWorkFields {...f} />
       {!retired && <>
         <Choice label="퇴직급여" value={severanceMode(input)} options={[["dc", "퇴직연금 (DC)"], ["lump", "퇴직금 한 번에"], ["none", "없음"]]} onChange={mode => onPatch(severancePatch(mode))} />
         <Note>{{

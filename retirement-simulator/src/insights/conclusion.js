@@ -1,5 +1,5 @@
 import { calculateScenario } from '../model/cashflow.js';
-import { isAlreadyRetired } from '../model/effectiveInput.js';
+import { homePlan, isAlreadyRetired } from '../model/effectiveInput.js';
 import { fmt만원 } from '../utils/formatting.js';
 import { shortfallKind, shortfallRanges, shortfallSentences, shortYears } from './shortfall.js';
 
@@ -21,9 +21,10 @@ export function shortBeforeRetirement(input, result) {
  return !isAlreadyRetired(input)&&result.depletionAge!==null&&result.depletionAge<input.retireAge;
 }
 
+// The words describe room in this calculation. They must not sound like a promise about the future.
 export function mcVerdict(rate) {
- if(rate>=95)return {text:'매우 안정',tone:'emerald'};
- if(rate>=90)return {text:'안정적',tone:'emerald'};
+ if(rate>=95)return {text:'여유 있는 편',tone:'emerald'};
+ if(rate>=90)return {text:'괜찮은 편',tone:'emerald'};
  if(rate>=75)return {text:'경계',tone:'amber'};
  return {text:'위험',tone:'red'};
 }
@@ -54,6 +55,12 @@ export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
  else if(gap===null)details.push('생활비를 줄이는 것만으로는 해결되지 않습니다. 주거비·대출·의료비까지 함께 살펴봐야 합니다.');
  else details.push(`${retired?'지금부터':'퇴직 후'} 생활비를 매달 ${gap.toLocaleString()}만원 줄이면 수익률이 일정할 때 부족이 없어집니다.`);
  return {kind,gap,tone:shortYears(result)>5?'red':'amber',headline:[(shock?'시장 충격이 오면 ':'')+until,missing].filter(Boolean).join(' · '),details};
+}
+
+// What the success rate leaves out, shown right next to it.
+export function chanceScope(input) {
+ const unusedHome=input.housingMode==='own'&&input.housePrice>0&&homePlan(input)==='none'&&input.allowAutoHousingConversion!==true;
+ return `투자 수익률만 흔든 값입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다.${unusedHome?' 집은 쓰지 않은 결과입니다.':''}`;
 }
 
 // Why a plan with no shortage can still have a success rate below 100%.

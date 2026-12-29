@@ -18,6 +18,7 @@ import { useDebugMode, useIsMobile } from "./components/hooks.js";
 import { FieldContext } from "./components/NumericField.jsx";
 import { Conclusion } from "./features/results/Conclusion.jsx";
 import { Adjustments } from "./features/results/Adjustments.jsx";
+import { Rework } from "./features/results/Rework.jsx";
 import { AssetChart } from "./features/results/AssetChart.jsx";
 import { AgeTable } from "./features/results/AgeTable.jsx";
 import { ResultDetails } from "./features/results/ResultDetails.jsx";
@@ -174,6 +175,7 @@ function App() {
   const mcResult = !mcStale ? mcState?.mc ?? null : null;
   const insights = !mcStale ? mcState?.insights ?? null : null;
   const targets = !mcStale ? mcState?.targets ?? null : null;
+  const rework = !mcStale ? mcState?.rework ?? null : null;
 
   const i = active.input;
 
@@ -401,6 +403,7 @@ function App() {
           <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} onApplyLife90={() => applyLifespan(90)} />
           {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
           <Adjustments input={i} insights={insights} targets={targets} failed={!!analysis.error} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
+          <Rework input={i} rework={rework} failed={!!analysis.error || (!mcStale && !!mcState?.reworkFailed)} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
           <AssetChart scenarios={scenarios} bandsById={bandsById} active={active} isMobile={isMobile} onActivate={setActiveId} />
           <AgeTable input={i} result={activeResult} />
           <ResultDetails input={i} band={activeBand} mc={mcResult} targets={targets} isMobile={isMobile} />

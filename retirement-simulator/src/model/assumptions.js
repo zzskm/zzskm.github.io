@@ -16,6 +16,9 @@ const ASSUMPTIONS = {
     contributionStartAge: 25,           // 자동 가입연수/퇴직급여 계산 기준 나이
     survivorPensionRatio: 0.50,         // 유족연금 단순 가정: 사망자 NP의 50%
     survivorOverlapRatio: 0.30,         // 본인 노령연금 선택 시 유족연금 중복 지급률
+    // 만원/월 — 이 금액부터 노령연금이 깎인다. 계산에는 넣지 않고 안내에만 쓴다. 2026년 A값 3,193,511원 + 200만원
+    //  국민연금법 제63조의2 (법률 제21203호, 2026.6.17 시행). https://www.mohw.go.kr/board.es?mid=a10503010100&bid=0027&act=view&list_no=1490872
+    npEarningsLimitMonthly: 519,
     basicPension: {                     // 기초연금 단순 모델 (2026 기준)
       monthlyFull: 34.97,               // 만원/월 — 기준연금액 (349,700원)
       coupleReductionRate: 0.20,        // 부부가 모두 받을 때 각 20% 감액 (기초연금법 제8조제1항, 2025.10.1 시행)

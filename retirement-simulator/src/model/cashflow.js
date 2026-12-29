@@ -1,6 +1,6 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS, CURRENT_YEAR } from "./assumptions.js";
-import { effectiveHousing, firstYearShare, isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode } from "./effectiveInput.js";
+import { effectiveHousing, firstYearShare, isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode, sideWorkEndAge } from "./effectiveInput.js";
 import { netToGrossAnnual, npEmployeeRate, takeHomeFactor } from "./taxation.js";
 import { homePensionQuote, growHomePensionLoan } from "./homePension.js";
 import { autoPensionStartAge, pensionClaimFactor, simEndAgeFor, estimatedPensionMonthlyFor } from "./pension.js";
@@ -263,10 +263,10 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
     let selfPensionAnnual   = npPayout(selfAlive,   selfIsPension,   selfNpMonthly,   selfSurvivorNpBonus);
     let spousePensionAnnual = npPayout(spouseAlive, spouseIsPension, spouseNpMonthly, spouseSurvivorNpBonus);
 
-    // ── 브릿지 소득 (본인 퇴직 후, 연금 개시 전) ──
+    // ── 퇴직 후 일해서 버는 소득 (본인, 정한 나이가 되기 전까지. 연금을 받는 동안에도 이어질 수 있다) ──
     const selfIsRetired = selfAlive && !selfIsWorking;
     const selfIsBridge  = selfIsRetired && !selfIsPension;
-    const bridgeSideAnnual = selfIsBridge ? input.postRetireSideIncome * 12 : 0;
+    const bridgeSideAnnual = selfIsRetired && age < sideWorkEndAge(input) ? input.postRetireSideIncome * 12 : 0;
 
     // ── 생활비 ──
     const isAnyoneAlive = selfAlive || spouseAlive;

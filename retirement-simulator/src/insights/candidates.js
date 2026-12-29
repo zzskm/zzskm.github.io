@@ -1,5 +1,5 @@
 import { normalizeInput } from '../state/migration.js';
-import { homePlan, homePlanPatch, isAlreadyRetired, retirementStartAge } from '../model/effectiveInput.js';
+import { hasSideWork, homePlan, homePlanPatch, isAlreadyRetired, retirementStartAge, sideWorkEndAge } from '../model/effectiveInput.js';
 import { calculateScenario } from '../model/cashflow.js';
 export function buildCandidates(input, mode='improve') {
  const out=[],retireStart=retirementStartAge(input);
@@ -21,7 +21,7 @@ export function buildCandidates(input, mode='improve') {
   const b=Math.max(50,Math.round(input.bridgeLivingCost*(1-p))),r=Math.max(50,Math.round(input.retirementLivingCost*(1-p)));
   if(b<=input.bridgeLivingCost&&r<=input.retirementLivingCost)add(`cut${p}`,`퇴직 후 생활비 약 ${Math.round(p*100)}% 줄이기`,'연금 받기 전과 받는 동안의 생활비를 함께 줄입니다.',{bridgeLivingCost:b,retirementLivingCost:r},Math.ceil(p*20),'spending');
  }
- if(retireStart<input.selfPensionStartAge)for(const n of [25,50,100])if(input.postRetireSideIncome+n<=2000)add(`side${n}`,`연금 받기 전까지 월 ${n}만원 벌기`,'퇴직한 뒤 국민연금이 나올 때까지 버는 돈입니다.',{postRetireSideIncome:input.postRetireSideIncome+n},Math.ceil(n/25),'bridge');
+ if(retireStart<sideWorkEndAge(input))for(const n of [25,50,100])if(input.postRetireSideIncome+n<=2000)add(`side${n}`,`퇴직 후 ${sideWorkEndAge(input)}세까지 월 ${n}만원 ${hasSideWork(input)?'더 ':''}벌기`,'퇴직한 뒤 다시 일해서 버는 세후 금액입니다.',{postRetireSideIncome:input.postRetireSideIncome+n},Math.ceil(n/25),'bridge');
  if(!isAlreadyRetired(input)&&input.selfCurrentSalary>0)for(const p of [.05,.1,.15]){
   const n=Math.min(input.workingLivingCost-50,Math.max(1,Math.round(input.workingLivingCost*p)));
   if(n>0)add(`save${n}`,`지금부터 월 ${n}만원 덜 쓰고 저축`,'퇴직할 때까지 줄인 만큼 예금이 늘어납니다.',{workingLivingCost:input.workingLivingCost-n},Math.ceil(p*20),'saving');

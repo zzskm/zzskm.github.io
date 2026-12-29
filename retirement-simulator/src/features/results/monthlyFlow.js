@@ -1,4 +1,5 @@
 import { ASSUMPTIONS } from '../../model/assumptions.js';
+import { hasSideWork, sideWorkEndAge } from '../../model/effectiveInput.js';
 
 // Income and spending groups shown to people. Moving surplus into investments is not spending, so it is left out.
 export const INCOME=[['work','근로'],['pension','연금'],['other','기타 수입']];
@@ -25,6 +26,7 @@ export function planEvents(input, result) {
  const add=(age,label)=>{if(age>=first&&age<=end)events.push({age,label});};
  if(input.retireAge>input.currentAge)add(input.retireAge,'퇴직');
  if(result.selfNpMonthly>0&&input.selfPensionStartAge>input.currentAge)add(input.selfPensionStartAge,'국민연금 시작');
+ if(hasSideWork(input)&&sideWorkEndAge(input)<=input.selfLifeExpectancy)add(sideWorkEndAge(input),'퇴직 후 일 그만두기');
  if(input.spouseEnabled){
   const at=age=>input.currentAge+age-input.spouseCurrentAge,lives=age=>age>input.spouseCurrentAge&&age<=input.spouseLifeExpectancy;
   if(input.spouseCurrentSalary>0&&lives(input.spouseRetireAge))add(at(input.spouseRetireAge),'배우자 퇴직');
@@ -42,20 +44,21 @@ export function planEvents(input, result) {
 }
 
 // Average month in each stretch of the plan. A new stretch starts where the plan itself changes:
-// retirement, own pension, the age spending is cut, and the care years that run to the end.
+// retirement, the end of work after it, own pension, the age spending is cut, and the care years that run to the end.
 export function ageBands(input, result) {
  const years=result.yearlyAssetFlow,first=years[0].age,end=years.at(-1).age,lateAge=ASSUMPTIONS.lifeCycle.lateLifeAge;
  let care=null;
  for(let n=years.length-1;n>=0&&years[n].careMonthly>0;n--)care=years[n].age;
  const cut=(input.lateLifeSpendingCut??0)>0&&Math.max(lateAge,input.retireAge);
- const starts=[...new Set([first,input.retireAge,input.selfPensionStartAge,cut||null,care].filter(age=>age!==null&&age>=first&&age<=end))].sort((a,b)=>a-b);
+ const workEnd=hasSideWork(input)?sideWorkEndAge(input):null;
+ const starts=[...new Set([first,input.retireAge,workEnd,input.selfPensionStartAge,cut||null,care].filter(age=>age!==null&&age>=first&&age<=end))].sort((a,b)=>a-b);
  const events=planEvents(input,result);
  return starts.map((from,n)=>{
   const to=n+1<starts.length?starts[n+1]-1:end,rows=years.filter(y=>y.age>=from&&y.age<=to).map(groupMonthlyFlow);
   const flow=Object.fromEntries([...INCOME,...EXPENSE].map(([key])=>[key,Math.round(rows.reduce((sum,r)=>sum+r[key],0)/rows.length)]));
   const working=from<input.retireAge,pension=from>=input.selfPensionStartAge;
   const label=care!==null&&from>=care?'간병비가 드는 때':cut&&from>=cut?'생활비를 줄인 뒤'
-   :working?(pension?'일하면서 연금':'일하는 동안'):pension?'연금 받는 동안':'연금 받기 전';
+   :working?(pension?'일하면서 연금':'일하는 동안'):workEnd!==null&&from<workEnd?(pension?'일하면서 연금':'퇴직 후 일하는 동안'):pension?'연금 받는 동안':'연금 받기 전';
   return {from,to,label,...withTotals(flow),events:events.filter(e=>e.age>=from&&e.age<=to)};
  });
 }

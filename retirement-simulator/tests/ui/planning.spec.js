@@ -314,14 +314,14 @@ test('every tab says when its plan falls short, so plans can be compared without
  await expect(page.locator('#results-panel')).not.toContainText('준비율');
 });
 test('the first result fits its size goals and keeps comparison buttons in two places',async({page},info)=>{
- await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);
+ await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(page.locator('[data-rework]')).toHaveCount(2);
  const order=await page.locator('#results-panel > section, #results-panel > details').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')??'자세히'));
- expect(order).toEqual(['결론','조정해 보기','자산 그래프','연령대별 월 수입·지출','자세히']);
+ expect(order).toEqual(['결론','조정해 보기','퇴직 후 일하기','자산 그래프','연령대별 월 수입·지출','자세히']);
  const names=await page.getByRole('button').evaluateAll(els=>els.filter(e=>e.getClientRects().length).map(e=>(e.getAttribute('aria-label')??e.textContent).trim()));
  expect(names.filter(n=>/비교|시나리오 추가/.test(n)).length).toBeLessThanOrEqual(5);
  const screens=await page.evaluate(()=>document.documentElement.scrollHeight/(innerWidth<640?844:900));
- // The goals are 2 and 3 screens. Fonts differ between machines, so allow a tenth more here.
- if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((info.project.name==='mobile'?3:2)*1.1);
+ // The goals are 2 and 3 screens plus the card about working after retirement. Fonts differ between machines, so allow a tenth more here.
+ if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((info.project.name==='mobile'?3.4:2.3)*1.1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
 test('the age table shows income, spending and their difference for each stretch',async({page})=>{
@@ -479,4 +479,53 @@ test('phones find the assumptions in the more menu',async({page})=>{
  else await page.locator('header').getByRole('button',{name:'ⓘ 가정'}).click();
  const dialog=page.getByRole('dialog');await expect(dialog.getByRole('heading',{name:/모델 가정/})).toBeVisible();
  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+async function seed(page,...patches){
+ await page.addInitScript(inputs=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:inputs.map((input,n)=>({id:`p${n}`,name:`계획 ${n}`,color:['#2563eb','#ea580c'][n],input})),activeId:'p0'}));}},patches.map(patch=>({...KR_DEFAULTS,...patch})));
+ await page.goto('/retirement-simulator/');
+}
+test('an amount in the work card makes a plan with exactly the rate it shows',async({page})=>{
+ await seed(page,{postRetireWorkUntilAge:70});
+ const card=page.getByRole('region',{name:'퇴직 후 일하기'}),early=card.locator('[data-rework="55"]');
+ await expect(card.locator('[data-rework]')).toHaveCount(2);await expect(early).toContainText('본인만 일찍 퇴직하는 경우입니다');
+ await expect(early.getByRole('columnheader')).toHaveText(['목표','65세까지 일하면','70세까지 일하면']);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+ for(const b of await card.getByRole('button').all())expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);
+ const pick=early.getByRole('row',{name:/^80%/}).getByRole('button',{name:/70세까지/}),name=await pick.getAttribute('aria-label');
+ const [,income,rate]=name.match(/^월 약 (\d+)만원, 70세까지 벌어 성공확률 (\d+)%인 계획 만들기$/);
+ await pick.focus();await page.keyboard.press('Enter');
+ await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2);
+ const plans=(await stored(page)).scenarios;expect(plans[0].input.retireAge).toBe(60);
+ expect(plans[1].name).toBe(`55세 퇴직 · 70세까지 월 ${income}만원`);
+ expect(plans[1].input).toMatchObject({retireAge:55,spouseRetireAge:KR_DEFAULTS.spouseRetireAge,postRetireSideIncome:Number(income),postRetireWorkUntilAge:70});
+ await expect(page.locator('[data-success-rate]')).toHaveText(`${rate}%`);
+});
+test('the work card is calculated last, follows the newest input and is finished when a plan is opened again',async({page})=>{
+ await seed(page,{retireAge:58},{retireAge:57});
+ const card=page.getByRole('region',{name:'퇴직 후 일하기'}),tab=n=>page.locator('.scenario-tab').nth(n).getByRole('button').first();
+ await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(card.getByRole('status')).toContainText('계산하는 중');
+ await tab(1).click();await expect(card.locator('[data-rework="57"]')).toBeVisible();await expect(card.locator('[data-rework="58"]')).toHaveCount(0);
+ await tab(0).click();await expect(page.locator('[data-adjustment]')).toHaveCount(3);
+ await expect(card.locator('[data-rework="58"]')).toBeVisible();await expect(card.locator('[data-rework="57"]')).toHaveCount(0);
+});
+test('the work card disappears once the age to stop working has passed',async({page})=>{
+ await seed(page,{currentAge:66,retireAge:60});await expect(page.locator('[data-adjustment]').first()).toBeVisible();
+ await expect(page.getByRole('region',{name:'퇴직 후 일하기'})).toHaveCount(0);
+});
+test('work after a late retirement can be entered, and clearing the age follows the pension again',async({page})=>{
+ await seed(page,{retireAge:68});await inputPanel(page);const income=await openMore(page,'버는 돈');
+ const amount=income.getByLabel('퇴직 후 일해서 버는 월 소득',{exact:true}),until=income.getByLabel('몇 세까지 일할지',{exact:true});
+ await expect(until).toHaveValue('65');await expect(income).toContainText('68세보다 늦어야');
+ await amount.fill('150');await amount.press('Enter');await until.fill('72');await until.press('Enter');
+ await expect(income).toContainText('72세가 되기 전까지 번다고 봅니다');await expect(income).toContainText('약 519만원 이상이면 연금이 깎일 수 있지만');
+ await expect.poll(async()=>(await stored(page)).scenarios[0].input.postRetireWorkUntilAge).toBe(72);
+ await resultsPanel(page);await expect(page.locator('[data-age-band="72"]')).toContainText('72세 퇴직 후 일 그만두기');await expect(page.locator('[data-age-band="68"]')).toContainText('일하면서 연금');
+ await inputPanel(page);await income.getByRole('button',{name:'몇 세까지 일할지 기본값 복원',exact:true}).click();
+ await expect.poll(async()=>(await stored(page)).scenarios[0].input.postRetireWorkUntilAge).toBe(null);await expect(until).toHaveValue('65');
+});
+test('the success rate says what it leaves out',async({page})=>{
+ await seed(page,{},{homePensionEnabled:true});const scope=page.locator('[data-chance-scope]');
+ await expect(scope).toHaveText('투자 수익률만 흔든 값입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다. 집은 쓰지 않은 결과입니다.');
+ await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(scope).toBeVisible();await expect(scope).not.toContainText('집은');
 });

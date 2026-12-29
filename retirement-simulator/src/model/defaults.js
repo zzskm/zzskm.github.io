@@ -18,6 +18,7 @@ const UI_RANGES = {
   spouseCurrentSalary:      { min: 0, max: 30000, step: 100, unit: "만원" },
   salaryGrowthRate:         { min: 0, max: 8, step: 0.1, unit: "%" },   // 명목 %
   postRetireSideIncome:     { min: 0, max: 500, step: 10, unit: "만원/월", typedMax: 2000 },
+  postRetireWorkUntilAge:   { min: 40, max: 80, step: 1, unit: "세", typedMax: 100 },
   investmentBalance:        { min: 0, max: 50000, step: 500, unit: "만원", typedMax: 1000000 },
   savingsBalance:           { min: 0, max: 50000, step: 500, unit: "만원", typedMax: 1000000 },
   monthlyAddSaving:         { min: 0, max: 300, step: 10, unit: "만원/월", typedMax: 2000 },
@@ -77,7 +78,8 @@ const PRESETS = {
     spouseCurrentSalary: Math.round(grossToNetAnnual(2200)), // 만원/년, 코어는 세후 연액. 개인 중위연봉을 뜻하지 않음
     spouseSalaryBasis: "gross",    // "gross" | "net" (입력 UI 표시 모드)
     // 퇴직 후 소득
-    postRetireSideIncome: 0,       // 만원/월 (브릿지기간 본인)
+    postRetireSideIncome: 0,       // 만원/월 (본인, 세후)
+    postRetireWorkUntilAge: null,  // 이 나이가 되기 전까지 번다. null이면 국민연금 시작 나이를 따라간다 — effectiveInput.js의 sideWorkEndAge
     // 순자산 중위값 23,860만을 약 24,000만으로 반올림한 예시 배분 (각 항목의 중위값 아님)
     investmentBalance: 2000,
     savingsBalance: 4000,
