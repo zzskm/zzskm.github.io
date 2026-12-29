@@ -16,9 +16,10 @@ function pensionClaimFactor(startAge, legalAge) {
   return Math.min(1.36, 1 + 0.072 * diff);
 }
 
-// 퇴직 나이 기준 자동 가입연수. 60세부터는 일해도 의무가입이 아니다
+// 퇴직 나이 기준 자동 가입연수. 60세부터는 일해도 의무가입이 아니고, 그 전에도 보통 사람은 일부 기간만 가입한다
 function autoNpYears(retireAge, policy = ASSUMPTIONS.krPolicy) {
-  return Math.min(policy.maxNpYears, Math.max(0, Math.min(retireAge, policy.npMandatoryUntilAge) - policy.contributionStartAge));
+  const span = Math.max(0, Math.min(retireAge, policy.npMandatoryUntilAge) - policy.contributionStartAge);
+  return Math.min(policy.maxNpYears, Math.round(span * policy.npCoverageRatio));
 }
 
 // 기본 계획 수명. 통계청 2024 생명표의 기대수명(출생 시 남 80.8·여 86.6, 40세 기대여명 남 41.9·여 47.4년)은
@@ -57,13 +58,15 @@ function estimatedPensionMonthlyFor(input, person, assumptions = ASSUMPTIONS) {
   const bValue = (netAnnual) => Math.min(Math.max(netToGrossAnnual(netAnnual ?? 0) / 12, policy.npMinBaseMonthly), policy.npMaxBaseMonthly);
   // 소득이 0이면 보험료를 내지 않는 것으로 보고 자동 추정 연금은 0 (전업·무소득 → 직접 입력 모드 사용)
   const hasIncome = (netAnnual) => (netAnnual ?? 0) > 0;
+  // 받기 시작할 때의 임금 수준으로 정해지므로, 그때까지 임금이 물가보다 더 오른 만큼 오늘 돈으로도 커진다
+  const wageGrowth = (startAge, currentAge) => Math.pow(1 + policy.npRealWageGrowth, Math.max(0, startAge - currentAge));
   if (person === "spouse") {
     if (input.spouseNpInputMode === "manual") return input.spouseNpManualMonthly ?? 0;
     if (!hasIncome(input.spouseCurrentSalary)) return 0;
     const avgMonthly = (policy.pensionAValueMonthly + bValue(input.spouseCurrentSalary)) / 2;
     const years = npYearsFor(input, "spouse", assumptions);
     const replacement = years < 10 ? 0 : policy.pensionReplacementRate * (years / policy.maxNpYears);
-    return replacement * avgMonthly;
+    return replacement * avgMonthly * wageGrowth(input.spousePensionStartAge, input.spouseCurrentAge);
   }
   // self
   if (input.selfNpInputMode === "manual") return input.selfNpManualMonthly ?? 0;
@@ -71,7 +74,7 @@ function estimatedPensionMonthlyFor(input, person, assumptions = ASSUMPTIONS) {
   const avgMonthly = (policy.pensionAValueMonthly + bValue(input.selfCurrentSalary)) / 2;
   const years = npYearsFor(input, "self", assumptions);
   const replacement = years < 10 ? 0 : policy.pensionReplacementRate * (years / policy.maxNpYears);
-  return replacement * avgMonthly;
+  return replacement * avgMonthly * wageGrowth(input.selfPensionStartAge, input.currentAge);
 }
 
 // 하위 호환용 (인사이트 등에서 사용)

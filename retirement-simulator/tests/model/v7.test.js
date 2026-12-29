@@ -5,7 +5,7 @@ import { KR_DEFAULTS } from '../../src/model/defaults.js';
 import { normalizeInput } from '../../src/state/migration.js';
 import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
-import { autoNpYears } from '../../src/model/pension.js';
+import { autoNpYears, estimatedPensionMonthlyFor } from '../../src/model/pension.js';
 
 // Every projection here starts in 2026 whatever the clock says, so the reference values never move.
 const YEAR={year:2026};
@@ -30,9 +30,10 @@ test('v7 reference results',()=>{
 });
 const REFERENCE={
  // 2026-12-29: the basic pension is no longer cut for couples while only one of them is 65 (was 24943 · 75%, -18719, 23187).
- default:{depletionAge:null,atRetirement:43429,end:25147,success:76},
- jeonse:{depletionAge:89,atRetirement:48068,end:-18531},
- pension:{depletionAge:null,atRetirement:43429,end:23392},
+ // Same day: pensions follow the average enrolment and wages until they start (was 25147 · 76%, -18531, 23392).
+ default:{depletionAge:null,atRetirement:43429,end:15175,success:65},
+ jeonse:{depletionAge:85,atRetirement:48068,end:-27362},
+ pension:{depletionAge:null,atRetirement:43429,end:13203},
 };
 
 test('the entered living cost is used as it is and only the visible cut lowers it',()=>{
@@ -76,8 +77,16 @@ test('a jeonse deposit follows house prices and the raise is paid in cash',()=>{
  const rising=run({housingMode:'jeonse',deposit:20000,houseInflationRate:4.5});
  assert.ok(at(rising,61).deposit>at(flat,61).deposit&&at(rising,61).financialAssets<at(flat,61).financialAssets);
 });
+test('the estimated pension is that of an average member and grows with wages until it starts',()=>{
+ const at60=patch=>estimatedPensionMonthlyFor(plan({selfPensionStartAge:65,retireAge:60,...patch}),'self');
+ near(at60({currentAge:64})/at60({currentAge:65}),1.01,1e-9);near(at60({currentAge:40})/at60({currentAge:65}),1.01**25,1e-9);
+ assert.equal(at60({currentAge:70}),at60({currentAge:65}));   // already paid: only prices move it
+ // Years typed in are used as they are, and so is an amount typed in.
+ near(at60({currentAge:65,selfNpAutoMode:false,selfNpYears:36})/at60({currentAge:65}),36/24,1e-9);
+ assert.equal(at60({selfNpInputMode:'manual',selfNpManualMonthly:90}),90);
+});
 test('contributions stop at 60 and follow the legal schedule',()=>{
- assert.equal(autoNpYears(60),35);assert.equal(autoNpYears(70),35);assert.equal(autoNpYears(50),25);
+ assert.equal(autoNpYears(60),24);assert.equal(autoNpYears(70),24);assert.equal(autoNpYears(50),17);
  // Gross 3,600 a year. 2033: the employee pays 6.5% instead of 4.75%, 63.0 more, of which 15% income tax (+10% local) comes back.
  const flat={salaryGrowthRate:2.5,inflationRate:2.5,spouseEnabled:false,children:[]};
  const r=run({...flat,retireAge:65}),salary=age=>at(r,age).selfSalaryMonthly;

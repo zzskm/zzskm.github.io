@@ -77,10 +77,10 @@ function AssumptionsModal({ onClose }) {
             <H3>국민연금·기초연금 (2026 기준)</H3>
             <dl>
                 <Row label="소득대체율 (40년 가입)" value={`${Math.round(p.pensionReplacementRate * 100)}%`} note="2026.1 연금개혁 반영. 가입연수에 비례해 단순 적용하며, 현재 가입자의 전체 가입기간에 적용된다고 가정합니다. 2025년까지의 가입기간은 실제로는 그때 비율을 쓰므로, 일찍 가입했다면 실제 연금이 더 많을 수 있습니다. 연금액 = 소득대체율 × (A값+B값)÷2 × 가입연수÷40." />
-                <Row label="A값 (평균 월소득)" value={`${p.pensionAValueMonthly}만원/월`} note="2026년 A값 3,193,511원. 오늘 가치 기준이라 매년 임금상승률로 인상된다고 보지 않음." />
+                <Row label="A값 (평균 월소득)" value={`${p.pensionAValueMonthly}만원/월`} note={`2026년 A값 3,193,511원. 연금을 받기 시작할 때까지 물가보다 연 ${p.npRealWageGrowth * 100}% 더 오른다고 봅니다. 받는 동안은 물가만큼만 오릅니다.`} />
                 <Row label="기준소득월액 상·하한" value={`${p.npMaxBaseMonthly}만원 / ${p.npMinBaseMonthly}만원`} note="2026.7~2027.6 적용. 세전 월소득이 이 범위로 제한됩니다." />
                 <Row label="조기/연기 수령" value="−6% · +7.2% /년" note="법정 개시연령 대비 조기 최대 −30%, 연기 최대 +36%. 시뮬레이션에 반영." />
-                <Row label="최대 가입연수" value={`${p.maxNpYears}년`} note={`자동 계산은 ${p.contributionStartAge}세부터 퇴직까지로 추정하고, ${p.npMandatoryUntilAge}세부터는 일해도 세지 않습니다. 실제와 다르기 쉬우니 공단의 예상연금 금액을 직접 넣는 것이 좋습니다. 소득이 0이면 자동 추정 연금은 0.`} />
+                <Row label="최대 가입연수" value={`${p.maxNpYears}년`} note={`자동 계산은 ${p.contributionStartAge}세부터 퇴직까지의 약 ${Math.round(p.npCoverageRatio * 100)}%로 봅니다. 60세까지 일하면 24년으로, 1985년생의 평균 가입기간(24.3년, 제5차 재정계산)에 맞췄습니다. ${p.npMandatoryUntilAge}세부터는 일해도 세지 않습니다. 사람마다 다르니 공단의 예상연금 금액을 직접 넣는 것이 좋습니다. 소득이 0이면 자동 추정 연금은 0.`} />
                 <Row label="보험료 인상" value="9.5% → 2033년 13%" note="법에 정해진 일정입니다. 직장인은 절반을 냅니다. 인상분만큼 근로소득을 줄이고, 60세부터는 보험료를 빼지 않습니다." />
                 <Row label="연금소득세" value={`${p.pensionTaxRate * 100}%`} note="노령연금 수령액에 적용(실효세율보다 높은 보수적 가정). 유족·기초연금은 비과세." />
                 <Row label="유족연금" value={`사망자 NP × ${p.survivorPensionRatio * 100}%`} note="본인 노령연금과 중복 시 '본인+유족 30%' vs '유족 100%' 중 큰 쪽 선택. 개시 나이 무관." />

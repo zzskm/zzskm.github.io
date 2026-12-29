@@ -33,7 +33,7 @@ test('a plan that does not set the age follows the pension start, so stored plan
   assert.deepEqual(run(stored),run(input));
   assert.deepEqual(run(input),run(plan({...patch,postRetireWorkUntilAge:input.selfPensionStartAge})));
  }
- assert.equal(runMonteCarlo(plan({children:[{id:'c',birthYear:2018}]}),ASSUMPTIONS,YEAR).successRate,76);
+ assert.equal(runMonteCarlo(plan({children:[{id:'c',birthYear:2018}]}),ASSUMPTIONS,YEAR).successRate,65);
 });
 test('living costs still change at the pension start, and the income counts for insurance and the basic pension',()=>{
  const at=(input,age)=>run(input).yearlyAssetFlow.find(y=>y.age===age);
