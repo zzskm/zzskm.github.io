@@ -121,6 +121,51 @@ test('투여 부위 추출과 순환 추천(좌우 / 부위별)', () => {
   assert.equal(rot2.recommended, '복부 오른');
 });
 
+test('부위는 용량을 적은 줄의 / 칸에서만 읽는다', () => {
+  const siteOf = (content, title = '기록') => Entry.siteOfNote({ title, content }, Trend);
+  assert.equal(siteOf('7.5mg/60클릭/복부 오른\n왼팔이 뻐근함'), '복부 오른');
+  assert.equal(siteOf('7.5mg/60클릭\n배가 조금 아픔'), null);
+  assert.equal(siteOf('7.5mg/60클릭/왼/새 펜\n오른쪽 어깨 운동'), '왼');
+  assert.equal(siteOf('단계: 2.5, 5\n7.5mg/60클릭/허벅지 왼'), '허벅지 왼');
+  assert.equal(siteOf('', '7.5mg/60클릭/복부 왼'), '복부 왼');
+  assert.equal(siteOf('배가 조금 아픔'), null);
+});
+
+test('보낸 메모는 자료에 나올 때까지만 기록에 얹고, 겹치지 않는다', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const old = { id: 1, date: '2030-05-07', title: '기록', content: '7.5mg/60클릭/복부 왼' };
+  const draft = { date: '2030-05-14', title: '기록', content: '7.5mg/60클릭/복부 오른\n메모', noteId: null };
+  const [, added] = Entry.mergeSentNotes([old], [{ draft }]);
+  assert.equal(added.pending, true);
+  assert.ok(added.id > 10 ** 12);
+  // Garmin이 줄바꿈을 바꿔 돌려줘도 같은 메모다.
+  const real = { id: 2, date: '2030-05-14', title: '기록 ', content: '7.5mg/60클릭/복부 오른\r\n메모' };
+  assert.deepEqual(plain(Entry.mergeSentNotes([old, real], [{ draft }])), [old, real]);
+  // 저장한 뒤에 모은 자료에 없으면 Garmin에서 지웠거나 고친 것이다.
+  assert.equal(Entry.mergeSentNotes([old], [{ draft, savedAt: 1000 }], 1000).length, 1);
+  assert.equal(Entry.mergeSentNotes([old], [{ draft, savedAt: 1000 }], 999).length, 2);
+  const edit = { date: '2030-05-08', title: '기록', content: '7.5mg/60클릭/왼', noteId: 1 };
+  assert.deepEqual(plain(Entry.mergeSentNotes([old], [{ draft: edit }])), [{ id: 1, date: edit.date, title: '기록', content: edit.content }]);
+});
+
+test('단계표에 없는 용량과 오늘에서 먼 날짜만 되묻는다', () => {
+  const ask = (date, content, more = {}) => Entry.draftQuestion({
+    draft: { date, title: '기록', content }, today: '2030-05-14', steps: [5, 7.5, 10], doseTrendApi: Trend, ...more,
+  });
+  assert.equal(ask('2030-05-14', '7.5mg/60클릭/복부 왼'), null);
+  assert.match(ask('2030-05-14', '75mg/복부 왼'), /75mg은 단계표에 없는/);
+  assert.match(ask('2031-05-14', '7.5mg'), /365일 뒤/);
+  assert.match(ask('2030-04-01', '7.5mg'), /43일 앞/);
+  assert.equal(ask('2030-05-21', '7.5mg'), null);
+  assert.equal(ask('2030-05-14', '체중 84.0kg / 체지방률 30.0%'), null);
+  // 단계표를 모르면 가장 큰 펜의 1회분을 넘을 때만 묻는다.
+  assert.equal(ask('2030-05-14', '6mg', { steps: null }), null);
+  assert.match(ask('2030-05-14', '75mg', { steps: null }), /가장 큰 펜/);
+  // 고치지 않은 값은 묻지 않는다.
+  const original = { id: 3, date: '2030-01-02', title: '기록', content: '6mg' };
+  assert.equal(ask('2030-01-02', '6mg/왼', { original }), null);
+});
+
 test('기존 일정 대비 비교와 같은 날 중복 감지', () => {
   const doses = [
     { date: '2026-12-03', mg: 2.5, note: { id: 1, date: '2026-12-03', content: '2.5mg' } },

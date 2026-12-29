@@ -216,6 +216,11 @@ body {
   margin-top: 2px;
 }
 
+.recent-pending {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
 /* Segmented tabs */
 .seg {
   display: grid;
@@ -240,6 +245,11 @@ body {
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
+.seg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .seg-btn.is-active {
   background: var(--surface);
   color: var(--text-primary);
@@ -258,6 +268,16 @@ body {
   background: var(--primary-tint);
   color: var(--primary);
   font-size: 12.5px;
+  font-weight: 600;
+}
+
+.date-notice {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--guardrail-tint);
+  color: var(--guardrail-text);
+  font-size: 13px;
   font-weight: 600;
 }
 

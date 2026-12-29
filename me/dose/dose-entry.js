@@ -21,6 +21,13 @@
   const PEN_IN_USE_DAYS = 30;
   const DOSE_INTERVAL_DAYS = 7;
 
+  const DEFAULT_STEPS = [2.5, 3.5, 5.0];
+  // 오늘에서 이만큼 벗어난 날짜는 저장하기 전에 한 번 되묻는다. 수집은 이번 달과 지난달의 메모만 다시 읽는다.
+  const ASK_DAYS_AHEAD = 7;
+  const ASK_DAYS_BACK = 31;
+  // 보낸 뒤 아직 자료에 없는 메모의 임시 번호. Garmin 번호보다 커서 같은 날 메모 가운데 맨 뒤에 놓인다.
+  const PENDING_ID = Number.MAX_SAFE_INTEGER - 1000;
+
   const DEFAULT_REPO = 'zzskm/feeds';
   const DEFAULT_WORKFLOW = 'garmin_weight_sync.yml';
   const DEFAULT_REF = 'main';
@@ -185,8 +192,10 @@
     const raw = doseTrendApi?.doseText
       ? doseTrendApi.doseText(note)
       : `${note?.title || ''}\n${note?.content || ''}`;
-    const text = raw.replace(/\r?\n/g, ' ').trim();
-    if (!text) return null;
+    // 부위는 용량을 적은 줄의 "/"로 나눈 칸에서만 읽는다. 추가 메모의 "왼팔이 뻐근함", "배가 아픔" 같은 글은 부위가 아니다.
+    const line = raw.split(/\r?\n/).find((row) => /\d\s*mg\b/i.test(row) && row.includes('/'));
+    if (!line) return null;
+    const text = line.split('/').join(' ').trim();
 
     // 1) 부위+좌우 조합 먼저 확인 (예: "복부 왼", "왼 허벅지", "배 오른쪽")
     const areaMatch = [
@@ -320,6 +329,52 @@
       daysOpen: penUsage.daysOpen,
       discardDate: penUsage.discardDate,
     };
+  }
+
+  // ---------- 보낸 메모 ----------
+  // 서버(add_garmin_note.py)가 같은 메모인지 볼 때와 같게 다듬는다.
+  const cleanTitle = (text) => String(text || '').trim();
+  const cleanContent = (text) => String(text || '').replace(/\r\n/g, '\n').trim();
+  const sameNote = (a, b) => a.date === b.date && cleanTitle(a.title) === cleanTitle(b.title) && cleanContent(a.content) === cleanContent(b.content);
+
+  function noteKey({ date, title, content, noteId } = {}) {
+    return JSON.stringify([date, cleanTitle(title), cleanContent(content), noteId ?? null]);
+  }
+
+  // 보낸 메모 [{ draft, savedAt }]를 받은 기록에 얹는다. 새 자료에 같은 메모가 있거나, 저장한 뒤에 모은 자료(dataAt)면 얹지 않는다.
+  // 새 메모는 아직 Garmin 번호가 없으므로 pending으로 표시한다. pending은 수정 대상이 될 수 없다.
+  function mergeSentNotes(notes, sent, dataAt = null) {
+    let merged = [...(notes || [])];
+    (sent || []).forEach(({ draft, savedAt = null }, i) => {
+      if (savedAt !== null && dataAt !== null && dataAt >= savedAt) return;
+      const { date, title, content } = draft;
+      if (draft.noteId !== null && draft.noteId !== undefined) {
+        merged = merged.map((note) => (note.id === draft.noteId ? { ...note, date, title, content } : note));
+      } else if (!merged.some((note) => sameNote(note, draft))) {
+        merged.push({ id: PENDING_ID + i, date, title, content, pending: true });
+      }
+    });
+    return merged;
+  }
+
+  // 잘못 넣었을 만한 값이면 물어볼 말, 아니면 null. original은 수정 중인 메모다. 고치지 않은 값은 묻지 않는다.
+  // 단계표를 모르면(잠겨 있거나 설정 메모가 없음) 가장 큰 펜의 1회분보다 많은 용량만 묻는다.
+  function draftQuestion({ draft, today, steps = null, original = null, doseTrendApi } = {}) {
+    const asks = [];
+    const away = dayNumber(draft.date) - dayNumber(today);
+    if (original?.date !== draft.date && (away > ASK_DAYS_AHEAD || away < -ASK_DAYS_BACK)) {
+      asks.push(`날짜가 오늘보다 ${Math.abs(away)}일 ${away > 0 ? '뒤' : '앞'}입니다.`);
+    }
+    const mg = doseTrendApi?.doseOf ? doseTrendApi.doseOf(draft) : null;
+    if (mg !== null && !(original && doseTrendApi.doseOf(original) === mg)) {
+      const maxMg = Math.max(...PEN_TOTALS_MG) / DOSES_PER_PEN;
+      if (steps?.length) {
+        if (!steps.some((step) => Math.abs(step - mg) < 1e-9)) asks.push(`${fmtDose(mg)}은 단계표에 없는 용량입니다.`);
+      } else if (mg > maxMg) {
+        asks.push(`${fmtDose(mg)}은 가장 큰 펜의 1회분(${fmtDose(maxMg)})보다 많습니다.`);
+      }
+    }
+    return asks.length ? asks.join(' ') : null;
   }
 
   // ---------- 기존 메모 요약 (잠금 해제 시) ----------
@@ -525,6 +580,9 @@
     simulatePenAfterDose,
     parseSettingsFromNote,
     summarizePrivateNotes,
+    noteKey,
+    mergeSentNotes,
+    draftQuestion,
     parsePublicKeyDoc,
     encryptNoteEnvelope,
     encodeEnvelopeBase64,
@@ -554,13 +612,26 @@
     }
   }
 
+  const INBODY_INPUTS = ['inbodyWeight', 'inbodyMuscle', 'inbodyFatKg', 'inbodyFatPct', 'inbodyVisceral', 'inbodyBmr', 'inbodyMemo'];
+  const storedPenTotal = () => Number(readStore(STORAGE_KEYS.penTotalMg, '30')) || 30;
+
   const state = {
     tab: 'dose',
     editingNoteId: null,
+    editingNote: null,
+    beforeEdit: null, // 수정을 시작할 때의 새 메모 입력. 수정을 끝내면 되돌린다.
+    day: todayKst(), // 화면이 "오늘"로 알고 있는 날
+    dayChanged: false, // 열어 둔 사이에 날이 바뀌었고 고른 날짜는 그대로다
+    dateTouched: false, // 날짜를 직접 골랐는가
+    sent: [], // 이 화면에서 보낸 메모 [{ key, draft, savedAt }]
+    askedKey: '', // 되물은 메모. 같은 내용으로 한 번 더 누르면 보낸다.
+    lockCount: 0, // 잠글 때마다 는다. 기다리던 일이 잠긴 뒤의 화면을 건드리지 않게 한다.
+    loadTicket: 0,
+    opened: false, // 잠금을 풀어 기록을 읽기 시작했는가
     manualContent: false,
     site: DEFAULT_SITE,
-    penTotalMg: Number(readStore(STORAGE_KEYS.penTotalMg, '30')) || 30,
-    steps: [2.5, 3.5, 5.0],
+    penTotalMg: storedPenTotal(),
+    steps: [...DEFAULT_STEPS],
     publicKeyDoc: null,
     publicKeySource: 'none', // 'file' | 'local' | 'none'
     privateNotes: null,
@@ -648,12 +719,44 @@
     });
   }
 
+  // 안내 띠. 내용이 그대로면 다시 만들지 않는다: 버튼을 누르는 도중에 입력 칸의 change가 띠를 새로 만들면 그 누름이 사라진다.
+  // spec: { tone, title, sub, action: { label, run } }. null이면 비우고 숨긴다.
+  const strips = new WeakMap();
+  function renderStrip(box, spec) {
+    if (!box) return;
+    const key = spec ? JSON.stringify([spec.tone || '', spec.title, spec.sub || '', spec.action?.label || '']) : '';
+    const shown = strips.get(box);
+    strips.set(box, { key, run: spec?.action?.run });
+    if (shown?.key === key) return;
+    box.hidden = !spec;
+    box.replaceChildren();
+    if (!spec) return;
+    box.className = spec.tone ? `insight-strip is-${spec.tone}` : 'insight-strip';
+    const textWrap = el('div', 'insight-strip-text');
+    textWrap.append(el('strong', '', spec.title));
+    if (spec.sub) textWrap.append(el('span', 'insight-strip-sub', spec.sub));
+    box.append(textWrap);
+    if (spec.action) {
+      const btn = el('button', 'btn btn-sm', spec.action.label);
+      btn.type = 'button';
+      btn.addEventListener('click', () => strips.get(box)?.run?.());
+      box.append(btn);
+    }
+  }
+
+  // 이미 보낸 메모와 같은 내용인가. 보낸 뒤에도 입력은 그대로 두므로, 내용을 바꿀 때까지 다시 보내지 못하게 한다.
+  function sentEntry(draft = currentDraft()) {
+    const key = noteKey(draft);
+    return state.sent.find((entry) => entry.key === key) || null;
+  }
+
   function updateDoseBanner() {
     const banner = $('doseCalcBanner');
     if (!banner) return;
     const calc = calcClicks($('doseMg').value, state.penTotalMg);
     if (!calc) {
       banner.hidden = true;
+      banner.replaceChildren();
       return;
     }
     banner.hidden = false;
@@ -671,151 +774,109 @@
   }
 
   function updateScheduleInfo() {
-    const box = $('doseScheduleInfo');
-    if (!box) return;
-    if (!state.summary?.doses?.length) {
-      box.hidden = true;
-      return;
-    }
+    renderStrip($('doseScheduleInfo'), scheduleStrip());
+  }
+
+  function scheduleStrip() {
+    // 방금 보낸 메모를 두고 "이미 기록이 있습니다"라고 하지 않는다.
+    if (!state.summary?.doses?.length || sentEntry()) return null;
     const sched = compareWithSchedule({
       targetDate: $('noteDate').value.trim(),
       doses: state.summary.doses,
       editingNoteId: state.editingNoteId,
     });
-    if (!sched.hasHistory) {
-      box.hidden = true;
-      return;
-    }
-    box.hidden = false;
-    box.replaceChildren();
-    const textWrap = el('div', 'insight-strip-text');
+    if (!sched.hasHistory) return null;
 
     if (sched.duplicate) {
-      box.className = 'insight-strip is-warn';
-      textWrap.append(el('strong', '', `${fmtKoreanDate(sched.duplicate.date)}에 이미 투약 기록(${fmtDose(sched.duplicate.mg)})이 있습니다.`));
-      textWrap.append(el('span', 'insight-strip-sub', '중복 생성 대신 기존 메모를 수정할 수 있습니다.'));
-      const btn = el('button', 'btn btn-sm', '기존 메모 수정');
-      btn.type = 'button';
-      btn.addEventListener('click', () => setEditing(sched.duplicate.note));
-      box.append(textWrap, btn);
-      return;
+      const { note } = sched.duplicate;
+      return {
+        tone: 'warn',
+        title: `${fmtKoreanDate(sched.duplicate.date)}에 이미 투약 기록(${fmtDose(sched.duplicate.mg)})이 있습니다.`,
+        sub: note.pending ? '방금 보낸 메모입니다. 고치는 것은 기록에 반영된 뒤에 할 수 있습니다.' : '중복 생성 대신 기존 메모를 수정할 수 있습니다.',
+        action: note.pending ? null : { label: '기존 메모 수정', run: () => setEditing(note) },
+      };
     }
+    if (!sched.previous) return { title: '기존 첫 투약 기록보다 앞선 날짜입니다.' };
 
-    if (sched.previous) {
-      const delta = sched.deltaFromPlanned;
-      let headline;
-      if (delta === 0) {
-        box.className = 'insight-strip is-good';
-        headline = `예정일(${fmtKoreanDate(sched.plannedDate)})과 정확히 일치합니다 · ${sched.daysSincePrev}일 간격`;
-      } else if (delta > 0) {
-        box.className = delta >= 2 ? 'insight-strip is-warn' : 'insight-strip';
-        headline = `예정일(${fmtKoreanDate(sched.plannedDate)})보다 ${delta}일 늦음 · ${sched.daysSincePrev}일 간격`;
-      } else {
-        box.className = delta <= -2 ? 'insight-strip is-warn' : 'insight-strip';
-        headline = `예정일(${fmtKoreanDate(sched.plannedDate)})보다 ${-delta}일 빠름 · ${sched.daysSincePrev}일 간격`;
-      }
-      textWrap.append(el('strong', '', headline));
-      const subParts = [`직전 ${fmtDose(sched.previous.mg)} (${fmtKoreanDate(sched.previous.date)})`];
-      if (sched.recentIntervals.length) {
-        subParts.push(`최근 간격 ${sched.recentIntervals.join('·')}일 (평균 ${sched.avgInterval}일)`);
-      }
-      textWrap.append(el('span', 'insight-strip-sub', subParts.join(' · ')));
-      box.append(textWrap);
-      if (delta !== 0 && !state.editingNoteId) {
-        const snapBtn = el('button', 'btn btn-sm', '예정일로');
-        snapBtn.type = 'button';
-        snapBtn.addEventListener('click', () => {
-          $('noteDate').value = sched.plannedDate;
-          syncPreview();
-        });
-        box.append(snapBtn);
-      }
-    } else {
-      box.className = 'insight-strip';
-      textWrap.append(el('strong', '', '기존 첫 투약 기록보다 앞선 날짜입니다.'));
-      box.append(textWrap);
+    const delta = sched.deltaFromPlanned;
+    const planned = fmtKoreanDate(sched.plannedDate);
+    const subParts = [`직전 ${fmtDose(sched.previous.mg)} (${fmtKoreanDate(sched.previous.date)})`];
+    if (sched.recentIntervals.length) {
+      subParts.push(`최근 간격 ${sched.recentIntervals.join('·')}일 (평균 ${sched.avgInterval}일)`);
     }
+    const fit = delta === 0 ? `예정일(${planned})과 정확히 일치합니다`
+      : delta > 0 ? `예정일(${planned})보다 ${delta}일 늦음` : `예정일(${planned})보다 ${-delta}일 빠름`;
+    return {
+      tone: delta === 0 ? 'good' : Math.abs(delta) >= 2 ? 'warn' : '',
+      title: `${fit} · ${sched.daysSincePrev}일 간격`,
+      sub: subParts.join(' · '),
+      action: delta !== 0 && !state.editingNoteId ? { label: '예정일로', run: () => pickDate(sched.plannedDate) } : null,
+    };
   }
 
   function updatePenAfterInfo() {
-    const box = $('dosePenAfterInfo');
-    if (!box) return;
-    const sim = simulatePenAfterDose({
+    renderStrip($('dosePenAfterInfo'), penAfterStrip());
+  }
+
+  function penAfterStrip() {
+    // 방금 보낸 메모는 이미 펜 계산에 들어갔다. 한 번 더 빼서 "클릭 부족"이라고 하지 않는다.
+    const sim = sentEntry() ? null : simulatePenAfterDose({
       penUsage: state.summary?.penUsage || null,
       plannedClicks: plannedClicksValue(),
       newPen: $('doseNewPen').checked,
     });
-    if (!sim) {
-      box.hidden = true;
-      return;
-    }
-    box.hidden = false;
-    box.replaceChildren();
-    const textWrap = el('div', 'insight-strip-text');
-
+    if (!sim) return null;
     if (sim.mode === 'new') {
-      box.className = sim.insufficient ? 'insight-strip is-warn' : 'insight-strip is-good';
-      textWrap.append(el('strong', '', sim.insufficient
-        ? `새 펜(240클릭)으로도 ${sim.neededClicks}클릭이 초과됩니다.`
-        : `새 펜 기준 투약 후 ${sim.afterClicks}클릭 남음 (약 ${sim.dosesLeftAfter}회분)`));
-      textWrap.append(el('span', 'insight-strip-sub', `개봉일(${fmtKoreanDate($('noteDate').value || todayKst())}) 기준 ${fmtKoreanDate(shiftIsoDate($('noteDate').value || todayKst(), 30))}까지 사용`));
-      box.append(textWrap);
-      return;
+      const from = $('noteDate').value || todayKst();
+      return {
+        tone: sim.insufficient ? 'warn' : 'good',
+        title: sim.insufficient
+          ? `새 펜(240클릭)으로도 ${sim.neededClicks}클릭이 초과됩니다.`
+          : `새 펜 기준 투약 후 ${sim.afterClicks}클릭 남음 (약 ${sim.dosesLeftAfter}회분)`,
+        sub: `개봉일(${fmtKoreanDate(from)}) 기준 ${fmtKoreanDate(shiftIsoDate(from, 30))}까지 사용`,
+      };
     }
-
     if (sim.insufficient) {
-      box.className = 'insight-strip is-warn';
-      textWrap.append(el('strong', '', `잔여 클릭 부족 (${sim.beforeClicks}클릭 남음 · ${sim.neededClicks}클릭 필요)`));
-      textWrap.append(el('span', 'insight-strip-sub', '‘새 펜 개봉’을 체크하면 새 펜(240클릭)으로 기록됩니다.'));
-      const btn = el('button', 'btn btn-sm', '새 펜 체크');
-      btn.type = 'button';
-      btn.addEventListener('click', () => {
-        $('doseNewPen').checked = true;
-        syncPreview();
-      });
-      box.append(textWrap, btn);
-      return;
+      return {
+        tone: 'warn',
+        title: `잔여 클릭 부족 (${sim.beforeClicks}클릭 남음 · ${sim.neededClicks}클릭 필요)`,
+        sub: '‘새 펜 개봉’을 체크하면 새 펜(240클릭)으로 기록됩니다.',
+        action: { label: '새 펜 체크', run: () => { $('doseNewPen').checked = true; syncPreview(); } },
+      };
     }
-
-    box.className = sim.pastInUse ? 'insight-strip is-warn' : 'insight-strip';
     const expiryNote = sim.pastInUse ? ` · 사용 기한 지남(${sim.daysOpen}일째)` : ` · ${fmtKoreanDate(sim.discardDate)}까지`;
-    textWrap.append(el('strong', '', `투약 후 ${sim.afterClicks}클릭 남음 (${sim.beforeClicks} → ${sim.afterClicks} · 약 ${sim.dosesLeftAfter}회분)`));
-    textWrap.append(el('span', 'insight-strip-sub', `현재 펜 기준${expiryNote}`));
-    box.append(textWrap);
+    return {
+      tone: sim.pastInUse ? 'warn' : '',
+      title: `투약 후 ${sim.afterClicks}클릭 남음 (${sim.beforeClicks} → ${sim.afterClicks} · 약 ${sim.dosesLeftAfter}회분)`,
+      sub: `현재 펜 기준${expiryNote}`,
+    };
   }
 
   function updateSiteRecommend() {
-    const box = $('doseSiteRecommend');
-    const hint = $('doseSiteHint');
-    if (!box) return;
     const rot = state.summary?.siteRotation;
-    if (!rot?.last) {
-      box.hidden = true;
-      if (hint) hint.textContent = '';
-      return;
-    }
+    const show = Boolean(rot?.last) && !sentEntry();
+    const hint = $('doseSiteHint');
+    if (hint) hint.textContent = show ? `추천: ${rot.recommended}` : '';
+    renderStrip($('doseSiteRecommend'), show ? siteStrip(rot) : null);
+  }
+
+  function siteStrip(rot) {
     const currentSite = $('doseSiteCustom').value.trim() || state.site;
     const alreadyRecommended = currentSite === rot.recommended;
-    if (hint) hint.textContent = `추천: ${rot.recommended}`;
-    box.hidden = false;
-    box.className = alreadyRecommended ? 'insight-strip is-good' : 'insight-strip';
-    box.replaceChildren();
-    const textWrap = el('div', 'insight-strip-text');
-    textWrap.append(el('strong', '', `직전: ${rot.last.site} (${fmtKoreanDate(rot.last.date)}) → 추천: ${rot.recommended}`));
-    const historyCounts = Object.entries(rot.counts).map(([k, v]) => `${k} ${v}회`).join(' · ');
-    if (historyCounts) textWrap.append(el('span', 'insight-strip-sub', historyCounts));
-    box.append(textWrap);
-    if (!alreadyRecommended) {
-      const btn = el('button', 'btn btn-sm', `${rot.recommended} 적용`);
-      btn.type = 'button';
-      btn.addEventListener('click', () => {
-        state.site = rot.recommended;
-        $('doseSiteCustom').value = '';
-        renderSiteChips();
-        syncPreview();
-      });
-      box.append(btn);
-    }
+    return {
+      tone: alreadyRecommended ? 'good' : '',
+      title: `직전: ${rot.last.site} (${fmtKoreanDate(rot.last.date)}) → 추천: ${rot.recommended}`,
+      sub: Object.entries(rot.counts).map(([k, v]) => `${k} ${v}회`).join(' · '),
+      action: alreadyRecommended ? null : {
+        label: `${rot.recommended} 적용`,
+        run: () => {
+          state.site = rot.recommended;
+          $('doseSiteCustom').value = '';
+          renderSiteChips();
+          syncPreview();
+        },
+      },
+    };
   }
 
   function updateInbodyHint() {
@@ -842,18 +903,74 @@
   }
 
   function syncPreview() {
+    if (!state.manualContent) $('previewContent').value = buildGeneratedContent();
     updateDoseBanner();
     updateScheduleInfo();
     updatePenAfterInfo();
     updateSiteRecommend();
     updateInbodyHint();
+    updateDateNotice();
     $('previewDate').textContent = $('noteDate').value ? fmtKoreanDate($('noteDate').value) : '–';
     $('previewTitle').textContent = $('noteTitle').value.trim() || '(제목 미입력)';
-    if (!state.manualContent) {
-      $('previewContent').value = buildGeneratedContent();
+    const editing = state.editingNoteId !== null;
+    $('previewModeNote').textContent = editing ? '내용을 직접 고칩니다' : state.manualContent ? '직접 수정 중' : '입력값으로 자동 생성';
+    $('resetPreviewBtn').hidden = editing || !state.manualContent;
+    if (state.askedKey && state.askedKey !== noteKey(currentDraft())) {
+      state.askedKey = '';
+      setFeedback('');
     }
-    $('previewModeNote').textContent = state.manualContent ? '직접 수정 중' : '입력값으로 자동 생성';
-    $('resetPreviewBtn').hidden = !state.manualContent;
+    renderSendButton();
+  }
+
+  function renderSendButton() {
+    const btn = $('sendBtn');
+    const sent = !state.sending && sentEntry();
+    btn.disabled = state.sending || Boolean(sent);
+    if (state.sending) btn.textContent = '암호화 · 전송 중…';
+    else if (sent) btn.textContent = '보냈습니다';
+    else if (state.askedKey) btn.textContent = '그래도 저장';
+    else btn.textContent = state.editingNoteId !== null ? 'Garmin 메모 수정' : 'Garmin에 저장';
+  }
+
+  // ---------- 날짜와 날이 바뀜 ----------
+  function pickDate(iso) {
+    $('noteDate').value = iso;
+    state.dateTouched = iso !== todayKst();
+    syncPreview();
+  }
+
+  function updateDateNotice() {
+    if ($('noteDate').value === state.day) state.dayChanged = false;
+    const notice = $('dateNotice');
+    notice.hidden = !state.dayChanged;
+    notice.textContent = state.dayChanged ? `오늘은 ${fmtKoreanDate(state.day)}입니다. 고른 날짜는 오늘이 아닙니다.` : '';
+  }
+
+  // 이미 보낸 메모의 값. 용량은 다음에도 같을 때가 많아 남긴다.
+  function clearSentInputs() {
+    for (const id of ['doseClicks', 'doseMemo', ...INBODY_INPUTS]) $(id).value = '';
+    $('doseNewPen').checked = false;
+    state.manualContent = false;
+  }
+
+  // 며칠 열어 둔 탭이 지난 날짜로 저장하지 않게 한다. 탭이 다시 보일 때와 저장하기 직전에 부른다. 날이 바뀌었으면 true.
+  // 수정 중이거나 직접 고른 날짜는 그대로 두고 알리기만 한다. 보낸 메모의 날짜는 할 일을 다 했으므로 오늘로 옮긴다.
+  function checkDay() {
+    const today = todayKst();
+    if (today === state.day) return false;
+    state.day = today;
+    state.dayChanged = true;
+    setFeedback('');
+    let moved = false;
+    if (state.editingNoteId === null) {
+      const sent = Boolean(sentEntry());
+      moved = sent || !state.dateTouched;
+      if (sent) clearSentInputs();
+      if (moved) pickDate(today);
+    }
+    refreshSent();
+    if (window.Vault?.isUnlocked('me')) loadPrivateContext({ newDay: moved });
+    return true;
   }
 
   function renderStepChips() {
@@ -931,40 +1048,68 @@
     }
   }
 
-  function switchTab(tab, { keepContent = false } = {}) {
-    state.tab = tab;
-    if (!keepContent) state.manualContent = false;
+  function renderTabs() {
+    const editing = state.editingNoteId !== null;
     document.querySelectorAll('[data-tab]').forEach((btn) => {
-      const active = btn.dataset.tab === tab;
+      const active = btn.dataset.tab === state.tab;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', String(active));
+      btn.disabled = editing;
     });
+    // 수정 중에는 입력 칸을 접는다. 예전 메모의 "새 펜"이나 손으로 적은 글을 입력 칸이 덮어쓰지 않게 내용 칸만 고친다.
     document.querySelectorAll('[data-panel]').forEach((panel) => {
-      panel.hidden = panel.dataset.panel !== tab;
+      panel.hidden = editing || panel.dataset.panel !== state.tab;
     });
-    if (!state.editingNoteId) applyTabDefaultTitle();
+  }
+
+  function switchTab(tab) {
+    if (state.editingNoteId !== null) return;
+    state.tab = tab;
+    state.manualContent = false;
+    renderTabs();
+    applyTabDefaultTitle();
     syncPreview();
   }
 
   function setEditing(note) {
-    if (!note) {
+    if (note?.pending) return; // 아직 Garmin 번호가 없다
+    if (note) {
+      if (!state.beforeEdit) {
+        state.beforeEdit = {
+          date: $('noteDate').value,
+          dateTouched: state.dateTouched,
+          title: $('noteTitle').value,
+          content: $('previewContent').value,
+          manualContent: state.manualContent,
+        };
+      }
+      state.editingNoteId = note.id;
+      state.editingNote = note;
+      $('editBannerText').textContent = `${fmtKoreanDate(note.date)} 메모 수정 중 (#${note.id}) · 내용을 직접 고칩니다`;
+      $('noteDate').value = note.date;
+      $('noteTitle').value = note.title || '';
+      $('previewContent').value = note.content || '';
+      state.manualContent = true;
+    } else {
+      // 수정하던 메모의 날짜와 제목이 새 메모에 남지 않게 한다.
+      const back = state.beforeEdit;
+      state.beforeEdit = null;
       state.editingNoteId = null;
-      $('editBanner').hidden = true;
-      $('sendBtn').textContent = 'Garmin에 저장';
-      state.manualContent = false;
-      syncPreview();
-      return;
+      state.editingNote = null;
+      if (back) {
+        $('noteDate').value = back.dateTouched ? back.date : todayKst();
+        state.dateTouched = back.dateTouched;
+        $('noteTitle').value = back.title;
+        if (!back.title.trim()) applyTabDefaultTitle();
+        $('previewContent').value = back.content;
+        state.manualContent = back.manualContent;
+      }
     }
-    state.editingNoteId = note.id;
-    $('editBanner').hidden = false;
-    $('editBannerText').textContent = `${fmtKoreanDate(note.date)} 메모 수정 중 (#${note.id})`;
-    $('noteDate').value = note.date;
-    $('noteTitle').value = note.title || '';
-    $('previewContent').value = note.content || '';
-    state.manualContent = true;
-    $('sendBtn').textContent = 'Garmin 메모 수정';
+    $('editBanner').hidden = !note;
+    renderTabs();
+    renderStepUpCard();
     syncPreview();
-    $('previewCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (note) $('previewCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   // ---------- 연동 상태 & 설정 ----------
@@ -974,6 +1119,7 @@
   }
 
   async function loadSealedToken() {
+    const lockCount = state.lockCount;
     let token = '';
     try {
       const doc = await fetchDecrypted(AUTH_URL, AUTH_SITE_NAME);
@@ -982,6 +1128,7 @@
       // 파일이 없거나 풀 수 없으면 저장한 토큰이나 복사 모드로 쓴다.
     }
     // 받는 동안 잠겼으면 남기지 않는다.
+    if (lockCount !== state.lockCount) return;
     state.sealedToken = window.Vault?.isUnlocked('me') ? token : '';
     renderSetupStatus();
   }
@@ -992,8 +1139,47 @@
     state.summary = null;
     state.analysis = null;
     state.sealedToken = '';
+    state.lockCount += 1;
+    // 이 탭에서 기록을 연 적이 없으면 화면에 있는 것은 사용자가 적은 것뿐이다. 다른 탭이 잠갔다고 지우지 않는다.
+    if (state.opened) resetForm();
+    state.opened = false;
+    $('vaultLoadMsg').textContent = '';
     renderSetupStatus();
     renderVaultContext();
+  }
+
+  // 입력 칸을 페이지를 처음 열었을 때로 되돌린다. 용량, 날짜, 부위와 거기서 나온 안내가 잠긴 화면에 남지 않게 한다.
+  function resetForm() {
+    state.sent = [];
+    state.askedKey = '';
+    state.beforeEdit = null;
+    state.editingNoteId = null;
+    state.editingNote = null;
+    state.manualContent = false;
+    state.day = todayKst();
+    state.dateTouched = false;
+    state.site = DEFAULT_SITE;
+    state.steps = [...DEFAULT_STEPS];
+    state.penTotalMg = storedPenTotal();
+    $('editBanner').hidden = true;
+    $('editBannerText').textContent = '';
+    for (const id of ['doseMg', 'doseClicks', 'doseSiteCustom', 'doseMemo', ...INBODY_INPUTS]) $(id).value = '';
+    $('doseNewPen').checked = false;
+    fillStartValues();
+    setFeedback('');
+    renderTabs();
+    renderStepChips();
+    renderPenChips();
+    renderSiteChips();
+    applyTabDefaultTitle();
+    syncPreview();
+  }
+
+  function fillStartValues() {
+    $('noteDate').value = state.day;
+    $('settingsSteps').value = state.steps.map(fmtDoseNum).join(', ');
+    $('settingsPen').value = String(state.penTotalMg);
+    $('settingsPenFormat').value = 'perDose';
   }
 
   function renderSetupStatus() {
@@ -1056,6 +1242,7 @@
     const a = state.analysis;
     if (!a || a.empty || !a.current) {
       card.hidden = true;
+      card.replaceChildren();
       return;
     }
     card.hidden = false;
@@ -1073,6 +1260,7 @@
       const label = a.consider ? `다음 단계 ${fmtDose(a.next.mg)} 적용` : `${fmtDose(a.next.mg)} 미리 입력`;
       const btn = el('button', a.consider ? 'btn btn-primary btn-sm' : 'btn btn-sm', label);
       btn.type = 'button';
+      btn.disabled = state.editingNoteId !== null;
       btn.addEventListener('click', () => {
         switchTab('dose');
         $('doseMg').value = fmtDoseNum(a.next.mg);
@@ -1119,10 +1307,13 @@
     lockedBox.hidden = unlocked;
     unlockedBox.hidden = !unlocked;
     lockBtn.hidden = !window.Vault?.isUnlocked('me');
-    if (!unlocked) return;
-
     const grid = $('vaultStatusGrid');
     grid.replaceChildren();
+    $('recentNotesList').replaceChildren();
+    if (!unlocked) {
+      renderStepUpCard();
+      return;
+    }
     const { lastDose, nextDose, penUsage } = state.summary;
     const weekTxt = state.analysis?.weekNumber ? ` · ${state.analysis.weekNumber}주째` : '';
 
@@ -1164,34 +1355,40 @@
     renderStepUpCard();
 
     const recentList = $('recentNotesList');
-    recentList.replaceChildren();
     for (const note of state.summary.recent) {
       const li = el('li', 'recent-item');
       const main = el('div', 'recent-main');
       main.append(el('div', 'recent-head', `${fmtKoreanDate(note.date)} · ${note.title || '(제목 없음)'}`));
       if (note.content) main.append(el('div', 'recent-body', note.content));
-      const editBtn = el('button', 'btn btn-sm', '수정');
-      editBtn.type = 'button';
-      editBtn.addEventListener('click', () => setEditing(note));
-      li.append(main, editBtn);
+      li.append(main);
+      if (note.pending) {
+        li.append(el('span', 'recent-pending', '보냄 · 반영 전'));
+      } else {
+        const editBtn = el('button', 'btn btn-sm', '수정');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', () => setEditing(note));
+        li.append(editBtn);
+      }
       recentList.append(li);
     }
     $('recentNotesWrap').hidden = !state.summary.recent.length;
   }
 
-  function applyUnlockedDefaults(summary) {
+  // 처음 풀었을 때만 입력 칸을 채운다. 다시 받을 때(refresh)는 사용자가 넣은 값과 방금 보낸 내용을 건드리지 않는다.
+  // 날이 바뀌었으면(newDay) 다음 투약이므로 추천 부위로 옮긴다.
+  function applyUnlockedDefaults(summary, { refresh = false, newDay = false } = {}) {
     if (summary.latestSettings?.steps?.length) {
       state.steps = summary.latestSettings.steps;
-      $('settingsSteps').value = state.steps.map(fmtDoseNum).join(', ');
+      if (!refresh) $('settingsSteps').value = state.steps.map(fmtDoseNum).join(', ');
     }
-    if (summary.latestSettings?.penTotalMg) {
+    if (!refresh && summary.latestSettings?.penTotalMg) {
       state.penTotalMg = summary.latestSettings.penTotalMg;
       $('settingsPen').value = String(state.penTotalMg);
     }
-    if (!$('doseMg').value && summary.lastDose) {
+    if (!refresh && !$('doseMg').value && summary.lastDose) {
       $('doseMg').value = fmtDoseNum(summary.lastDose.mg);
     }
-    if (summary.siteRotation?.recommended && !$('doseSiteCustom').value.trim()) {
+    if ((!refresh || newDay) && summary.siteRotation?.recommended && !$('doseSiteCustom').value.trim()) {
       state.site = summary.siteRotation.recommended;
     }
     if (!state.editingNoteId && !$('noteTitle').value.trim()) {
@@ -1200,6 +1397,27 @@
     renderStepChips();
     renderPenChips();
     renderSiteChips();
+    syncPreview();
+  }
+
+  // 받은 기록에 이 화면에서 보낸 메모를 얹어 상태, 펜, 중복 경고의 바탕을 만든다.
+  function rebuildContext() {
+    const today = todayKst();
+    const collected = Date.parse(state.weightSummary?.generatedAt || '');
+    const notes = mergeSentNotes(state.privateNotes, state.sent, Number.isFinite(collected) ? collected : null);
+    state.summary = summarizePrivateNotes(notes, today, root.GWDoseTrend);
+    state.analysis = (state.weightSummary && root.GWPrivateLog?.analyze)
+      ? root.GWPrivateLog.analyze(state.weightSummary, notes, today)
+      : null;
+  }
+
+  // 보낸 메모의 목록이 바뀌었다.
+  function refreshSent() {
+    if (state.privateNotes) {
+      rebuildContext();
+      renderVaultContext();
+      renderSiteChips();
+    }
     syncPreview();
   }
 
@@ -1219,12 +1437,17 @@
     return window.Vault.decryptEnvelope(env, name);
   }
 
-  async function loadPrivateContext() {
+  async function loadPrivateContext({ newDay = false } = {}) {
     if (!window.Vault?.isUnlocked('me')) {
       clearUnlockedState();
       mountVaultGate();
       return;
     }
+    const { lockCount } = state;
+    const ticket = state.loadTicket += 1;
+    const current = () => lockCount === state.lockCount && ticket === state.loadTicket;
+    const refresh = Boolean(state.summary);
+    state.opened = true;
     loadSealedToken();
     $('vaultLoadMsg').textContent = '기록 불러오는 중…';
     try {
@@ -1232,20 +1455,18 @@
         fetchDecrypted(PRIVATE_DATA_URL, PRIVATE_SITE_NAME),
         fetchDecrypted(SUMMARY_DATA_URL, SUMMARY_SITE_NAME),
       ]);
+      if (!current()) return; // 받는 동안 잠갔거나 다시 받기 시작했다
       if (privateResult.status !== 'fulfilled') throw privateResult.reason;
       state.privateNotes = Array.isArray(privateResult.value?.notes) ? privateResult.value.notes : [];
       state.weightSummary = summaryResult.status === 'fulfilled' ? summaryResult.value : null;
-      const today = todayKst();
-      state.summary = summarizePrivateNotes(state.privateNotes, today, root.GWDoseTrend);
-      state.analysis = (state.weightSummary && root.GWPrivateLog?.analyze)
-        ? root.GWPrivateLog.analyze(state.weightSummary, state.privateNotes, today)
-        : null;
+      rebuildContext();
       $('vaultLoadMsg').textContent = state.analysis
         ? `기록 ${state.summary.total}건 · 체중 요약 연동`
         : `기록 ${state.summary.total}건`;
-      applyUnlockedDefaults(state.summary);
+      applyUnlockedDefaults(state.summary, { refresh, newDay });
       renderVaultContext();
     } catch (error) {
+      if (!current()) return;
       $('vaultLoadMsg').textContent = window.Vault.message ? window.Vault.message(error) : '기록을 불러오지 못했습니다.';
       if (error?.name === 'VaultError' && ['locked', 'stale', 'expired'].includes(error.code)) {
         clearUnlockedState();
@@ -1275,30 +1496,55 @@
 
   async function sendToGarmin() {
     if (state.sending) return;
+    // 화면을 켜 둔 채 날이 바뀌면 탭이 다시 보이는 일이 없다. 보내기 직전에도 확인한다.
+    if (checkDay()) {
+      setFeedback('열어 둔 사이에 날짜가 바뀌었습니다. 날짜와 내용을 확인하고 다시 눌러 주세요.', 'error');
+      return;
+    }
     const draft = currentDraft();
+    if (sentEntry(draft)) return;
     const invalid = validateDraft(draft);
     if (invalid) {
       setFeedback(invalid, 'error');
       return;
     }
-    const token = activeToken();
-    const repo = readStore(STORAGE_KEYS.repo, DEFAULT_REPO).trim() || DEFAULT_REPO;
-    const workflow = readStore(STORAGE_KEYS.workflow, DEFAULT_WORKFLOW).trim() || DEFAULT_WORKFLOW;
-    const ref = readStore(STORAGE_KEYS.ref, DEFAULT_REF).trim() || DEFAULT_REF;
-
-    if (!state.publicKeyDoc || !token) {
+    if (!state.publicKeyDoc || !activeToken()) {
       $('setupDetails').open = true;
       setFeedback(!state.publicKeyDoc
         ? '공개키가 설정되지 않았습니다. 아래 연동 설정에서 공개키를 등록해 주세요.'
         : 'GitHub 토큰이 필요합니다. 잠금을 해제하거나 아래 연동 설정에 입력해 주세요.', 'error');
       return;
     }
+    const key = noteKey(draft);
+    const question = state.askedKey === key ? null : draftQuestion({
+      draft,
+      today: state.day,
+      steps: state.summary?.latestSettings?.steps || null,
+      original: state.editingNote,
+      doseTrendApi: root.GWDoseTrend,
+    });
+    if (question) {
+      state.askedKey = key;
+      setFeedback(`${question} 맞으면 한 번 더 눌러 주세요.`, 'error');
+      renderSendButton();
+      return;
+    }
+    await sendDraft(draft);
+  }
+
+  async function sendDraft(draft) {
+    if (state.sending) return;
+    const token = activeToken();
+    const repo = readStore(STORAGE_KEYS.repo, DEFAULT_REPO).trim() || DEFAULT_REPO;
+    const workflow = readStore(STORAGE_KEYS.workflow, DEFAULT_WORKFLOW).trim() || DEFAULT_WORKFLOW;
+    const ref = readStore(STORAGE_KEYS.ref, DEFAULT_REF).trim() || DEFAULT_REF;
+    const titleKey = activeTitleKey();
+    const { lockCount } = state;
 
     state.sending = true;
-    $('sendBtn').disabled = true;
-    const oldLabel = $('sendBtn').textContent;
-    $('sendBtn').textContent = '암호화 · 전송 중…';
+    state.askedKey = '';
     setFeedback('');
+    renderSendButton();
     try {
       const notePayload = {
         v: FORMAT_VERSION,
@@ -1324,18 +1570,25 @@
       });
 
       if (response.status === 204) {
-        writeStore(activeTitleKey(), draft.title);
         const actionsUrl = `https://github.com/${repo}/actions/workflows/${encodeURIComponent(workflow)}`;
+        const link = { label: '실행 상태 보기 →', href: actionsUrl, blank: true };
+        if (lockCount !== state.lockCount) {
+          setFeedback('저장 요청을 보냈습니다. 그 사이에 잠겨서 결과는 확인하지 않습니다.', 'ok', link);
+          return;
+        }
+        if (draft.noteId === null) writeStore(titleKey, draft.title);
+        accepted(draft);
         setFeedback(
           draft.noteId ? '수정 요청을 보냈습니다. 약 1분 뒤 Garmin과 대시보드에 반영됩니다.' : '저장 요청을 보냈습니다. 약 1분 뒤 Garmin과 대시보드에 반영됩니다.',
           'ok',
-          { label: '실행 상태 보기 →', href: actionsUrl, blank: true },
+          link,
         );
-        if (draft.noteId) setEditing(null);
-      } else if (response.status === 401 || response.status === 403) {
-        setFeedback(`토큰 권한 오류 (HTTP ${response.status}). Actions: Read and write 권한을 확인해 주세요.`, 'error');
+      } else if (response.status === 401) {
+        setFeedback('토큰을 쓸 수 없습니다 (HTTP 401). 만료됐거나 잘못된 토큰입니다. 새 토큰으로 바꿔 주세요.', 'error');
+      } else if (response.status === 403) {
+        setFeedback('토큰 권한이 모자랍니다 (HTTP 403). Actions: Read and write 권한을 확인해 주세요.', 'error');
       } else if (response.status === 404) {
-        setFeedback(`워크플로를 찾을 수 없습니다 (HTTP 404). ${repo}의 ${workflow} 파일명을 확인해 주세요.`, 'error');
+        setFeedback(`저장소나 워크플로를 찾을 수 없습니다 (HTTP 404). 토큰에 ${repo} 권한이 있는지, 워크플로 파일명이 ${workflow}인지 확인해 주세요.`, 'error');
       } else {
         setFeedback(`전송 실패 (HTTP ${response.status}). 잠시 후 다시 시도해 주세요.`, 'error');
       }
@@ -1343,16 +1596,23 @@
       setFeedback(`전송하지 못했습니다 (${error?.message || '네트워크 오류'}).`, 'error');
     } finally {
       state.sending = false;
-      $('sendBtn').disabled = false;
-      if ($('sendBtn').textContent === '암호화 · 전송 중…') $('sendBtn').textContent = oldLabel;
+      renderSendButton();
     }
+  }
+
+  // GitHub이 요청을 받았다. 보낸 내용을 기억해 같은 메모를 또 보내지 못하게 하고, 화면의 기록에도 바로 더한다.
+  function accepted(draft) {
+    const entry = { key: noteKey(draft), draft, savedAt: null };
+    state.sent = [...state.sent.filter((other) => other.key !== entry.key), entry];
+    state.sending = false;
+    if (draft.noteId !== null && draft.noteId === state.editingNoteId) setEditing(null);
+    refreshSent();
+    return entry;
   }
 
   function init() {
     if (!$('doseForm')) return;
-    $('noteDate').value = todayKst();
-    $('settingsSteps').value = state.steps.map(fmtDoseNum).join(', ');
-    $('settingsPen').value = String(state.penTotalMg);
+    fillStartValues();
 
     $('setupRepo').value = readStore(STORAGE_KEYS.repo, DEFAULT_REPO);
     $('setupWorkflow').value = readStore(STORAGE_KEYS.workflow, DEFAULT_WORKFLOW);
@@ -1371,18 +1631,19 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    $('dateTodayBtn').addEventListener('click', () => { $('noteDate').value = todayKst(); syncPreview(); });
-    $('dateYesterdayBtn').addEventListener('click', () => { $('noteDate').value = shiftIsoDate(todayKst(), -1); syncPreview(); });
+    $('dateTodayBtn').addEventListener('click', () => pickDate(todayKst()));
+    $('dateYesterdayBtn').addEventListener('click', () => pickDate(shiftIsoDate(todayKst(), -1)));
 
     const watchIds = [
       'noteDate', 'noteTitle', 'doseMg', 'doseClicks', 'doseSiteCustom', 'doseNewPen', 'doseMemo',
-      'inbodyWeight', 'inbodyMuscle', 'inbodyFatKg', 'inbodyFatPct', 'inbodyVisceral', 'inbodyBmr', 'inbodyMemo',
+      ...INBODY_INPUTS,
       'settingsSteps', 'settingsPen', 'settingsPenFormat',
     ];
     for (const id of watchIds) {
       const node = $(id);
       if (!node) continue;
       node.addEventListener('input', () => {
+        if (id === 'noteDate') state.dateTouched = node.value !== todayKst();
         if (id === 'doseMg') renderStepChips();
         if (id === 'doseSiteCustom') renderSiteChips();
         if (id === 'noteTitle' && !state.editingNoteId) writeStore(activeTitleKey(), node.value.trim());
@@ -1443,6 +1704,9 @@
       clearUnlockedState();
       mountVaultGate();
     });
+
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDay(); });
+    window.addEventListener('pageshow', (event) => { if (event.persisted) checkDay(); });
 
     window.addEventListener('vault:change', (event) => {
       if (event.detail?.type === 'lock') {
