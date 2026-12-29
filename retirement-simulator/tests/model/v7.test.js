@@ -29,9 +29,10 @@ test('v7 reference results',()=>{
  assert.deepEqual({depletionAge:pension.depletionAge,atRetirement:pension.totalAssetsAtRetirement,end:pension.yearlyAssetFlow.at(-1).financialAssets},REFERENCE.pension);
 });
 const REFERENCE={
- default:{depletionAge:null,atRetirement:43429,end:24943,success:75},
- jeonse:{depletionAge:89,atRetirement:48068,end:-18719},
- pension:{depletionAge:null,atRetirement:43429,end:23187},
+ // 2026-12-29: the basic pension is no longer cut for couples while only one of them is 65 (was 24943 · 75%, -18719, 23187).
+ default:{depletionAge:null,atRetirement:43429,end:25147,success:76},
+ jeonse:{depletionAge:89,atRetirement:48068,end:-18531},
+ pension:{depletionAge:null,atRetirement:43429,end:23392},
 };
 
 test('the entered living cost is used as it is and only the visible cut lowers it',()=>{

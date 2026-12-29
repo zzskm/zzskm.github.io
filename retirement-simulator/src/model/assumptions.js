@@ -18,7 +18,7 @@ const ASSUMPTIONS = {
     survivorOverlapRatio: 0.30,         // 본인 노령연금 선택 시 유족연금 중복 지급률
     basicPension: {                     // 기초연금 단순 모델 (2026 기준)
       monthlyFull: 34.97,               // 만원/월 — 기준연금액 (349,700원)
-      coupleReductionRate: 0.20,        // 부부 각 20% 감액
+      coupleReductionRate: 0.20,        // 부부가 모두 받을 때 각 20% 감액 (기초연금법 제8조제1항, 2025.10.1 시행)
       incomeThresholdSingle: 247,       // 만/월 — 소득인정액 선정기준 (단독)
       incomeThresholdCouple: 395.2,     // 만/월 — 소득인정액 선정기준 (부부)
       assetBasicDeduction: 13500,       // 만원 — 일반재산 기본재산액 (대도시)

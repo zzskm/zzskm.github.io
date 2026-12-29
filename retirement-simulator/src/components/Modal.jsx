@@ -83,7 +83,7 @@ function AssumptionsModal({ onClose }) {
                 <Row label="보험료 인상" value="9.5% → 2033년 13%" note="법에 정해진 일정입니다. 직장인은 절반을 냅니다. 인상분만큼 근로소득을 줄이고, 60세부터는 보험료를 빼지 않습니다." />
                 <Row label="연금소득세" value={`${p.pensionTaxRate * 100}%`} note="노령연금 수령액에 적용(실효세율보다 높은 보수적 가정). 유족·기초연금은 비과세." />
                 <Row label="유족연금" value={`사망자 NP × ${p.survivorPensionRatio * 100}%`} note="본인 노령연금과 중복 시 '본인+유족 30%' vs '유족 100%' 중 큰 쪽 선택. 개시 나이 무관." />
-                <Row label="기초연금" value={`월 ${p.basicPension.monthlyFull}만원 (부부 각 −${p.basicPension.coupleReductionRate * 100}%)`} note={`65세+ 소득인정액 단독 ${p.basicPension.incomeThresholdSingle}만원/부부 ${p.basicPension.incomeThresholdCouple}만원 이하 시 지급. 재산 환산 = [(주택·보증금 − ${p.basicPension.assetBasicDeduction.toLocaleString()}만원) + (금융 − ${p.basicPension.financialDeduction.toLocaleString()}만원) − 대출] × 4% ÷ 12. 국민연금이 기준액의 1.5배를 넘으면 절반으로 감액.`} />
+                <Row label="기초연금" value={`월 ${p.basicPension.monthlyFull}만원 (부부가 함께 받으면 각 −${p.basicPension.coupleReductionRate * 100}%)`} note={`65세+ 소득인정액 단독 ${p.basicPension.incomeThresholdSingle}만원/부부 ${p.basicPension.incomeThresholdCouple}만원 이하 시 지급. 재산 환산 = [(주택·보증금 − ${p.basicPension.assetBasicDeduction.toLocaleString()}만원) + (금융 − ${p.basicPension.financialDeduction.toLocaleString()}만원) − 대출] × 4% ÷ 12. 국민연금이 기준액의 1.5배를 넘으면 절반으로 감액.`} />
             </dl>
           </div>
           {/* 생애주기 */}

@@ -401,7 +401,9 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
                         + Math.max(0, spouseSalaryAnnual / 12 - bp.workIncomeDeduction)) * bp.workIncomeRate;
       const recognized = assetRecog + workRecog + (selfPensionAnnual + spousePensionAnnual) / 12;
       if (recognized <= (bothAlive ? bp.incomeThresholdCouple : bp.incomeThresholdSingle)) {
-        const per = bp.monthlyFull * (bothAlive ? 1 - bp.coupleReductionRate : 1);
+        // 부부 감액은 둘 다 받을 때만 (기초연금법 제8조제1항). 선정기준액은 배우자가 받을 나이가 아니어도 부부 기준이다
+        const bothReceive = bothAlive && age >= 65 && spouseAge >= 65;
+        const per = bp.monthlyFull * (bothReceive ? 1 - bp.coupleReductionRate : 1);
         // 국민연금 연계 감액 단순화: NP가 기준연금액 1.5배 초과 시 절반
         const selfBp   = (selfAlive   && age       >= 65) ? per * (selfNpMonthly   > bp.monthlyFull * 1.5 ? 0.5 : 1) : 0;
         const spouseBp = (spouseAlive && spouseAge >= 65) ? per * (spouseNpMonthly > bp.monthlyFull * 1.5 ? 0.5 : 1) : 0;
