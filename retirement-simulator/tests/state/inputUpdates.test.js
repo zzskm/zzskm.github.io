@@ -18,7 +18,7 @@ test('field and section resets clear provenance and retain unrelated settings',(
 test('every setting belongs to exactly one input section, so section resets miss nothing',()=>{
  const listed=Object.values(SECTION_FIELDS).flat();
  assert.equal(new Set(listed).size,listed.length);
- assert.deepEqual(Object.keys(KR_DEFAULTS).filter(k=>k!=='asOfYear'&&!listed.includes(k)),[]);
+ assert.deepEqual(Object.keys(KR_DEFAULTS).filter(k=>!['asOfYear','balanceMonth'].includes(k)&&!listed.includes(k)),[]);
  assert.deepEqual(listed.filter(k=>k!=='projectionStress'&&!(k in KR_DEFAULTS)),[]);
 });
 test('the input screen shows each setting in the section that resets it',()=>{

@@ -53,6 +53,7 @@ const PRESETS = {
   krDefault: {
     // 40세·배우자·자녀 1명은 예시 가구. 통계 기준은 DEFAULT_BENCHMARKS 참고.
     asOfYear: CURRENT_YEAR,        // 현재 나이를 입력한 연도. 해가 바뀐 뒤 불러오면 state/planYear.js가 나이를 올린다
+    balanceMonth: 1,               // 잔액이 asOfYear의 몇 월 금액인지. 달이 없는 예전 계획은 1월(1년 치 모두 반영)이고, 새 계획은 state/planYear.js가 이번 달로 적는다
     currentAge: 40,
     retireAge: 60,
     selfLifeExpectancy: 90,        // 계획 수명 — 통계청 2024 40세 기대여명(남 41.9·여 47.4년 ≈ 82·87세)은 평균이라 절반은 더 오래 삼 → 보수적으로 90세

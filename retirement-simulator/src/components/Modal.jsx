@@ -110,6 +110,7 @@ function AssumptionsModal({ onClose }) {
                 <Row label="전세 보증금" value="2년마다 집값만큼 인상" note="입력한 집값 상승률만큼 보증금을 올리고, 더 낸 돈을 지출로 잡습니다." />
                 <Row label="주택연금" value={`대출 연 ${(a.homePension.loanGrowthRate * 100).toFixed(2)}%`} note="2026년 6월 월지급금 일람표(종신·정액형)를 씁니다. 받는 금액은 고정이라 물가만큼 가치가 줄어듭니다. 공시가격은 시세의 69%로 봅니다. 월지급금은 소득으로 보지 않습니다. 기초연금은 받은 돈을 빚으로 빼 주고, 건강보험료는 집을 재산에 그대로 넣습니다." />
                 <Row label="주택대출" value="명목 금리·고정 원리금" note="입력 금리로 이자가 붙고 월 원리금은 명목 고정이라, 물가가 오르면 실질 부담은 줄어듭니다." />
+                <Row label="올해" value="남은 달만" note="잔액을 넣은 달부터 12월까지만 올해 수입, 지출, 수익, 이자를 더합니다. 달을 저장하지 않은 예전 계획은 1년 치를 모두 더합니다. 해가 바뀌면 잔액을 1월 금액으로 보고 새해 1년 치를 모두 더하니, 잔액을 새로 넣어 주세요." />
                 <Row label="집 축소" value={`이사 비용 ${ar.downsizeCostRateDefault}%`} note="집값 차액에서 이사 비용을 빼고, 남은 대출을 먼저 갚은 뒤 나머지를 예금에 넣습니다. 모자라면 남은 대출은 같은 조건으로 새 집에 이어집니다. 이사 비용은 파는 집값에 대한 비율이고 중개보수, 취득세, 이사·등기비를 합친 추정입니다. 바꿀 수 있습니다." />
                 <Row label="건강보험료 추정" value="지역가입자 단순 근사" note={`퇴직 후 (소득+연금소득×${hi.pensionIncomeRatio * 100}%)×${(hi.rate * 100).toFixed(2)}% + 재산(시세×${hi.propertyAssessRatio} → 1억 공제 후 점수×${hi.pointValue}원), 장기요양 +${(hi.ltcRate * 100).toFixed(2)}%. 배우자가 근로 중이고 소득 ${hi.dependentIncomeLimit.toLocaleString()}만원·재산 ${(hi.dependentPropertyLimit / 10000).toFixed(1)}억 이하면 피부양자(0원). 재산 점수는 공식 표의 근사치입니다.`} />
             </dl>

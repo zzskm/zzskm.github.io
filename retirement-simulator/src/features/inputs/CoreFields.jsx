@@ -5,6 +5,7 @@ import { estimatedPensionMonthlyFor } from "../../model/pension.js";
 import { isAlreadyRetired, retirementStartAge } from "../../model/effectiveInput.js";
 import { NumericField, SalaryInput } from "../../components/NumericField.jsx";
 import { Toggle } from "../../components/Section.jsx";
+import { BalanceMonth } from "../../components/BalanceMonth.jsx";
 import { resizeChildren, monthlyBudget } from "../../components/quickEntry.js";
 import { fmt만원 } from "../../utils/formatting.js";
 
@@ -109,6 +110,7 @@ export function AssetFields({ input, onChange }) {
   return <>
     <Num k="savingsBalance" label="예금·현금" {...f} />
     <Num k="investmentBalance" label="투자·퇴직연금" {...f} hint="주식, ETF, DC, IRP, 연금저축을 한 번씩만 더하세요." />
+    <BalanceMonth input={input} onChange={onChange} />
   </>;
 }
 

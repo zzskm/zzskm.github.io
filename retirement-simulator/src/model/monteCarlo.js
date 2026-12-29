@@ -1,5 +1,6 @@
 import { ASSUMPTIONS } from "./assumptions.js";
 import { calculateScenario } from "./cashflow.js";
+import { firstYearShare } from "./effectiveInput.js";
 
 function mulberry32(seed) {
   return function () {
@@ -22,6 +23,8 @@ function runMonteCarlo(input, assumptions = ASSUMPTIONS, opts = {}) {
   const cv = vol / 100 / growth;
   const sigma = Math.sqrt(Math.log(1 + cv * cv));
   const mu = Math.log(growth);
+  // 첫해가 한 해보다 짧으면 흔들림은 기간의 제곱근만큼 준다. 계산에서 수익률을 기간만큼 거듭제곱하므로 미리 키워 둔다
+  const firstSpread = 1 / Math.sqrt(firstYearShare(input));
   let success = 0;
   const depletionAges = [];
   const finalAssets = [];
@@ -31,7 +34,7 @@ function runMonteCarlo(input, assumptions = ASSUMPTIONS, opts = {}) {
       const u1 = Math.max(rand(), 1e-9), u2 = rand();
       return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
     };
-    const rateFn = () => Math.exp(mu + sigma * normal()) / (1 + inflRate) - 1;
+    const rateFn = age => Math.exp(mu + sigma * normal() * (age === input.currentAge ? firstSpread : 1)) / (1 + inflRate) - 1;
     const res = calculateScenario(input, rateFn, assumptions, { lite: true, year: opts.year });
     if (res.depletionAge === null) success++;
     else depletionAges.push(res.depletionAge);

@@ -3,6 +3,7 @@ import { calculateScenario } from '../../model/cashflow.js';
 import { FieldContext } from '../../components/NumericField.jsx';
 import { useModalBehavior } from '../../components/Modal.jsx';
 import { readWizardDraft, saveWizardDraft, removeWizardDraft, wizardErrors, applyWizardDraft, WIZARD_LAST_STEP } from '../../state/wizardDraft.js';
+import { currentMonth, withBalanceMonth } from '../../state/planYear.js';
 import { statusText } from '../../insights/conclusion.js';
 import { HOUSEHOLD_PRESETS, createHouseholdPresetInput } from '../comparison/householdPresets.js';
 import { FamilyFields, IncomeFields, SpendingFields, AssetFields, HousingFields } from '../inputs/CoreFields.jsx';
@@ -27,10 +28,10 @@ export function SetupWizard({ initial, scenarioId, onComplete, onClose }) {
  useEffect(()=>{setSaveError(!saveWizardDraft(scenarioId,{step,input:draft,base,selectedPreset,changed}));},
    [scenarioId,step,draft,base,selectedPreset,changed]);
  const choosePreset=id=>{
-  const next=id?createHouseholdPresetInput(id):initial;
+  const next=id?{...createHouseholdPresetInput(id),balanceMonth:currentMonth()}:initial;
   setBase(next);setDraft(next);setChanged([]);setInvalidDrafts({});setSelectedPreset(id);
  };
- const set=k=>v=>{setDraft(prev=>({...prev,[k]:v}));setChanged(prev=>prev.includes(k)?prev:[...prev,k]);};
+ const set=k=>v=>{const patch=withBalanceMonth(draft,{[k]:v});setDraft(prev=>({...prev,...patch}));setChanged(prev=>[...new Set([...prev,...Object.keys(patch)])]);};
  const go=n=>{setStep(n);closeRef.current?.closest('[role="dialog"]')?.scrollTo({top:0});};
  const input=applyWizardDraft(base,draft,changed);
  const result=useMemo(()=>calculateScenario(input),[base,draft,changed]);

@@ -24,7 +24,7 @@ import { ResultDetails } from "./features/results/ResultDetails.jsx";
 import { AssumptionsModal } from "./components/Modal.jsx";
 import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
-import { AGES_UPDATED_NOTICE } from "./state/planYear.js";
+import { AGES_UPDATED_NOTICE, currentMonth, withBalanceMonth } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, AUTO_NAME_RE, readFlag, writeFlag } from "./state/scenarioStore.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { UpgradeNotice } from "./features/upgrade/UpgradeNotice.jsx";
@@ -76,7 +76,7 @@ function App() {
   const setInputField = (k) => (v) => {
     setScenarios(prev => prev.map(s => {
       if (s.id !== active.id) return s;
-      const newInput = normalizeInput({ ...s.input, [k]: v, _sources: { ...s.input._sources, [k]: "user" } });
+      const newInput = normalizeInput({ ...s.input, ...withBalanceMonth(s.input, { [k]: v }), _sources: { ...s.input._sources, [k]: "user" } });
       const update = { ...s, input: newInput };
       if (k === "retireAge" && AUTO_NAME_RE.test(s.name)) update.name = `퇴직 ${v}세`;
       return update;
@@ -119,7 +119,7 @@ function App() {
   const resetActive = () => {
     if (!resetArmed) { setResetArmed(true); return; }
     setResetArmed(false);
-    setScenarios(prev => prev.map(s => s.id === activeId ? { ...s, input: normalizeInput(KR_DEFAULTS) } : s));
+    setScenarios(prev => prev.map(s => s.id === activeId ? { ...s, input: normalizeInput({ ...KR_DEFAULTS, balanceMonth: currentMonth() }) } : s));
   };
 
   const applyPreset = (preset) => {

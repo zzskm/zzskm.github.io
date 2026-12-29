@@ -60,6 +60,11 @@ v7에서 바꾼 것:
 계획마다 나이를 입력한 연도 `asOfYear`를 저장한다. 불러올 때 `state/planYear.js`가 지난 햇수만큼 본인·배우자
 현재 나이를 올리고 연도를 올해로 바꾼다. 연도가 없으면 2026년으로 본다. 저장된 계획을 읽는 새 경로는
 `normalizeInput` 전에 `rollForwardAges`를 거쳐야 한다. 잔액과 다른 나이는 바꾸지 않는다.
+잔액이 몇 월 금액인지 `balanceMonth`(1~12)에 저장하고, 첫해에는 그달부터 12월까지만 센다(`firstYearShare`, 7월이면 6/12).
+`cashflow.js`의 연 단위 값과 화면의 월 금액은 줄이지 않고, 실제로 더하고 빼는 돈과 수익·물가·이자만 줄인다.
+예금·투자·대출 잔액을 고치면 이번 달로 바꾼다(`withBalanceMonth`). 달이 없으면 1월로 보아 1년 치를 모두 센다.
+기본값과 가구 예시는 1월이라 테스트가 날짜와 무관하고, 새 계획·초기화·빠른 설정의 가구 예시만 이번 달을 적는다.
+해가 바뀌면 `rollForwardAges`가 1월로 바꾼다. 시장 충격은 첫해가 짧아도 크기를 줄이지 않는다.
 주거 형태별 입력값은 모두 저장하고, 계산에는 `model/effectiveInput.js`의 `effectiveHousing`이 고른 값만 쓴다.
 퇴직급여는 DC 적립 / 퇴직금 / 없음 중 하나다(`severanceMode`). `includeSeveranceLumpSum`이 true면 퇴직금,
 아니면 `dcContributionEnabled`가 false일 때 없음, 그 밖에는 DC다.

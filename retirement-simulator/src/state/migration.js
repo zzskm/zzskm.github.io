@@ -79,6 +79,7 @@ function normalizeInput(raw = {}) {
     selfSalaryBasis:           raw.selfSalaryBasis           ?? "gross",
     spouseSalaryBasis:         raw.spouseSalaryBasis         ?? "gross",
     children,
+    balanceMonth: Number.isInteger(raw.balanceMonth) && raw.balanceMonth >= 1 && raw.balanceMonth <= 12 ? raw.balanceMonth : KR_DEFAULTS.balanceMonth,
   };
 
   // 명목 % 마이그레이션: v3 이하는 실질 %를 입력했음

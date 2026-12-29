@@ -1,6 +1,6 @@
 import { buildStressRateFn } from "./stress.js";
 import { ASSUMPTIONS } from "./assumptions.js";
-import { retirementStartAge } from "./effectiveInput.js";
+
 import { calculateScenario } from "./cashflow.js";
 
 const STRESS_PRESETS = {
@@ -17,11 +17,9 @@ const STRESS_PRESETS = {
 function runScenarioBand(input, assumptions = ASSUMPTIONS, opts = {}) {
   const r = input.investmentReturnRate;
   const s = input.scenarioBandSpread;
-  const inflRate = input.inflationRate / 100;
 
   // C1: 선택된 stressTest 프리셋으로 sequenceShock 계산
   const stressKey = input.stressTest ?? "severe";
-  const stressRateFn = buildStressRateFn(stressKey, r, retirementStartAge(input), inflRate);
   const hasStress = stressKey !== "none";
 
   return {
@@ -29,7 +27,7 @@ function runScenarioBand(input, assumptions = ASSUMPTIONS, opts = {}) {
     mid:            calculateScenario(input, r,     assumptions, opts),
     optimistic:     calculateScenario(input, r + s, assumptions, opts),
     sequenceShock:  hasStress
-      ? calculateScenario(input, stressRateFn, assumptions, { ...opts, skipProjectionStress: true })
+      ? calculateScenario({ ...input, stressTest: stressKey, projectionStress: true }, undefined, assumptions, opts)
       : null,
     stressKey,  // UI에서 라벨 표시용
   };

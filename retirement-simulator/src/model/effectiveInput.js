@@ -41,6 +41,13 @@ export function serviceYearsAtRetirement(input) {
   return Math.max(0, input.serviceYears ?? 0) + Math.max(0, input.retireAge - input.currentAge);
 }
 
+// The balances already hold everything up to balanceMonth, so the first year adds only the months from then on.
+// Plans without a month keep the whole year.
+export function firstYearShare(input) {
+  const month = input.balanceMonth;
+  return Number.isInteger(month) && month >= 1 && month <= 12 ? (13 - month) / 12 : 1;
+}
+
 // A retirement age at or below the current age means the planner has already retired:
 // retirement-time events are over, and everything that would start at retirement starts now.
 export function isAlreadyRetired(input) { return input.retireAge <= input.currentAge; }

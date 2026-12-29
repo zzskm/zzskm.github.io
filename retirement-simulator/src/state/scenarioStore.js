@@ -1,6 +1,6 @@
 import { KR_DEFAULTS, SCENARIO_COLORS } from "../model/defaults.js";
 import { normalizeInput } from "./migration.js";
-import { rollForwardAges } from "./planYear.js";
+import { rollForwardAges, currentMonth } from "./planYear.js";
 
 const LS_KEY = "retirement-sim-v5";
 const LEGACY_LS_KEYS = ["retirement-sim-v4", "retirement-sim-v3-stepwise", "retirement-sim-v2"];
@@ -32,7 +32,7 @@ function makeScenario(name, input, others = []) {
   };
 }
 
-function loadInitial(storage, year) {
+function loadInitial(storage, year, month = currentMonth()) {
   let storageError = false;
   let warning = null;
   try { storage ??= globalThis.localStorage; } catch { storageError = true; warning = '브라우저 저장소에 접근할 수 없습니다. 이 탭의 변경사항은 새로고침 후 사라질 수 있습니다.'; }
@@ -56,7 +56,7 @@ function loadInitial(storage, year) {
       warning = '읽을 수 없는 저장 데이터가 있어 원본을 유지했습니다. 백업 파일로 복원하거나 다른 저장 설정을 확인해주세요.';
     }
   }
-  const base = makeScenario(`퇴직 ${KR_DEFAULTS.retireAge}세`, KR_DEFAULTS);
+  const base = makeScenario(`퇴직 ${KR_DEFAULTS.retireAge}세`, { ...KR_DEFAULTS, balanceMonth: month });
   return { scenarios: [base], activeId: base.id, isNew: true, storageError, warning, agesUpdated: false };
 }
 function saveScenarios(scenarios, activeId, storage) {

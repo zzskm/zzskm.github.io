@@ -17,10 +17,10 @@ function homePensionQuote({ price, mortgage = 0, youngerAge }, assumptions = ASS
   return { eligible: true, monthly: full * (1 - mortgage / loanLimit), fullMonthly: full, loanLimit, upfrontFee: price * hp.upfrontFeeRate };
 }
 
-// 한 해 동안 늘어난 대출 잔액 (명목). 매달 받은 돈에는 평균 반년 치 이자가 붙는다
-function growHomePensionLoan(balance, paidThisYear, assumptions = ASSUMPTIONS) {
+// 한 해 동안 늘어난 대출 잔액 (명목). 매달 받은 돈에는 평균 반년 치 이자가 붙는다. share는 그해 가운데 계산하는 몫
+function growHomePensionLoan(balance, paidThisYear, assumptions = ASSUMPTIONS, share = 1) {
   const rate = assumptions.homePension.loanGrowthRate;
-  return balance * (1 + rate) + paidThisYear * (1 + rate / 2);
+  return balance * Math.pow(1 + rate, share) + paidThisYear * (1 + rate * share / 2);
 }
 
 export { homePensionQuote, growHomePensionLoan };

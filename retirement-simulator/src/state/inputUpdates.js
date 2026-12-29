@@ -1,6 +1,7 @@
 import { normalizeInput } from './migration.js';
+import { withBalanceMonth } from './planYear.js';
 // Metadata is handled separately from editable financial fields.
-export function applyInputPatch(input, patch, { source = 'user' } = {}) {
+export function applyInputPatch(input, patch, { source = 'user', month } = {}) {
   const values = Object.fromEntries(Object.entries(patch).filter(([key]) => key !== '_sources'));
   const sources = { ...input._sources };
   delete sources._sources;
@@ -8,5 +9,5 @@ export function applyInputPatch(input, patch, { source = 'user' } = {}) {
     if (source === 'default') delete sources[key];
     else sources[key] = source;
   }
-  return normalizeInput({ ...input, ...values, _sources: sources });
+  return normalizeInput({ ...input, ...withBalanceMonth(input, values, month), _sources: sources });
 }
