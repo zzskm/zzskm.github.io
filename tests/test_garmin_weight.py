@@ -831,6 +831,11 @@ class DisplayConsistencyTests(unittest.TestCase):
         today = sync_garmin.build_summary(_series_rows(base + [84.0, 84.6]), {"targetWeightKg": 78})["insight"]
         self.assertTrue(today["headline"].startswith("오늘 84.6kg이지만"), today["headline"])
 
+    def test_insight_weights_have_one_decimal_like_the_screen(self) -> None:
+        # 화면은 toFixed(1)이라 84.25를 84.3으로 쓴다. 파이썬의 f"{84.25:.1f}"는 84.2다.
+        text = sync_garmin._modeling.build_insight(84.25, 85.14, None, None)["headline"]
+        self.assertIn("84.3kg이지만 추세는 85.1kg입니다", text)
+
     def test_outlier_count_only_looks_at_the_recent_window(self) -> None:
         # 재검토 MD9: 전체 이력에서 세면 지난 일이 남아 값이 늘기만 한다.
         weights = [84.0] * 200
@@ -1388,7 +1393,7 @@ class PageHygieneTests(unittest.TestCase):
         self.assertEqual([], unused, "color variables that are defined but never used")
 
         # 밝은 표면(#FFFFFF 카드, --bg #F7F8FA 캔버스) 위의 텍스트 색상은 WCAG AA >= 4.5:1.
-        backgrounds = {"white": "#FFFFFF", "bg": tokens["bg"]}
+        backgrounds = {"white": "#FFFFFF", "bg": tokens["bg"], "surface-subtle": tokens["surface-subtle"]}
         for name in ("text-primary", "text-secondary", "primary", "fat-text", "guardrail-text"):
             for bg_name, bg in backgrounds.items():
                 with self.subTest(text=name, background=bg_name):

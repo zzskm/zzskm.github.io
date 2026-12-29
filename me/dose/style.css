@@ -590,7 +590,7 @@ body {
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), opacity var(--dur) var(--ease);
 }
 
-.btn:hover,
+.btn:hover:not(:disabled),
 .pill-btn:hover {
   background: var(--surface-subtle);
 }
@@ -620,6 +620,29 @@ body {
   width: 100%;
   padding: 11px 16px;
   font-size: 14px;
+}
+
+/* 누르는 곳은 높이 44px을 지킨다. 매주 휴대폰에서 누르는 페이지다. */
+.btn,
+.pill-btn,
+.chip,
+.seg-btn,
+.input,
+.select,
+.check-row,
+.foot a {
+  min-height: 44px;
+}
+
+.recent-notes summary,
+.accordion-summary {
+  min-height: 44px;
+  align-content: center;
+}
+
+.foot a {
+  display: inline-flex;
+  align-items: center;
 }
 
 /* Preview */
@@ -693,6 +716,10 @@ body {
 .feedback[data-tone="error"] {
   background: var(--guardrail-tint);
   color: var(--guardrail-text);
+}
+
+.feedback .btn {
+  margin-left: var(--space-2);
 }
 
 .feedback a {

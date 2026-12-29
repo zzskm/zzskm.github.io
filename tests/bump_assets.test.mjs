@@ -26,7 +26,7 @@ function copyRepo(t, { eol } = {}) {
 }
 
 const check = (root) => spawnSync(process.execPath, [join(root, 'scripts', 'bump_assets.mjs'), '--check'], { encoding: 'utf8' });
-const versions = (root) => { const { lockVersion, appVersion } = plan(root); return { lockVersion, appVersion }; };
+const versions = (root) => { const { lockVersion, appVersion, doseVersion } = plan(root); return { lockVersion, appVersion, doseVersion }; };
 
 test('the committed files carry the versions their contents give', () => {
   // 실패하면: node scripts/bump_assets.mjs
@@ -51,7 +51,18 @@ test('a changed shell file fails --check until the versions are written, and wri
   assert.deepEqual([second.appVersion, second.stale], [first.appVersion, []]);
 });
 
-test('every file of the shell and of the lock module moves a version', (t) => {
+const DOSE_FILES = new Set(['me/dose/style.css', 'me/dose/dose-entry.js',
+  ...['tokens.css', 'app.helpers.js', 'dose-trend.js', 'private-log.js'].map((name) => `garmin-weight/${name}`)]);
+
+test('the note page carries one version on every file it loads', () => {
+  const page = readFileSync(join(ROOT, 'me/dose/index.html'), 'utf8');
+  const loaded = [...page.matchAll(/<(?:script[^>]+src|link rel="stylesheet" href)="([^"]+)"/g)].map((match) => match[1]);
+  const own = loaded.filter((path) => !path.includes('/vault/'));
+  assert.equal(own.length, DOSE_FILES.size);
+  for (const path of own) assert.equal(path.split('?v=')[1], plan(ROOT).doseVersion, path);
+});
+
+test('every file of the shell, the lock module and the note page moves a version', (t) => {
   const root = copyRepo(t);
   for (const file of plan(ROOT).inputs) {
     // 버전만 적히는 화면은 어느 버전에도 들어가지 않는다.
@@ -61,7 +72,8 @@ test('every file of the shell and of the lock module moves a version', (t) => {
     const original = readFileSync(join(root, file));
     appendFileSync(join(root, file), '\n ');
     const after = versions(root);
-    assert.notEqual(after.appVersion, before.appVersion, file);
+    assert.equal(after.appVersion !== before.appVersion, !file.startsWith('me/dose/'), file);
+    assert.equal(after.doseVersion !== before.doseVersion, DOSE_FILES.has(file), file);
     assert.equal(after.lockVersion !== before.lockVersion, file.startsWith('vault/'), file);
     writeFileSync(join(root, file), original);
   }

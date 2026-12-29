@@ -143,5 +143,6 @@ zzskm/feeds에서 `garmin weight sync`를 수동 실행한다. 며칠 멈췄던 
 
 - 값은 파일 내용에서 나온다. 줄바꿈(CRLF/LF)은 값에 영향이 없다. 두 번 돌려도 같다.
   - 체중 페이지: `sw.js`의 `ASSET_VERSION`과 `index.html`·`manifest.webmanifest`의 `?v=`. `SHELL_ASSETS`의 파일이나 `sw.js`가 바뀌면 달라진다. 셸에 자산을 더하면 목록에만 적으면 된다.
-  - 잠금 모듈: `vault/index.html`, `dashboard.html`, `index.html`의 `?v=`. `vault/`의 `vault-core.js`, `vault.js`, `page.js`, `vault.css`가 바뀌면 달라진다.
+  - 메모 페이지: `me/dose/index.html`의 `?v=`. `me/dose/`의 `style.css`, `dose-entry.js`와 이 폴더의 `tokens.css`, `app.helpers.js`, `dose-trend.js`, `private-log.js`가 바뀌면 달라진다.
+  - 잠금 모듈: `vault/index.html`, `dashboard.html`, `index.html`, `me/dose/index.html`의 `?v=`. `vault/`의 `vault-core.js`, `vault.js`, `page.js`, `vault.css`가 바뀌면 달라진다.
 - 두 갈래에서 화면 파일을 따로 고쳐 버전 줄이 부딪치면, 아무 쪽이나 고르고 합친 뒤에 스크립트를 다시 돌린다.
