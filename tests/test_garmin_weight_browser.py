@@ -1068,6 +1068,25 @@ class GarminWeightBrowserTests(unittest.TestCase):
         self.assertEqual("neutral", neutral_page.evaluate("document.getElementById('lossBreakdownVerdict').dataset.tone"))
         self.assertIn("0.5 kg 이상", neutral_page.text_content("#lossBreakdownVerdict"))
 
+    def test_breakdown_stays_readable_when_fat_falls_faster_than_weight(self) -> None:
+        start = date(2030, 1, 1)
+        rows = []
+        for i in range(60):
+            w = round(88.0 - 0.03 * i, 2)
+            rows.append(_row(start + timedelta(days=i), w, body_fat_percent=round((27.0 - 0.06 * i) / w * 100, 2),
+                             muscle_mass_kg=round(35.0 + 0.004 * i, 2)))
+        self.summaries["fat_faster"] = with_sync(sync_garmin.build_summary(rows, {"targetWeightKg": TARGET_KG, "heightCm": HEIGHT_CM}), 2)
+        page = self.open_page("fat_faster", width=390)
+        items = page.locator("#lossBreakdownLegend .breakdown-item").all_inner_texts()
+        self.assertEqual(3, len(items))
+        self.assertRegex(items[0], r"−\d\.\d kg")
+        self.assertRegex(items[1], r"\+0\.\d kg")
+        spoken = page.locator("#lossBreakdownBar").get_attribute("aria-label")
+        self.assertNotIn("%", "".join(items) + spoken)
+        self.assertNotIn("-", "".join(items) + spoken)
+        self.assertEqual("지방이 체중보다 더 줄었습니다(다른 성분이 늘었습니다).", page.locator("#lossBreakdownNote").inner_text())
+        self.assertFalse(self.open_page("rich").locator("#lossBreakdownNote").is_visible())
+
     def test_forecast_chart_and_header_scenario_toggle(self) -> None:
         summary = self.summaries["years"]
         scenarios = summary["predictions"]["scenarios"]

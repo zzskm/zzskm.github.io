@@ -44,6 +44,7 @@
 
   const {
     THEME,
+    breakdownTexts,
     finiteNumber,
     makeEl,
     nearestDay,
@@ -569,7 +570,14 @@
     setText('lossBreakdownSpan', fmtRangeLabel(state.range));
     if (guardBadge) guardBadge.hidden = !Boolean(breakdown.muscleGuard);
 
-    if (breakdown.status !== 'ok') {
+    const noteEl = el('lossBreakdownNote');
+    const texts = breakdown.status === 'ok' ? breakdownTexts(breakdown) : null;
+    if (noteEl) {
+      noteEl.textContent = texts?.note || '';
+      noteEl.hidden = !noteEl.textContent;
+    }
+
+    if (!texts) {
       setText('lossBreakdownTitle', '빠진 체중의 구성');
       if (fatBar) { fatBar.hidden = true; fatBar.style.flexGrow = '0'; }
       if (muscleBar) { muscleBar.hidden = true; muscleBar.style.flexGrow = '0'; }
@@ -598,26 +606,17 @@
     if (barWrap) {
       barWrap.setAttribute(
         'aria-label',
-        `총 감량 ${breakdown.totalLossKg.toFixed(1)} kg 중 지방 ${breakdown.fatSharePct.toFixed(0)}%, 근육 ${breakdown.muscleSharePct.toFixed(0)}%, 기타 ${breakdown.otherSharePct.toFixed(0)}%`,
+        `총 감량 ${breakdown.totalLossKg.toFixed(1)} kg 중 ${texts.spoken}`,
       );
     }
 
     if (legendHost) {
-      const items = [
-        { key: 'fat', label: '지방', kg: breakdown.fatLossKg, pct: breakdown.fatSharePct },
-        { key: 'muscle', label: '근육', kg: breakdown.muscleLossKg, pct: breakdown.muscleSharePct },
-        { key: 'other', label: '기타', kg: breakdown.otherLossKg, pct: breakdown.otherSharePct },
-      ];
-      legendHost.replaceChildren(...items.map((item) => {
+      legendHost.replaceChildren(...texts.items.map((item) => {
         const box = makeEl('div', `breakdown-item breakdown-item--${item.key}`);
         const head = makeEl('span', 'breakdown-item-head');
         head.append(makeEl('span', `breakdown-dot breakdown-dot--${item.key}`), document.createTextNode(item.label));
-        const valText = item.kg >= 0 ? `−${item.kg.toFixed(1)} kg` : `+${Math.abs(item.kg).toFixed(1)} kg`;
-        box.append(
-          head,
-          makeEl('span', 'breakdown-val', valText),
-          makeEl('span', 'breakdown-pct', `${Math.round(item.pct)}%`),
-        );
+        box.append(head, makeEl('span', 'breakdown-val', item.kg));
+        if (item.pct) box.append(makeEl('span', 'breakdown-pct', item.pct));
         return box;
       }));
     }

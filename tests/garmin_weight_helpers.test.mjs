@@ -545,6 +545,28 @@ const inbodyRec = (i, weightKg, skeletalMuscleKg, bodyFatKg, extra = {}) => ({
   date: isoOf(i), weightKg, skeletalMuscleKg, bodyFatKg, bodyFatPct: Math.round((bodyFatKg / weightKg) * 1000) / 10, ...extra,
 });
 const calibrate = (hist, records) => plainOf(calibrateBodyComposition(hist.bodyComposition, records, { ewmaSeries: hist.ewma, dailySeries: hist.daily }));
+test('구성의 글자: 늘어난 성분과 100%를 넘는 몫에는 %를 쓰지 않는다', () => {
+  const textsOf = (totalLossKg, fatLossKg, muscleLossKg, otherLossKg) => {
+    const share = (kg) => (kg / totalLossKg) * 100;
+    return JSON.parse(JSON.stringify(helpers.breakdownTexts({
+      totalLossKg, fatLossKg, muscleLossKg, otherLossKg,
+      fatSharePct: share(fatLossKg), muscleSharePct: share(muscleLossKg), otherSharePct: share(otherLossKg),
+    })));
+  };
+  const usual = textsOf(2, 1.5, 0.3, 0.2);
+  assert.deepEqual(usual.items.map(({ kg, pct }) => [kg, pct]), [['−1.5 kg', '75%'], ['−0.3 kg', '15%'], ['−0.2 kg', '10%']]);
+  assert.equal(usual.spoken, '지방 75%, 근육 15%, 기타 10%');
+  assert.equal(usual.note, '');
+
+  const faster = textsOf(1.8, 3.1, -0.12, -1.18);
+  assert.deepEqual(faster.items.map(({ kg, pct }) => [kg, pct]), [['−3.1 kg', ''], ['+0.1 kg', ''], ['+1.2 kg', '']]);
+  assert.equal(faster.spoken, '지방 −3.1 kg, 근육 +0.1 kg, 기타 +1.2 kg');
+  assert.match(faster.note, /지방이 체중보다 더 줄었습니다/);
+
+  // 근육만 조금 늘면 나머지의 몫은 그대로 읽을 수 있다. 반올림해 0이면 부호를 붙이지 않는다.
+  assert.deepEqual(textsOf(2, 1.8, -0.02, 0.22).items.map(({ kg, pct }) => [kg, pct]), [['−1.8 kg', '90%'], ['0.0 kg', ''], ['−0.2 kg', '11%']]);
+});
+
 const breakdownOf = (hist, series, range, end = null) => plainOf(bodyCompositionBreakdown({ ...hist, bodyComposition: series }, range, end));
 
 test('Garmin 자료와 이어지지 않는 옛 인바디 기록은 보정 시계열과 감량 구성에 넣지 않는다', () => {
