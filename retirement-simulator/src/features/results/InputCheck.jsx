@@ -9,7 +9,7 @@ const Fix = ({ problem, onFix, primary }) => (
 export function FixInput({ problems, onFix }) {
   return (
     <section aria-label="결론" className="rounded-xl border border-amber-300 bg-amber-50 p-4">
-      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline><span aria-hidden="true">! </span>입력을 먼저 고쳐 주세요</h2>
+      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline tabIndex={-1}><span aria-hidden="true">! </span>입력을 먼저 고쳐 주세요</h2>
       <p className="mt-1 text-sm text-slate-800">앞뒤가 맞지 않는 값이 있어 결과를 보여 주지 않습니다.</p>
       <ul className="mt-3 space-y-2">
         {problems.map(p => <li key={p.key} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-slate-900"><span className="min-w-0">{p.text}</span><Fix problem={p} onFix={onFix} primary /></li>)}

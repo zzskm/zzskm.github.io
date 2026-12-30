@@ -32,7 +32,8 @@ export function SetupWizard({ initial, scenarioId, onComplete, onClose }) {
   setBase(next);setDraft(next);setChanged([]);setInvalidDrafts({});setSelectedPreset(id);
  };
  const set=k=>v=>{const patch=withBalanceMonth(draft,{[k]:v});setDraft(prev=>({...prev,...patch}));setChanged(prev=>[...new Set([...prev,...Object.keys(patch)])]);};
- const go=n=>{setStep(n);closeRef.current?.closest('[role="dialog"]')?.scrollTo({top:0});};
+ // 단계를 바꾸면 창 맨 위에서 다시 시작한다. 초점이 '다음' 단추에 남으면 두 번 눌렀을 때 한 단계를 건너뛴다
+ const go=n=>{setStep(n);const dialog=closeRef.current?.closest('[role="dialog"]');dialog?.scrollTo({top:0});dialog?.focus({preventScroll:true});};
  const input=applyWizardDraft(base,draft,changed);
  const result=useMemo(()=>calculateScenario(input),[base,draft,changed]);
  const last=step===WIZARD_LAST_STEP,errors=wizardErrors(draft,step);
@@ -42,9 +43,9 @@ export function SetupWizard({ initial, scenarioId, onComplete, onClose }) {
  const finish=()=>{if(blocked)return;onComplete(input);removeWizardDraft(scenarioId);};
  const fields={input:draft,onChange:set};
  return <FieldContext.Provider value={{input:draft,errors,onValidityChange:reportValidity}}>
-  <div className="wizard-overlay" onClick={onClose}><div className="wizard-card break-keep" role="dialog" aria-modal="true" aria-labelledby="wizard-title" onClick={e=>e.stopPropagation()}>
+  <div className="wizard-overlay" onClick={onClose}><div className="wizard-card break-keep outline-none" role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="wizard-title wizard-step" onClick={e=>e.stopPropagation()}>
    <div className="flex justify-between items-center"><h2 id="wizard-title" className="font-semibold text-lg">빠른 설정</h2><button type="button" ref={closeRef} onClick={onClose} aria-label="빠른 설정 닫기" className="w-11">✕</button></div>
-   <p className="text-sm text-slate-600 mb-2">{step+1}/{STEPS.length} · {STEPS[step]}{saved?' · 쓰던 내용부터 이어서':''}</p>
+   <p id="wizard-step" className="text-sm text-slate-600 mb-2">{step+1}/{STEPS.length} · {STEPS[step]}{saved?' · 쓰던 내용부터 이어서':''}</p>
    <progress value={step+1} max={STEPS.length} className="block w-full h-2 mb-3" aria-label="설정 진행"/>
    {saveError&&<p role="alert" className="text-red-700 text-sm mb-3">쓰던 내용을 저장하지 못했습니다. 이 창을 닫으면 입력을 잃을 수 있습니다.</p>}
    {step===0&&<><PresetChoice value={selectedPreset} onChange={choosePreset}/><FamilyFields {...fields}/></>}
@@ -61,7 +62,7 @@ function PresetChoice({value,onChange}) {
  const preset=HOUSEHOLD_PRESETS.find(p=>p.id===value);
  return <div className="rounded-md bg-slate-50 border border-slate-200 p-3 mb-4 text-sm leading-snug text-slate-700">
   <label htmlFor="household-wizard-preset" className="block text-sm font-medium text-slate-800 mb-1">비슷한 가구의 예시로 시작 (선택)</label>
-  <select id="household-wizard-preset" value={value} onChange={e=>onChange(e.target.value)} className="w-full bg-white border border-slate-300 rounded-md px-2 py-2 text-sm">
+  <select id="household-wizard-preset" value={value} onChange={e=>onChange(e.target.value)} className="w-full bg-white border border-field rounded-md px-2 py-2 text-sm">
    <option value="">지금 계획의 값에서 시작</option>
    {HOUSEHOLD_PRESETS.map(p=><option key={p.id} value={p.id}>{p.label} · {p.size}인 가구</option>)}
   </select>

@@ -14,7 +14,7 @@ export function HomePlanFields({input,result,onChange,onPatch}) {
  return <>
   <div className="flex gap-1 mb-3" role="group" aria-label="노후 집 활용">
    {PLANS.map(([mode,label])=><button key={mode} type="button" aria-pressed={plan===mode} onClick={()=>onPatch(homePlanPatch(mode))}
-    className={`flex-1 px-1 py-2 rounded-lg border text-sm font-medium transition-colors ${plan===mode?'border-slate-800 bg-slate-900 text-white':'border-slate-200 text-slate-600 hover:border-slate-300'}`}>{label}</button>)}
+    className={`flex-1 px-1 py-2 rounded-lg border text-sm font-medium transition-colors ${plan===mode?'border-slate-800 bg-slate-900 text-white':'border-field text-slate-700 hover:border-slate-600'}`}>{label}</button>)}
   </div>
   {plan==='downsize'&&<>
    <NumericField label="집 줄이는 나이" value={input.downsizeAge} min={retirementStartAge(input)} max={input.selfLifeExpectancy-1} step={1} unit="세" fieldKey="downsizeAge" onChange={onChange('downsizeAge')} />

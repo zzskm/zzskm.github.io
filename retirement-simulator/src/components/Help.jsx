@@ -16,7 +16,7 @@ export function Help({ term, children }) {
         <span aria-hidden="true" className="w-5 h-5 inline-flex items-center justify-center rounded-full border border-slate-500 bg-white text-slate-700 text-[13px] font-semibold leading-none">?</span>
       </button>
       {open && <span ref={note} id={id} role="note" style={{ left, width: WIDTH }}
-        className="absolute top-full mt-2 z-20 block scroll-mt-28 scroll-mb-24 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-3 text-sm font-normal leading-relaxed text-slate-800 shadow-lg">{children}</span>}
+        className="absolute top-full mt-2 z-20 block max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-3 text-sm font-normal leading-relaxed text-slate-800 shadow-lg">{children}</span>}
     </span>
   );
 }

@@ -3,15 +3,15 @@
 @tailwind utilities;
 
   html, body { background: #f8fafc; color: #0f172a; }
+  /* Tab으로 옮겨 간 곳이 고정한 머리글과 아래 막대 뒤로 숨지 않게 한다 */
+  html { scroll-padding: 7rem 0 7rem; }
   body { font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; letter-spacing: -0.005em; }
-  input[type="range"] { -webkit-appearance: none; appearance: none; height: 8px; background: #e2e8f0; border-radius: 999px; outline: none; }
-  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #0f172a; cursor: pointer; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
-  input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #0f172a; cursor: pointer; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
-  @media (max-width: 640px) {
-    input[type="range"]::-webkit-slider-thumb { width: 26px; height: 26px; }
-    input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; }
-    input[type="range"] { height: 10px; }
-  }
+  /* 누르는 자리는 44px, 그리는 선은 6px */
+  input[type="range"] { -webkit-appearance: none; appearance: none; height: 44px; background: transparent; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: theme('colors.field'); }
+  input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: theme('colors.field'); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%; background: #0f172a; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+  input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #0f172a; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
   input[type="number"]::-webkit-inner-spin-button,
   input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
   input[type="number"] { -moz-appearance: textfield; }
@@ -28,6 +28,7 @@
   button, select, input[type="text"] { min-height: 44px; }
   /* 높이가 낮은 화면(눕힌 휴대폰, 크게 확대한 화면)에서는 머리글이 글과 함께 올라가고, 아래 막대는 한 줄이다 */
   @media (max-height: 500px) {
+    html { scroll-padding: 0.5rem 0 4rem; }
     header.sticky { position: static; }
     [data-bottom-bar] { display: flex; align-items: center; gap: 12px; padding-top: 2px; padding-bottom: max(2px, env(safe-area-inset-bottom)); }
     [data-bottom-bar] > p, [data-bottom-bar] > button { flex: 1; min-width: 0; padding-bottom: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -37,8 +38,7 @@
     #inputs-panel [data-inputs-box] { top: 1rem; max-height: calc(100vh - 2rem); }
   }
   button.in-text { min-height: 0; }   /* 문장 속 링크는 줄 간격을 벌리지 않는다 */
-  button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
-  .numeric-field input[type="range"] { min-height: 24px; }
+  :is(button, summary, select, a, input[type="range"], input[type="checkbox"], [data-headline]):focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
   @media (max-width: 640px) { input[type="text"], select { font-size: 16px; } }
   progress { -webkit-appearance: none; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: #e2e8f0; }
   progress::-webkit-progress-bar { background: #e2e8f0; }

@@ -6,7 +6,7 @@ import { DefaultReference } from "./DefaultReference.jsx";
 import { about } from "../utils/formatting.js";
 
 function useModalBehavior(onClose) {
-  const closeRef = useRef(null);
+  const closeRef = useRef(null), dialogOf = () => closeRef.current?.closest('[role="dialog"]');
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; });
   useEffect(() => {
@@ -16,7 +16,7 @@ function useModalBehavior(onClose) {
     const onKey = (e) => {
       if (e.key === "Escape" && !e.defaultPrevented) onCloseRef.current();
       if (e.key === "Tab") {
-        const dialog=closeRef.current?.closest('[role="dialog"]');
+        const dialog=dialogOf();
         const elements=Array.from(dialog?.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], summary, [tabindex="0"]')??[]).filter(el=>el.getClientRects().length>0);
         const here=document.activeElement,side=e.shiftKey?Node.DOCUMENT_POSITION_PRECEDING:Node.DOCUMENT_POSITION_FOLLOWING;
         // 창 안에서 그쪽으로 더 갈 곳이 없으면 반대쪽 끝으로 간다
@@ -24,11 +24,13 @@ function useModalBehavior(onClose) {
       }
     };
     window.addEventListener("keydown", onKey);
-    closeRef.current?.focus();
+    // 창 자체에 초점을 둔다. 닫기 단추부터 고른 것처럼 보이지 않고, 화면 읽기 프로그램은 창 제목부터 읽는다
+    dialogOf()?.focus();
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow=previousOverflow;
-      if (opener && typeof opener.focus === "function" && document.contains(opener)) opener.focus();
+      // 창을 연 단추가 그사이 없어졌으면(예시 값을 바꾼 뒤의 '내 값 넣기') 결론으로 간다
+      (opener !== document.body && document.contains(opener) ? opener : document.querySelector("[data-headline]"))?.focus();
     };
   }, []);
   return closeRef;
@@ -59,7 +61,7 @@ function AssumptionsModal({ onClose }) {
 
   return (
     <div className="wizard-overlay" onClick={onClose}>
-      <div className="wizard-card max-w-lg" role="dialog" aria-modal="true" aria-labelledby="assumptions-title" onClick={e => e.stopPropagation()}>
+      <div className="wizard-card max-w-lg outline-none" role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="assumptions-title" onClick={e => e.stopPropagation()}>
         <div className="flex items-start justify-between mb-4">
           <div>
             <h2 id="assumptions-title" className="text-base font-semibold">모델 가정 ({a.version})</h2>

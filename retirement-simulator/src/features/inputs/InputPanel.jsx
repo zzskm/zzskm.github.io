@@ -30,7 +30,7 @@ export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
           {[85, 90, 95].map(age => {
             const on = input.selfLifeExpectancy === age && (!spouse || input.spouseLifeExpectancy === age);
             return <button key={age} type="button" aria-pressed={on} onClick={() => onLifespan(age)}
-              className={`px-3 rounded-full border text-sm ${on ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}>{age}세</button>;
+              className={`px-3 rounded-full border text-sm ${on ? "bg-slate-900 text-white border-slate-900" : "border-field text-slate-700 hover:bg-slate-50"}`}>{age}세</button>;
           })}
           {spouse && <span className="text-sm text-slate-600">부부 함께</span>}
         </div>

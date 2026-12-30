@@ -14,12 +14,13 @@ export const Num = ({ k, label, input, onChange, ...props }) =>
   <NumericField fieldKey={k} label={label} value={input[k]} {...UI_RANGES[k]} onChange={onChange(k)} {...props} />;
 const eok = v => v >= 10000 ? fmt만원(v) : null;   // 1억이 넘을 때만 읽기 쉬운 단위로 한 번 더 보여준다
 export const Note = ({ children }) => <p className="mb-3 text-sm leading-snug text-slate-600">{children}</p>;
-export const Pair = ({ children }) => <div className="grid grid-cols-2 gap-x-3 items-start">{children}</div>;
+// 나란한 두 칸은 이름, 입력칸, 도움말, 슬라이더의 줄을 맞춘다
+export const Pair = ({ children }) => <div className="grid grid-cols-2 gap-x-3 items-start [&>.numeric-field]:grid [&>.numeric-field]:row-span-4 [&>.numeric-field]:grid-rows-subgrid">{children}</div>;
 export function Choice({ label, value, options, onChange }) {
   return (
     <label className="mb-3 flex items-center justify-between gap-2 text-sm text-slate-700">
       <span className="min-w-0">{label}</span>
-      <select aria-label={label} value={value} onChange={e => onChange(e.target.value)} className="border border-slate-300 rounded-md px-2 py-2 bg-white max-w-[65%]">
+      <select aria-label={label} value={value} onChange={e => onChange(e.target.value)} className="border border-field rounded-md px-2 py-2 bg-white max-w-[65%]">
         {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
       </select>
     </label>

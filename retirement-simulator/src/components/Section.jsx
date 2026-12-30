@@ -18,7 +18,7 @@ function Toggle({ label, value, onChange, hint }) {
         className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg"
       >
         {/* 누르는 영역은 44px, 보이는 모양은 40×24 */}
-        <span data-toggle-track className={`relative block w-10 h-6 rounded-full transition ${value ? 'bg-slate-900' : 'bg-slate-300'}`}>
+        <span data-toggle-track className={`relative block w-10 h-6 rounded-full transition ${value ? 'bg-slate-900' : 'bg-field'}`}>
           <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${value ? 'left-5' : 'left-1'}`} />
         </span>
       </button>
@@ -37,7 +37,7 @@ function Section({ title, children, details, more, forceOpen = false }) {
       <h3 className="text-base font-semibold text-slate-900 mb-2">{title}{context.examples?.includes(title) && <span className="ml-2 align-middle rounded bg-blue-50 px-1.5 py-0.5 text-[13px] font-normal text-blue-800">예시 값</span>}</h3>
       {children}
       <details ref={detailsRef} className="rounded-md border border-slate-200">
-        <summary className="flex items-center gap-2 px-3 py-2.5 select-none text-sm text-slate-600">
+        <summary className="flex items-center gap-2 min-h-[44px] px-3 py-2 select-none text-sm text-slate-600">
           <span className="chev text-slate-600 text-[13px]" aria-hidden="true">▶</span>
           <span className="min-w-0"><b className="font-medium text-slate-800">세부 설정</b> {more}</span>
         </summary>

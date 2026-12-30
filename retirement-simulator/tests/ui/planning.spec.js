@@ -200,7 +200,7 @@ test('the input screen starts with a field, keeps rare settings folded and has n
  if(info.project.name==='mobile')expect(await page.evaluate(()=>document.documentElement.scrollHeight/innerHeight)).toBeLessThan(4);
  for(const name of ['나와 가족','버는 돈','쓰는 돈','가진 돈','집과 대출','물가와 시장 충격'])await openMore(page,name);
  await expect(page.getByLabel('투자 수익률',{exact:true})).toBeVisible();
- expect(await page.evaluate(()=>{const box=document.querySelector('#inputs-panel').firstElementChild;return document.documentElement.scrollWidth>innerWidth+1||box.scrollWidth>box.clientWidth+1;})).toBe(false);
+ expect(await page.evaluate(()=>{const box=document.querySelector('[data-inputs-box]');return document.documentElement.scrollWidth>innerWidth+1||box.scrollWidth>box.clientWidth+1;})).toBe(false);
 });
 
 test('settings that were dropped stay hidden unless a plan already uses another value',async({page})=>{
@@ -670,6 +670,52 @@ test('no text is smaller than 13px and plan names are dark, with the colour only
  const tab=await page.locator('.scenario-tab').nth(1).boundingBox();expect(tab.x+tab.width).toBeLessThanOrEqual(page.viewportSize().width);   // the new plan is active and in view
  for(const n of [0,1])await expect(names.nth(n)).toHaveCSS('color','rgb(15, 23, 42)');
  const dots=await names.locator('span[aria-hidden]').evaluateAll(a=>a.map(e=>getComputedStyle(e).backgroundColor));expect(new Set(dots).size).toBe(2);
+});
+test('two presses of a key reach the result, and moving on with Tab never goes behind a fixed bar',async({page})=>{
+ await seed(page,{retireAge:63,_sources:{retireAge:'user'}});await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);await inputPanel(page);
+ // Headings go down one level at a time, and the inputs have a heading of their own.
+ const levels=await page.getByRole('heading').evaluateAll(els=>els.map(e=>Number(e.tagName[1])));expect(levels[0]).toBe(1);for(let n=1;n<levels.length;n++)expect(levels[n]-levels[n-1]).toBeLessThanOrEqual(1);
+ await expect(page.getByRole('heading',{level:2,name:'입력'})).toHaveCount(1);
+ // Leaves the names of the places that were covered while pressing the key: it was 10 to 14 of them.
+ const covered=async(from,key)=>{
+  await page.locator(from).focus();const out=[];
+  for(let n=0;n<40;n++){await page.keyboard.press(key);const at=await page.evaluate(()=>{const e=document.activeElement;if(!e.closest('main'))return null;const box=e.getBoundingClientRect(),header=document.querySelector('header').getBoundingClientRect().bottom,bar=document.querySelector('[data-bottom-bar]')?.getBoundingClientRect().top??innerHeight;return {name:e.getAttribute('aria-label')??(e.textContent.trim()||e.dataset.fieldKey),bad:box.top<header-1||box.bottom>bar+1};});if(!at)break;if(at.bad)out.push(at.name);}
+  return out;
+ };
+ expect(await covered('[data-field-key="currentAge"]','Tab')).toEqual([]);expect(await covered('[data-field-key="monthlyMortgagePayment"]','Shift+Tab')).toEqual([]);
+ await page.evaluate(()=>scrollTo(0,0));const skip=page.getByRole('link',{name:'결과로 건너뛰기'});await skip.focus();await expect(skip).toBeInViewport({ratio:1});await page.keyboard.press('Enter');
+ await expect(page.locator('[data-headline]')).toBeFocused();await expect(page.locator('[data-headline]')).toBeInViewport({ratio:1});expect(new URL(page.url()).hash).toBe('');
+ expect(await covered('[data-headline]','Tab')).toEqual([]);expect(await covered('footer button','Shift+Tab')).toEqual([]);
+ await page.reload();await page.keyboard.press('Tab');await expect(skip).toBeFocused();   // the first thing on the page
+});
+test('fields and switches have edges that can be seen, are 44px high and say nothing until something is wrong',async({page})=>{
+ await seed(page,{retireAge:63,careEnabled:false,_sources:{retireAge:'user',currentAge:'user'}});await inputPanel(page);const panel=page.locator('#inputs-panel');
+ for(const name of ['나와 가족','버는 돈','쓰는 돈','가진 돈','집과 대출','물가와 시장 충격'])await openMore(page,name);
+ for(const fold of await panel.getByText('슬라이더',{exact:true}).all())await fold.click();
+ await expect(panel.getByRole('switch',{checked:false}).first()).toBeVisible();await expect(panel.locator('input[type="range"]')).toHaveCount(2);
+ const {weak,low}=await panel.evaluate(root=>{
+  const light=c=>{const [r,g,b]=c.match(/[\d.]+/g).slice(0,3).map(v=>v/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;},ratio=c=>1.05/(light(c)+.05),shown=e=>e.checkVisibility(),name=e=>e.getAttribute('aria-label')??(e.textContent.trim()||e.dataset.fieldKey);
+  const edges=[...root.querySelectorAll('input[type="text"],select')].map(e=>[name(e),getComputedStyle(e).borderTopColor]).concat([...root.querySelectorAll('[aria-checked="false"] [data-toggle-track]')].map(e=>[name(e.parentElement),getComputedStyle(e).backgroundColor]));
+  return {weak:edges.filter(([,c])=>ratio(c)<3).map(([n])=>n),low:[...root.querySelectorAll('button:not(.in-text),summary,select,input')].filter(e=>shown(e)&&e.getBoundingClientRect().height<43.5).map(name)};
+ });
+ expect(weak).toEqual([]);expect(low).toEqual([]);
+ const sliders=await panel.locator('input[type="range"]').evaluateAll(els=>els.map(e=>[e.getBoundingClientRect().top,e.getBoundingClientRect().width/e.closest('.numeric-field').getBoundingClientRect().width]));
+ expect(sliders[0][0]).toBeCloseTo(sliders[1][0],0);for(const [,share] of sliders)expect(share).toBeGreaterThan(.95);   // two fields side by side keep their lines level
+ // A hint is read with its field. Only a mistake speaks up by itself.
+ await expect(panel.locator('[aria-live]')).toHaveCount(0);const age=page.locator('[data-field-key="retireAge"]');await expect(panel.getByRole('alert')).toHaveCount(0);await age.fill('999');await age.press('Enter');await expect(panel.getByRole('alert')).toHaveCount(1);
+});
+test('a key that removes its own button leaves the focus where the work was',async({page})=>{
+ await page.goto('/retirement-simulator/');await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);
+ const headline=page.locator('[data-headline]'),dialog=page.getByRole('dialog'),press=async button=>{await button.focus();await page.keyboard.press('Enter');};
+ // The window itself takes the focus, so its name and step are read and no button looks chosen.
+ await press(page.locator('[data-example]').getByRole('button',{name:'내 값 넣기'}));await expect(dialog).toBeFocused();await expect(dialog).toHaveAccessibleName(/빠른 설정 1\/3/);
+ const pay=()=>dialog.getByLabel('본인 소득',{exact:true});await press(dialog.getByRole('button',{name:'다음'}));await expect(dialog).toBeFocused();await expect(dialog).toHaveAccessibleName(/2\/3/);await pay().fill('5000');await pay().press('Enter');
+ await press(dialog.getByRole('button',{name:'다음'}));await expect(dialog).toHaveAccessibleName(/3\/3/);await press(dialog.getByRole('button',{name:'계획에 반영'}));
+ await expect(dialog).toHaveCount(0);await expect(headline).toBeFocused();await expect(headline).toBeInViewport({ratio:1});   // the button that opened it is gone
+ await press(page.locator('[data-example]').getByRole('button',{name:'맞는 값이에요'}));await expect(page.locator('[data-example]')).toHaveCount(0);await expect(headline).toBeFocused();
+ await inputPanel(page);const reset=page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'});await press(reset);
+ await press(undo(page));await expect(notice(page)).toContainText('되돌렸습니다');await expect(reset).toBeFocused();
+ await press(notice(page).getByRole('button',{name:'알림 닫기'}));await expect(notice(page)).toHaveCount(0);await expect(reset).toBeFocused();
 });
 test('sentences are 14px or larger, and a wide screen gives the inputs a third',async({page},info)=>{
  await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);

@@ -199,6 +199,7 @@ function App() {
     // 처음 온 사람에게는 되돌릴 자기 값이 없다
     if (wizardSeen) sayUndoable(`${planWord(active.name)}에 빠른 설정 값을 넣었습니다.`, restorePlan(active), active.id);
     closeWizard();
+    switchMobileView("results");   // 넣은 값으로 나온 결론을 바로 보여 준다
   };
 
   // 결과 계산
@@ -303,6 +304,13 @@ function App() {
     field.scrollIntoView({ block: "center" });
   };
   const goToField = key => goTo(`[data-field-key="${key}"]`);
+  const skipToResults = e => {
+    e.preventDefault();
+    flushSync(() => switchMobileView("results"));
+    focusOn("[data-headline]");
+  };
+  // 누르면 그 단추가 없어지는 일. 초점을 잃으면 결론으로 옮긴다
+  const andKeepFocus = act => () => { flushSync(act); if (document.activeElement === document.body) focusOn("[data-headline]"); };
   const confirmExamples = () => setInputPatch(Object.fromEntries(exampleKeys(examples).map(k => [k, i[k]])), { source: "checked" });
   const resetFields = fields => {
     const patch = Object.fromEntries(fields.map(k=>[k,k === "projectionStress" ? false : KR_DEFAULTS[k]]));
@@ -340,6 +348,7 @@ function App() {
   return (
     <FieldContext.Provider value={{input:i,errors:fieldErrors,revision,examples,onReset:k=>resetFields([k]),onResetSection:resetSection}}>
     <div className="min-h-screen">
+      <a href="#results-panel" onClick={skipToResults} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-40 focus:rounded-md focus:bg-slate-900 focus:px-4 focus:py-3 focus:text-sm focus:text-white">결과로 건너뛰기</a>
       {showWizard && (
         <SetupWizard
           key={active.id}
@@ -387,6 +396,7 @@ function App() {
           aria-labelledby={isStacked ? "inputs-tab" : undefined}
           className={`lg:col-span-4 ${isStacked && mobileView !== "inputs" ? "hidden" : ""}`}
         >
+          <h2 className="sr-only">입력</h2>
           <div data-inputs-box className="lg:sticky lg:top-28 bg-white rounded-xl border border-slate-200 p-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
             <div className="mb-3 pb-2 border-b border-slate-100">
               <ScenarioNameEditor key={active.id} name={active.name} color={active.color} onRename={(n) => renameScenario(active.id, n)} />
@@ -424,7 +434,7 @@ function App() {
           {blocked ? <FixInput problems={stops} onFix={goToField} /> : <>
             <InputDoubts problems={problems} onFix={goToField} />
             <Conclusion {...shown} mc={mc.value} busy={mc.busy} doubtful={problems.some(p => p.kind === "doubt")} examples={examples} example={isExampleHousehold(i)}
-              onSetup={openWizard} onExample={() => goTo(`section[aria-label="${examples[0]}"] :is(input, select)`)} onConfirm={confirmExamples} onApplyLife90={() => applyLifespan(90)} />
+              onSetup={openWizard} onExample={() => goTo(`section[aria-label="${examples[0]}"] :is(input, select)`)} onConfirm={andKeepFocus(confirmExamples)} onApplyLife90={andKeepFocus(() => applyLifespan(90))} />
           </>}
           {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={openPlan} />}
           {!blocked && <>
