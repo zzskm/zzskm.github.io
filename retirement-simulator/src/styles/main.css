@@ -26,6 +26,16 @@
   .wizard-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; }
   .wizard-card { background: #fff; border-radius: 16px; padding: 24px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.2); }
   button, select, input[type="text"] { min-height: 44px; }
+  /* 높이가 낮은 화면(눕힌 휴대폰, 크게 확대한 화면)에서는 머리글이 글과 함께 올라가고, 아래 막대는 한 줄이다 */
+  @media (max-height: 500px) {
+    header.sticky { position: static; }
+    [data-bottom-bar] { display: flex; align-items: center; gap: 12px; padding-top: 2px; padding-bottom: max(2px, env(safe-area-inset-bottom)); }
+    [data-bottom-bar] > p, [data-bottom-bar] > button { flex: 1; min-width: 0; padding-bottom: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    [data-bottom-bar] > [role="tablist"] { flex: 0 0 auto; width: 7.5rem; margin: 0 0 0 auto; padding: 0; }
+  }
+  @media (max-height: 500px) and (min-width: 1024px) {
+    #inputs-panel [data-inputs-box] { top: 1rem; max-height: calc(100vh - 2rem); }
+  }
   button.in-text { min-height: 0; }   /* 문장 속 링크는 줄 간격을 벌리지 않는다 */
   button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
   .numeric-field input[type="range"] { min-height: 24px; }

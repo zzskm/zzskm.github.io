@@ -387,7 +387,7 @@ function App() {
           aria-labelledby={isStacked ? "inputs-tab" : undefined}
           className={`lg:col-span-4 xl:col-span-3 ${isStacked && mobileView !== "inputs" ? "hidden" : ""}`}
         >
-          <div className="lg:sticky lg:top-28 bg-white rounded-xl border border-slate-200 p-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
+          <div data-inputs-box className="lg:sticky lg:top-28 bg-white rounded-xl border border-slate-200 p-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
             <div className="mb-3 pb-2 border-b border-slate-100">
               <ScenarioNameEditor key={active.id} name={active.name} color={active.color} onRename={(n) => renameScenario(active.id, n)} />
             </div>
@@ -447,8 +447,7 @@ function App() {
         <Notice notice={notice} onClose={() => setNotice(null)} />
         {/* 입력과 결과가 세로로 쌓이는 화면(<1024px): 엄지가 닿는 아래쪽에서 바꾸고, 입력하면서 결과를 바로 본다 */}
         {isStacked && (
-          <div className="relative pointer-events-auto bg-white border-t border-slate-200 px-4 pt-1.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar
-            style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
+          <div className="relative pointer-events-auto bg-white border-t border-slate-200 px-4 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar>
             {mobileView === "inputs" && !blocked && mc.busy && mc.value && <BusyBadge />}
             {mobileView === "inputs" && blocked && (
               <button type="button" onClick={() => goToField(stops[0].field)} className="block w-full pb-1.5 text-sm font-semibold text-slate-900 underline underline-offset-4">입력을 먼저 고쳐 주세요</button>

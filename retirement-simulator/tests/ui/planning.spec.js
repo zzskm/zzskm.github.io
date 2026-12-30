@@ -671,6 +671,22 @@ test('no text is smaller than 13px and plan names are dark, with the colour only
  for(const n of [0,1])await expect(names.nth(n)).toHaveCSS('color','rgb(15, 23, 42)');
  const dots=await names.locator('span[aria-hidden]').evaluateAll(a=>a.map(e=>getComputedStyle(e).backgroundColor));expect(new Set(dots).size).toBe(2);
 });
+test('on a low screen, turned or zoomed in, the fixed bars leave the page free',async({page})=>{
+ for(const [width,height] of [[720,450],[844,390],[320,256]]){   // 1440 at 200%, a phone on its side, 1280 at 400%
+  await page.setViewportSize({width,height});await page.goto('/retirement-simulator/');await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);
+  const bar=page.locator('[data-bottom-bar]');
+  for(const view of ['결과','입력']){
+   await bar.getByRole('tab',{name:view,exact:true}).click();await page.evaluate(()=>scrollTo(0,300));
+   const header=await page.locator('header').boundingBox(),fixed=Math.max(0,header.y+header.height)+(await bar.boundingBox()).height;expect(fixed/height,`${width}×${height} ${view}`).toBeLessThanOrEqual(.2);   // it was 37 to 75%
+   for(const tab of await bar.getByRole('tab').all())expect((await tab.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  }
+  const text=bar.getByText(/^성공확률/);await expect(text).toBeVisible();expect((await text.boundingBox()).y).toBeGreaterThanOrEqual((await bar.boundingBox()).y);
+  const card=await page.locator('[data-inputs-box]').evaluate(el=>[el.clientHeight,el.scrollHeight]);expect(card[0]).toBeGreaterThanOrEqual(card[1]-1);   // nothing hangs out of the card
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ }
+ await page.setViewportSize({width:1280,height:450});await page.goto('/retirement-simulator/');await page.evaluate(()=>scrollTo(0,300));
+ const box=await page.locator('[data-inputs-box]').boundingBox();expect(box.y).toBeLessThanOrEqual(20);expect(box.y+box.height).toBeLessThanOrEqual(450);
+});
 test('narrow screens keep a low header and switch views from the bottom',async({page})=>{
  test.skip(page.viewportSize().width>=1024);
  await page.goto('/retirement-simulator/');
