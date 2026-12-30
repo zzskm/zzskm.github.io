@@ -510,10 +510,11 @@ test('a plan without a home or a deposit, or with work already over, gets no key
  await expect(graph.getByRole('list',{name:'자산 그래프 선 안내'}).getByRole('listitem').first()).toHaveText('금융자산');for(const text of ['순자산','일하는 동안','퇴직'])await expect(graph.getByText(text,{exact:false})).toHaveCount(0);
 });
 test('pressing the asset chart tells the age, the money and what happens then',async({page})=>{
- await page.goto('/retirement-simulator/');const graph=page.getByRole('region',{name:'자산 그래프'}),chart=graph.getByRole('img',{name:'자산 흐름 차트'}),tip=graph.locator('.recharts-tooltip-wrapper');
- await chart.evaluate(el=>el.scrollIntoView({block:'center'}));const line=await graph.locator('[data-flag="60"] line').boundingBox(),y=line.y+line.height*.6;
+ await page.goto('/retirement-simulator/');await expect(page.locator('#results-panel')).not.toContainText(/계산하는 중|계산 중/);   // a press while the first results are still being worked out can get lost on a slow machine
+ const graph=page.getByRole('region',{name:'자산 그래프'}),chart=graph.getByRole('img',{name:'자산 흐름 차트'}),tip=graph.locator('.recharts-tooltip-wrapper');
+ await chart.evaluate(el=>el.scrollIntoView({block:'center'}));const flag=graph.locator('[data-flag="60"] line'),line=await flag.boundingBox(),y=line.y+line.height*.6;
  if(page.viewportSize().width<640)await page.touchscreen.tap(line.x,y);else await page.mouse.move(line.x,y);   // no mouse before the tap: the browser would take the pointer back to it
- await expect(tip).toBeVisible();await expect(tip).toContainText(/60세 퇴직.*금융자산.*[\d.]+억원.*집 포함 순자산/);const box=await tip.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width);
+ await expect.poll(async()=>({shown:await tip.isVisible(),moved:Math.round((await flag.boundingBox()).y-line.y),under:await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('[role=img]')?.getAttribute('aria-label')??'something else',[line.x,y])})).toEqual({shown:true,moved:0,under:'자산 흐름 차트'});await expect(tip).toContainText(/60세 퇴직.*금융자산.*[\d.]+억원.*집 포함 순자산/);const box=await tip.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width);
 });
 test('a plan that lasts by living below the least people need is not shown as fine',async({page})=>{
  await seed(page,{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000},{retirementLivingCost:260,bridgeLivingCost:260,savingsBalance:200000});
