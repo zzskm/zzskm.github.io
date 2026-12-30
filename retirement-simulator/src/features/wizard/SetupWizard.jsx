@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { calculateScenario } from '../../model/cashflow.js';
 import { FieldContext } from '../../components/NumericField.jsx';
 import { useModalBehavior } from '../../components/Modal.jsx';
-import { readWizardDraft, saveWizardDraft, removeWizardDraft, wizardErrors, applyWizardDraft, WIZARD_LAST_STEP } from '../../state/wizardDraft.js';
+import { readWizardDraft, saveWizardDraft, removeWizardDraft, wizardErrors, applyWizardDraft, LIFESPANS, WIZARD_LAST_STEP } from '../../state/wizardDraft.js';
 import { currentMonth, withBalanceMonth } from '../../state/planYear.js';
 import { statusText } from '../../insights/conclusion.js';
 import { HOUSEHOLD_PRESETS, createHouseholdPresetInput } from '../comparison/householdPresets.js';
@@ -48,7 +48,7 @@ export function SetupWizard({ initial, scenarioId, onComplete, onClose }) {
    <p id="wizard-step" className="text-sm text-slate-600 mb-2">{step+1}/{STEPS.length} · {STEPS[step]}{saved?' · 쓰던 내용부터 이어서':''}</p>
    <progress value={step+1} max={STEPS.length} className="block w-full h-2 mb-3" aria-label="설정 진행"/>
    {saveError&&<p role="alert" className="text-red-700 text-sm mb-3">쓰던 내용을 저장하지 못했습니다. 이 창을 닫으면 입력을 잃을 수 있습니다.</p>}
-   {step===0&&<><PresetChoice value={selectedPreset} onChange={choosePreset}/><FamilyFields {...fields}/></>}
+   {step===0&&<><PresetChoice value={selectedPreset} onChange={choosePreset}/><FamilyFields {...fields} lifespans={LIFESPANS.filter(k=>errors[k]||changed.includes(k))}/></>}
    {step===1&&<><Heading>버는 돈</Heading><IncomeFields {...fields}/><Heading>쓰는 돈</Heading><SpendingFields {...fields}/></>}
    {step===2&&<><Heading>가진 돈</Heading><AssetFields {...fields}/><Heading>집과 대출</Heading><HousingFields {...fields}/>
      {earlier.map(msg=><p key={msg} role="alert" className="text-sm text-red-700 mb-2">{msg}</p>)}

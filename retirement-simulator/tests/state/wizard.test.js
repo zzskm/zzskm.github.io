@@ -12,6 +12,15 @@ test('selective wizard merge retains unrelated and excluded settings',()=>{
  const merged=applyWizardDraft(base,{...base,retireAge:62,savingsBalance:9999},['retireAge']);
  assert.equal(merged.retireAge,62);assert.equal(merged.savingsBalance,base.savingsBalance);assert.equal(merged.investmentReturnRate,4.2);assert.equal(merged._sources.retireAge,'user');
 });
+test('an age beyond the planned lifespan is asked about at the lifespan, for both people',()=>{
+ const at=patch=>wizardErrors({...KR_DEFAULTS,...patch},0);
+ assert.deepEqual(Object.keys(at({currentAge:95})),['selfLifeExpectancy']);assert.match(at({currentAge:95}).selfLifeExpectancy,/현재 나이\(95세\)보다 많아야 합니다\. 지금은 90세/);
+ assert.deepEqual(Object.keys(at({retireAge:75,selfLifeExpectancy:72})),['selfLifeExpectancy']);
+ assert.deepEqual(Object.keys(at({spouseCurrentAge:92})),['spouseLifeExpectancy']);assert.deepEqual(at({spouseEnabled:false,spouseCurrentAge:92}),{});
+ assert.deepEqual(at({currentAge:95,selfLifeExpectancy:100}),{});
+ // A wrong age is the first thing to mend, so it is the only message.
+ assert.deepEqual(Object.keys(at({currentAge:101})),['currentAge']);
+});
 test('wizard validation blocks invalid household and ages',()=>{
  for(const retireAge of [24,76,60.5])assert.ok(wizardErrors({...KR_DEFAULTS,retireAge},0).retireAge);
  assert.deepEqual(wizardErrors({...KR_DEFAULTS,retireAge:30},0),{}); // already retired

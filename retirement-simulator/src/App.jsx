@@ -5,13 +5,13 @@ import { BackupError, checkBackupSize, serializeBackup, parseBackup } from "./st
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
 import { exampleKeys, exampleSections, isExampleHousehold } from "./state/exampleValues.js";
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { flushSync } from "react-dom";
 import { ASSUMPTIONS } from "./model/assumptions.js";
 import { KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { npYearsFor } from "./model/pension.js";
 import { concerns, mcVerdict } from "./insights/conclusion.js";
-import { cannotCalculate, inputProblems } from "./insights/inputProblems.js";
+import { cannotCalculate, inputProblems, leftWrong } from "./insights/inputProblems.js";
 import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { PlanCards } from "./features/comparison/PlanCards.jsx";
@@ -51,6 +51,8 @@ function App() {
   const [wizardSeen, setWizardSeen] = useState(() => readFlag(WIZARD_KEY) === "1");
   const [showAssumptions, setShowAssumptions] = useState(false); // C7
   const [revision, setRevision] = useState(0);   // 값을 한꺼번에 바꿨을 때 입력칸에 남은 글을 지우게 한다
+  const [wrongFields, setWrongFields] = useState({});   // 잘못 넣은 채 둔 칸
+  const onLeftWrong = useCallback((key, field) => setWrongFields(prev => { const { [key]: _, ...rest } = prev; return field ? { ...rest, [key]: field } : rest; }), []);
   const debugMode = useDebugMode(); // C9
   const [mobileView, setMobileView] = useState("results"); // "results" | "inputs"
   const isMobile = useIsMobile(640);     // 차트 높이 등
@@ -346,7 +348,7 @@ function App() {
   };
 
   return (
-    <FieldContext.Provider value={{input:i,errors:fieldErrors,revision,examples,onReset:k=>resetFields([k]),onResetSection:resetSection}}>
+    <FieldContext.Provider value={{input:i,errors:fieldErrors,revision,examples,onLeftWrong,onReset:k=>resetFields([k]),onResetSection:resetSection}}>
     <div className="min-h-screen">
       <a href="#results-panel" onClick={skipToResults} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-40 focus:rounded-md focus:bg-slate-900 focus:px-4 focus:py-3 focus:text-sm focus:text-white">결과로 건너뛰기</a>
       {showWizard && (
@@ -432,7 +434,7 @@ function App() {
           )}
 
           {blocked ? <FixInput problems={stops} onFix={goToField} /> : <>
-            <InputDoubts problems={problems} onFix={goToField} />
+            <InputDoubts problems={[...leftWrong(wrongFields), ...problems]} onFix={goToField} />
             <Conclusion {...shown} mc={mc.value} busy={mc.busy} doubtful={problems.some(p => p.kind === "doubt")} examples={examples} example={isExampleHousehold(i)}
               onSetup={openWizard} onExample={() => goTo(`section[aria-label="${examples[0]}"] :is(input, select)`)} onConfirm={andKeepFocus(confirmExamples)} onApplyLife90={andKeepFocus(() => applyLifespan(90))} />
           </>}

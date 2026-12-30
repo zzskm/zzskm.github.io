@@ -89,6 +89,9 @@ export function horizonText(input, result) {
  return result.depletionAge!==null||result.simEndAge===input.selfLifeExpectancy?null:`배우자가 ${input.spouseLifeExpectancy}세가 되는 ${result.simEndAge}세까지 본 결과입니다.`;
 }
 
+// A retirement age that has passed changes the whole result, and a typing mistake is enough for it, so the box says so.
+export const retiredText=input=>isAlreadyRetired(input)?`${input.retireAge}세에 이미 은퇴한 계획입니다.`:null;
+
 // What the success rate counts and what became of the home, shown right under it. Only the return is varied.
 export function chanceScope(input, rate=null) {
  const unusedHome=input.housingMode==='own'&&input.housePrice>0&&homePlan(input)==='none'&&!movesToRent(input);

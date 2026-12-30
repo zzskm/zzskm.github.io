@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useId, useRef, useState } 
 import { basisAnnualToNet, netToBasisAnnual } from '../model/taxation.js';
 import { parseNumericDraft } from '../utils/units.js';
 import { birthYearLabel } from '../utils/age.js';
+import { withUnit } from '../utils/formatting.js';
 export const FieldContext = createContext({});
 
 export function NumericField({ label, value, min = 0, max = 100000000, step = 1, onChange, format, hint, unit, typedMax, fieldKey, aside, integer = false }) {
@@ -14,6 +15,13 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
   const [draft, setDraft] = useState(String(value));
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState('');
+  // 잘못 넣은 채 떠난 칸은 결과 쪽에도 알린다. 결과는 그 전 값으로 계산한 것이다
+  const { onLeftWrong } = context;
+  useEffect(() => {
+    if (!error || !onLeftWrong) return;
+    onLeftWrong(validityKey, { label, used: withUnit(value, unit) });
+    return () => onLeftWrong(validityKey, null);
+  }, [error, value, onLeftWrong]);
   const cancelled = useRef(false);
   const hardMax = Math.max(max, typedMax ?? max);
   useEffect(() => { if (!focused && !error) setDraft(String((value ?? 0) / scale)); }, [value, scale, focused, error]);
@@ -40,7 +48,7 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
       {aside}
     </div>
     <div className="flex gap-2 items-center">
-      <input id={id} data-field-key={fieldKey} type="text" inputMode={isInteger ? 'numeric' : 'decimal'} value={draft}
+      <input id={id} data-field-key={validityKey} type="text" inputMode={isInteger ? 'numeric' : 'decimal'} value={draft}
         aria-invalid={!!(error || externalError)} aria-describedby={`${id}-help`} autoComplete="off"
         onFocus={() => { setFocused(true); cancelled.current = false; }}
         onChange={e => { setDraft(e.target.value); setError(''); context.onValidityChange?.(fieldKey ?? label, !parseNumericDraft(e.target.value, {value,min,max:hardMax,scale,integer:isInteger}).valid); }} onBlur={commit}

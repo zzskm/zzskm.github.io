@@ -219,6 +219,33 @@ test('a plan that ends too early opens the folded setting that has to change',as
  await expect(life).toBeVisible();await expect(section(page,'나와 가족').getByRole('alert')).toContainText('계획 수명');
 });
 
+test('a wrong value left in a field is told next to the result, with the value it was made with',async({page})=>{
+ await page.goto('/retirement-simulator/');const rate=page.locator('[data-success-rate]'),check=page.getByRole('list',{name:'확인할 입력'});await expect(rate).toHaveText(/^\d+%$/);const before=await rate.textContent();
+ await inputPanel(page);const retire=page.locator('[data-field-key="retireAge"]'),pay=page.getByLabel('본인 소득',{exact:true});
+ await retire.fill('999');await retire.press('Enter');await pay.fill('많이');await pay.press('Enter');await resultsPanel(page);
+ await expect(check.getByRole('listitem')).toHaveText([/‘퇴직 나이’ 칸의 값이 잘못됐습니다\. 아래 결과는 60세일 때입니다/,/‘본인 소득’ 칸의 값이 잘못됐습니다\. 아래 결과는 3,600만원일 때입니다/]);await expect(rate).toHaveText(before);
+ await check.getByRole('button',{name:'본인 소득 고치기'}).click();await expect(pay).toBeFocused();await expect(pay).toHaveValue('많이');await pay.press('Escape');   // back to the amount before
+ await resultsPanel(page);await expect(check.getByRole('listitem')).toHaveCount(1);
+ await check.getByRole('button',{name:'퇴직 나이 고치기'}).click();await expect(retire).toBeFocused();await retire.fill('61');await retire.press('Enter');
+ await resultsPanel(page);await expect(check).toHaveCount(0);await expect.poll(async()=>(await stored(page)).scenarios[0].input.retireAge).toBe(61);
+ // The text goes with the plan it was typed in.
+ await inputPanel(page);await retire.fill('');await retire.press('Enter');await compareWith(page,/^퇴직 \d+세 계획$/);await expect(page.locator('[data-headline]')).toBeVisible();await expect(check).toHaveCount(0);
+});
+test('a retirement age that has passed is told at the field and in the conclusion',async({page})=>{
+ await page.goto('/retirement-simulator/');const box=page.getByRole('region',{name:'결론'});await expect(box).not.toContainText('은퇴한 계획');await inputPanel(page);
+ const family=section(page,'나와 가족'),retire=page.locator('[data-field-key="retireAge"]');await expect(family.getByRole('status')).toHaveCount(0);
+ await retire.fill('30');await retire.press('Enter');await expect(family.getByRole('status')).toContainText('퇴직 나이(30세)가 지나 이미 은퇴한 계획으로 계산합니다.');
+ await resultsPanel(page);await expect(box).toContainText('30세에 이미 은퇴한 계획입니다.');
+});
+test('the quick setup lets an age beyond the planned lifespan be mended where it is typed',async({page})=>{
+ await page.goto('/retirement-simulator/');const dialog=await openWizard(page),next=dialog.getByRole('button',{name:'다음',exact:true}),life=dialog.getByLabel('계획 수명',{exact:true}),spouse=dialog.getByLabel('배우자 계획 수명',{exact:true});
+ const type=async(field,value)=>{await field.fill(value);await field.press('Enter');};await expect(life).toHaveCount(0);await expect(spouse).toHaveCount(0);
+ await type(dialog.getByLabel('현재 나이',{exact:true}),'95');await expect(next).toBeDisabled();await expect(dialog.getByRole('alert')).toContainText('현재 나이(95세)보다 많아야 합니다');await expect(life).toBeInViewport({ratio:1});
+ await type(life,'100');await expect(next).toBeEnabled();await expect(life).toHaveValue('100');await expect(dialog.getByRole('alert')).toHaveCount(0);
+ await type(dialog.getByLabel('배우자 현재 나이',{exact:true}),'91');await expect(next).toBeDisabled();await type(spouse,'99');await next.click();await next.click();await dialog.getByRole('button',{name:'계획에 반영'}).click();
+ await expect.poll(async()=>{const {currentAge,selfLifeExpectancy,spouseCurrentAge,spouseLifeExpectancy}=(await stored(page)).scenarios[0].input;return [currentAge,selfLifeExpectancy,spouseCurrentAge,spouseLifeExpectancy];}).toEqual([95,100,91,99]);
+ await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);
+});
 test('numbers that contradict each other give no result and lead to the field to change',async({page})=>{
  await seed(page,{retireAge:75,selfLifeExpectancy:70},{});
  const box=page.getByRole('region',{name:'결론'}),life=page.locator('[data-field-key="selfLifeExpectancy"]'),panel=page.locator('#results-panel');

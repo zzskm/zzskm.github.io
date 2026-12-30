@@ -6,7 +6,7 @@ import { normalizeInput } from '../../src/state/migration.js';
 import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { computeAnalysis } from '../../src/features/analysis/computeAnalysis.js';
-import { buildConclusion, chanceHelp, chanceScope, horizonText, monthlyGap, statusText } from '../../src/insights/conclusion.js';
+import { buildConclusion, chanceHelp, chanceScope, horizonText, monthlyGap, retiredText, statusText } from '../../src/insights/conclusion.js';
 import { livingStandard } from '../../src/insights/livingStandard.js';
 import { pickAdjustments, adjustmentOutcome } from '../../src/insights/adjustments.js';
 
@@ -41,6 +41,10 @@ test('the last age is explained when the headline names it and it is not the age
  const at=patch=>{const input=plan(patch);return horizonText(input,calculateScenario(input));};
  assert.equal(at({}),'배우자가 90세가 되는 92세까지 본 결과입니다.');
  for(const patch of [{spouseCurrentAge:45},{spouseEnabled:false},rent])assert.equal(at(patch),null);
+});
+test('a plan that counts as retired says so, whether it is meant or a typing mistake',()=>{
+ assert.equal(retiredText(plan({retireAge:30})),'30세에 이미 은퇴한 계획입니다.');assert.equal(retiredText(plan({currentAge:60})),'60세에 이미 은퇴한 계획입니다.');
+ assert.equal(retiredText(plan({})),null);
 });
 test('runs out for good: the first short age and the monthly amount',()=>{
  const input=plan(rent),r=calculateScenario(input),c=conclude(input);

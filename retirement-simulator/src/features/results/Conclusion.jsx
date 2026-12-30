@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { buildConclusion, chanceHelp, chanceScope, horizonText, mcVerdict } from "../../insights/conclusion.js";
+import { buildConclusion, chanceHelp, chanceScope, horizonText, mcVerdict, retiredText } from "../../insights/conclusion.js";
 import { livingStandard, livingStandardText } from "../../insights/livingStandard.js";
 import { TERMS } from "../../insights/terms.js";
 import { BusyBadge } from "../../components/Busy.jsx";
@@ -29,7 +29,7 @@ export function Conclusion({ input, result, mc, busy, doubtful, example, example
   const rate = mc?.successRate ?? null;
   const c = useMemo(() => buildConclusion(input, result, rate), [input, result, rate]);
   const living = useMemo(() => { const s = livingStandard(input, result); return s && { level: s.level, ...livingStandardText(s) }; }, [input, result]);
-  const horizon = horizonText(input, result);
+  const basis = [retiredText(input), horizonText(input, result)].filter(Boolean).join(" ");
   const tone = !c.tone || (doubtful && c.tone === "emerald") ? "slate" : c.tone;
   return (
     <section aria-label="결론" aria-busy={busy} className={`relative rounded-xl border p-4 ${BOX[tone]}`}>
@@ -38,7 +38,7 @@ export function Conclusion({ input, result, mc, busy, doubtful, example, example
       <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline tabIndex={-1}>
         {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{example && "예시 가구는 "}{c.headline}
       </h2>
-      {horizon && <p className="mt-0.5 text-sm text-slate-700">{horizon}</p>}
+      {basis && <p className="mt-0.5 text-sm text-slate-700">{basis}</p>}
       {example ? (
         <p className="my-2 flex items-center gap-x-3 text-sm text-slate-900" data-example="all">
           <span className="min-w-0">{householdText(input)}의 예시 값입니다.</span>

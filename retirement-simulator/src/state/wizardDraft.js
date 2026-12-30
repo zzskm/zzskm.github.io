@@ -1,6 +1,7 @@
 import { normalizeInput } from './migration.js';
 import { rollForwardAges } from './planYear.js';
 import { KR_DEFAULTS, UI_RANGES } from '../model/defaults.js';
+import { inputProblems } from '../insights/inputProblems.js';
 export const WIZARD_DRAFT_PREFIX='retirement-sim-wizard-draft:';
 export const WIZARD_LAST_STEP=2;
 // Version 1 had five steps: goal, household, income, assets, review.
@@ -24,14 +25,15 @@ export function removeWizardDraft(id, storage) {
 }
 const within=(value,{min,max,typedMax})=>Number.isInteger(value)&&value>=min&&value<=Math.max(max,typedMax??max);
 const limits=({min,max,typedMax})=>`${min}~${Math.max(max,typedMax??max)}세`;
+export const LIFESPANS=['selfLifeExpectancy','spouseLifeExpectancy'];
 export function wizardErrors(input, step) {
  const e={};
  if(step===0) {
   if(!within(input.currentAge,UI_RANGES.currentAge))e.currentAge=`현재 나이는 ${limits(UI_RANGES.currentAge)}로 넣어 주세요.`;
-  else if(input.currentAge>=input.selfLifeExpectancy)e.currentAge='현재 나이가 계획 수명 이상입니다. 입력 화면의 ‘나와 가족’ 세부 설정에서 계획 수명을 먼저 늘려 주세요.';
   // A retirement age in the past is valid: the household has already retired.
   if(!within(input.retireAge,UI_RANGES.retireAge))e.retireAge=`퇴직 나이는 ${limits(UI_RANGES.retireAge)}로 넣어 주세요.`;
-  if(input.retireAge>=input.selfLifeExpectancy)e.retireAge='퇴직 나이는 계획 수명보다 작아야 합니다.';
+  // An age beyond the planned lifespan is asked about at the lifespan, which the setup then shows (LIFESPANS).
+  if(!e.currentAge&&!e.retireAge)for(const p of inputProblems(input))if(p.kind==='stop')e[p.field]=p.text;
  }
  if(step===0&&input.spouseEnabled&&!within(input.spouseRetireAge,UI_RANGES.spouseRetireAge))e.spouseRetireAge=`배우자 퇴직 나이는 ${limits(UI_RANGES.spouseRetireAge)}로 넣어 주세요.`;
  if(step===1&&input.selfNpInputMode==='manual'&&input.selfNpManualMonthly<0)e.selfNpManualMonthly='연금 예상액은 0 이상이어야 합니다.';

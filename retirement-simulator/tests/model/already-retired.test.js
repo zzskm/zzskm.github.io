@@ -67,6 +67,6 @@ test('age limits agree and an unusable lifespan never breaks the projection',()=
  assert.deepEqual(wizardErrors(older,0),{});assert.equal(parseBackup(JSON.stringify({scenarios:[{input:older}]})).scenarios[0].input.currentAge,90);
  assert.ok(wizardErrors(plan({currentAge:101,selfLifeExpectancy:105}),0).currentAge);
  const over=plan({currentAge:80,retireAge:60,selfLifeExpectancy:75});
- assert.ok(validateInput(over).some(w=>w.key==='life_exp'&&w.level==='error'));assert.ok(wizardErrors(over,0).currentAge);
+ assert.ok(validateInput(over).some(w=>w.key==='life_exp'&&w.level==='error'));assert.ok(wizardErrors(over,0).selfLifeExpectancy);   // the setup shows this field, so it can be mended there
  assert.equal(calculateScenario(over).yearlyAssetFlow.length,1);assert.ok(runMonteCarlo(over,undefined,{runs:3}));
 });

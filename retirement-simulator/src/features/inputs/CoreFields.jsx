@@ -27,22 +27,26 @@ export function Choice({ label, value, options, onChange }) {
   );
 }
 
-export function FamilyFields({ input, onChange }) {
+// lifespans: 빠른 설정에서 나이가 계획 수명을 넘었을 때 그 자리에서 고칠 수 있게 함께 보일 칸
+export function FamilyFields({ input, onChange, lifespans = [] }) {
   const f = { input, onChange };
+  const lifespan = (k, label) => lifespans.includes(k) && <Num k={k} label={label} {...f} hint="몇 살까지의 돈을 볼지 정합니다." />;
   const setChildren = onChange("children");
   return <>
     <Pair>
       <Num k="currentAge" label="현재 나이" {...f} />
       <Num k="retireAge" label="퇴직 나이" {...f} />
     </Pair>
-    <Note>{isAlreadyRetired(input)
-      ? "이미 은퇴한 계획으로 계산합니다. 받은 퇴직금은 가진 돈에 넣어 주세요."
-      : "이미 은퇴했다면 실제로 퇴직한 나이를 넣으세요."}</Note>
+    {isAlreadyRetired(input)
+      ? <p role="status" className="mb-3 rounded-md border border-blue-200 bg-blue-50 p-2.5 text-sm leading-snug text-slate-800">퇴직 나이({input.retireAge}세)가 지나 <b>이미 은퇴한 계획</b>으로 계산합니다. 받은 퇴직금은 가진 돈에 넣어 주세요.</p>
+      : <Note>이미 은퇴했다면 실제로 퇴직한 나이를 넣으세요.</Note>}
+    {lifespan("selfLifeExpectancy", "계획 수명")}
     <Toggle label="배우자 있음" value={input.spouseEnabled} onChange={onChange("spouseEnabled")} />
     {input.spouseEnabled && <Pair>
       <Num k="spouseCurrentAge" label="배우자 현재 나이" {...f} />
       <Num k="spouseRetireAge" label="배우자 퇴직 나이" {...f} />
     </Pair>}
+    {input.spouseEnabled && lifespan("spouseLifeExpectancy", "배우자 계획 수명")}
     <Choice label="자녀 수" value={input.children.length} options={[0, 1, 2, 3, 4, 5].map(n => [n, `${n}명`])}
       onChange={n => setChildren(resizeChildren(input.children, n))} />
     {input.children.length > 0 && <Pair>

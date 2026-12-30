@@ -5,7 +5,8 @@ import { validateInput } from '../../src/model/validation.js';
 import { normalizeInput } from '../../src/state/migration.js';
 import { SECTION_FIELDS } from '../../src/state/sections.js';
 import { HOUSEHOLD_PRESETS, createHouseholdPresetInput } from '../../src/features/comparison/householdPresets.js';
-import { cannotCalculate, inputProblems } from '../../src/insights/inputProblems.js';
+import { cannotCalculate, inputProblems, leftWrong } from '../../src/insights/inputProblems.js';
+import { withUnit } from '../../src/utils/formatting.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,...patch});
 const CASES=[
@@ -20,6 +21,12 @@ const CASES=[
  [{savingsBalance:0,investmentBalance:0,selfCurrentSalary:0},'note','savingsBalance',/모두 0원/],
  [{investmentReturnRate:2.5},'note','investmentReturnRate',/물가 상승률\(2\.5%\)보다 높지 않아/],
 ];
+test('a wrong value left in a field says which value the result is for',()=>{
+ assert.deepEqual([[60,'세'],[2000,'만원'],[12345,'만원'],[200,'만원/월'],[6.5,'%'],[1.5,'×'],[0.6,'']].map(([v,unit])=>withUnit(v,unit)),['60세','2,000만원','12,345만원','월 200만원','6.5%','1.5배','0.6']);
+ const [age,pay]=leftWrong({retireAge:{label:'퇴직 나이',used:'60세'},'본인 소득':{label:'본인 소득',used:'3,600만원'}});
+ assert.deepEqual([age.field,age.label,age.text],['retireAge','퇴직 나이','‘퇴직 나이’ 칸의 값이 잘못됐습니다. 아래 결과는 60세일 때입니다.']);
+ assert.equal(pay.field,'본인 소득');assert.deepEqual(leftWrong({}),[]);
+});
 test('every contradiction names the field to change, in plain words',()=>{
  const fields=Object.values(SECTION_FIELDS).flat();
  for(const [patch,kind,field,text] of CASES){
