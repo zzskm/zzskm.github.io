@@ -52,9 +52,10 @@ v7에서 바꾼 것:
 - '퇴직 후 일하기'(`Rework.jsx`, `insights/rework.js`)는 성공확률 70·80·90% 중 아직 넘지 못한 목표마다 필요한 월 소득을 10만원 단위로 찾는다.
   본 결과와 같은 횟수·시드를 쓰고, 분석 worker가 성공확률과 조정안을 보낸 뒤 마지막에 계산해 따로 보낸다.
 - 월 수입·지출의 묶음, 연령 구간, 사건 목록은 `features/results/monthlyFlow.js`에 있다. 월 투자 적립은 지출로 세지 않는다.
-- 계획 비교 카드(`features/comparison/PlanCards.jsx`)와 탭은 계획마다 성공확률과 노후 생활 수준을 따로 보여 준다. 지금 보는 계획이 아닌 것은
+- 계획은 `features/comparison/PlanSwitch.jsx`에서 고르고 지운다. 넓은 화면은 탭, 1024px보다 좁은 화면은 단추 하나와 목록이라 옆으로 넘기지 않아도 모든 계획이 보인다.
+- 계획 비교 카드(`features/comparison/PlanCards.jsx`)와 계획 고르기는 계획마다 성공확률과 노후 생활 수준을 따로 보여 준다. 지금 보는 계획이 아닌 것은
   `usePlanRates`가 별도 worker에서 성공확률만 하나씩 계산하고, 한 번 계산한 값은 창을 닫을 때까지 다시 쓴다.
-- 비교 계획은 '조정해 보기', '퇴직 후 일하기'와 탭 옆의 `+ 비교`(`CompareMenu.jsx`)에서만 만든다.
+- 비교 계획은 '조정해 보기', '퇴직 후 일하기'와 계획 이름 옆의 `+ 비교`(`CompareMenu.jsx`)에서만 만든다.
 
 입력 화면(`src/features/inputs`)은 하나뿐이다. 기본 항목(`CoreFields.jsx`)은 빠른 설정과 입력 화면이 함께 쓴다.
 - `InputPanel.jsx`의 여섯 묶음은 자주 고치는 값만 보이고 나머지는 '세부 설정'에 접힌다. 항목을 옮기면 `state/sections.js`도 고친다.

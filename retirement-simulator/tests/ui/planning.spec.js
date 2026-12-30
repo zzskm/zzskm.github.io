@@ -21,6 +21,9 @@ async function backup(page,name){await page.getByRole('button',{name:'더보기'
 async function resultsPanel(page){const tab=page.getByRole('tab',{name:'결과',exact:true});if(await tab.isVisible())await tab.click();}
 async function openDetails(page){await page.locator('[data-result-details] > summary').click();}
 async function compareWith(page,name){await page.getByRole('button',{name:'+ 비교',exact:true}).click();await page.getByRole('group',{name:'비교 계획 만들기'}).getByRole('button',{name}).click();}
+// The plans are tabs on a wide screen, and a list behind one button on a narrow one.
+async function planRows(page){const open=page.getByRole('button',{name:/^계획 고르기/});if(await open.isVisible()&&await open.getAttribute('aria-expanded')==='false')await open.click();return page.locator('.scenario-tab');}
+async function pickPlan(page,n){await (await planRows(page)).nth(n).getByRole('button').first().click();}
 async function stored(page){return page.evaluate(()=>JSON.parse(localStorage.getItem('retirement-sim-v5')));}
 test('old URL preserves settings, query and fragment and boots the built app',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -219,7 +222,7 @@ test('numbers that contradict each other give no result and lead to the field to
  const box=page.getByRole('region',{name:'결론'}),life=page.locator('[data-field-key="selfLifeExpectancy"]'),panel=page.locator('#results-panel');
  await expect(box.locator('[data-headline]')).toContainText('입력을 먼저 고쳐 주세요');await expect(box).toContainText('퇴직 나이(75세)보다 많아야 합니다');
  for(const name of ['조정해 보기','자산 그래프','연령대별 월 수입·지출'])await expect(panel.getByRole('region',{name})).toHaveCount(0);
- await expect(panel.locator('[data-success-rate],.bg-emerald-50')).toHaveCount(0);await expect(page.locator('[data-plan-status]')).toHaveText(['입력 확인',/\d+%$/]);
+ await expect(panel.locator('[data-success-rate],.bg-emerald-50')).toHaveCount(0);await expect((await planRows(page)).locator('[data-plan-status]')).toHaveText(['입력 확인',/\d+%$/]);
  await expect(page.getByRole('list',{name:'계획 비교'}).getByRole('listitem').first()).toContainText('입력을 고쳐야 결과가 나옵니다');
  await box.getByRole('button',{name:'계획 수명 고치기'}).click();await expect(life).toBeFocused();await expect(life).toBeInViewport({ratio:1});
  const bar=page.locator('[data-bottom-bar]');if(await bar.count())await expect(bar.getByRole('button',{name:'입력을 먼저 고쳐 주세요'})).toBeVisible();
@@ -329,7 +332,7 @@ test('the headline says what the colour says: at risk, little room, likely to la
  await seed(page,{},{retireAge:62},{retireAge:65});
  const box=page.getByRole('region',{name:'결론'}),headline=box.locator('[data-headline]');
  for(const [n,words,colour] of [[0,'돈이 모자랄 위험이 큽니다',/bg-red-50/],[1,'여유가 적습니다',/bg-amber-50/],[2,'버틸 가능성이 높습니다',/bg-emerald-50/]]){
-  await page.locator('.scenario-tab').nth(n).getByRole('button').first().click();
+  await pickPlan(page,n);
   await expect(headline).toContainText(words);await expect(box).toHaveClass(colour);
  }
 });
@@ -339,12 +342,12 @@ test('every compared plan shows its own success rate, living standard and shorta
   const i=normalizeInput(input),r=runScenarioBand(i).mid;return {rate:runMonteCarlo(i).successRate,living:livingStandard(i,r),short:r.depletionAge&&statusText(r)};
  });
  expect(new Set(plans.map(p=>p.rate)).size).toBeGreaterThan(2);expect(plans[2].short).toBeTruthy();expect(plans[3].living.level).toBe('below');
- await expect(page.locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
+ await expect((await planRows(page)).locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
  for(const [n,p] of plans.entries()){
   await expect(cards.nth(n)).toContainText(`성공확률 ${p.rate}%`);await expect(cards.nth(n)).toContainText(livingStandardText(p.living).short);await expect(cards.nth(n)).toContainText(p.short||/세에 .+ 남음/);
  }
  await cards.nth(1).getByRole('button').click();await expect(page.locator('[data-success-rate]')).toHaveText(`${plans[1].rate}%`);
- await expect(page.locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
+ await expect((await planRows(page)).locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
 });
 test('a single plan has no comparison, and no score besides the success rate',async({page})=>{
  await page.goto('/retirement-simulator/');await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);
@@ -384,7 +387,7 @@ test('money running out is marked below zero in the asset chart, and only then',
  const graph=page.getByRole('region',{name:'자산 그래프'});
  await expect(graph.getByText('0 아래 = 돈이 모자람')).toBeVisible();await expect(graph.locator('.asset-short path').first()).toHaveAttribute('stroke','url(#short-p0)');
  const area=graph.locator('.recharts-reference-area-rect[fill="#dc2626"]');await expect(area).toHaveCount(1);expect((await area.boundingBox()).height).toBeGreaterThan(10);
- await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(graph.locator('.asset-short')).toHaveCount(0);
+ await pickPlan(page,1);await expect(graph.locator('.asset-short')).toHaveCount(0);
 });
 test('a plan that lasts by living below the least people need is not shown as fine',async({page})=>{
  await seed(page,{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000},{retirementLivingCost:260,bridgeLivingCost:260,savingsBalance:200000});
@@ -394,7 +397,7 @@ test('a plan that lasts by living below the least people need is not shown as fi
  await expect(box.locator('[data-headline]')).toContainText('생활비가 최소 생활비보다 적습니다');await expect(box).toHaveClass(/bg-amber-50/);await expect(box).toContainText(/성공확률 \d+% · 높은 편/);await expect(level).toContainText('최소 생활비보다 적음');
  const step=page.locator('[data-adjustment]').first();await expect(step).toContainText('최소 생활비까지 늘리기');await expect(step).toContainText(/노후 생활 수준\s*최소와 적정 사이/);await expect(step).toContainText(/성공확률\s*\d+% → \d+%/);
  await step.getByRole('button').click();await expect.poll(async()=>(await stored(page)).scenarios.at(-1).name).toMatch(/^노후 생활비 월 \d+만원$/);await expect(level).toHaveAttribute('data-living-standard','between');await notice(page).getByRole('button',{name:'원래 계획으로'}).click();await expect(level).toHaveAttribute('data-living-standard','below');
- await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();
+ await pickPlan(page,1);
  await expect(level).toHaveAttribute('data-living-standard','comfortable');await expect(box).toHaveClass(/bg-emerald-50/);
 });
 test('the comparison menu closes with Escape, stops at four plans and can undo a group',async({page})=>{
@@ -410,10 +413,10 @@ test('the comparison menu closes with Escape, stops at four plans and can undo a
 
 const notice=page=>page.locator('[data-notice]'),undo=page=>notice(page).getByRole('button',{name:'되돌리기',exact:true});
 test('a removed plan comes back whole, at its old place and in view',async({page})=>{
- await seed(page,{},{retireAge:63,savingsBalance:4321},{retireAge:65});await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();
+ await seed(page,{},{retireAge:63,savingsBalance:4321},{retireAge:65});await pickPlan(page,1);
  await expect.poll(async()=>(await stored(page)).activeId).toBe('p1');const before=await stored(page);
  for(const bring of [()=>undo(page).click(),()=>page.keyboard.press('Control+z')]){
-  await page.getByRole('button',{name:'계획 1 삭제'}).click();await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.id)).toEqual(['p0','p2']);
+  await (await planRows(page)).getByRole('button',{name:'계획 1 삭제'}).click();await expect(page.locator('[data-plan-current]')).toBeFocused();await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.id)).toEqual(['p0','p2']);
   await expect(notice(page)).toContainText('‘계획 1’ 계획을 지웠습니다.');await expect(notice(page)).toBeInViewport({ratio:1});
   await bring();await expect.poll(async()=>await stored(page)).toEqual(before);await expect(undo(page)).toHaveCount(0);
  }
@@ -464,7 +467,7 @@ test('a new plan is announced where it can be compared, and leads back to where 
  await notice(page).getByRole('button',{name:'원래 계획으로'}).click();await expect(notice(page)).toHaveCount(0);await expect.poll(async()=>(await stored(page)).activeId).toBe('base');
  expect(Math.abs(await page.evaluate(()=>scrollY)-top)).toBeLessThan(2+await page.locator('section[aria-label="계획 비교하기"]').evaluate(e=>e.offsetHeight+16));await expect(page.getByRole('button',{name:label,exact:true})).toBeFocused();
  await compareWith(page,'지금 계획 복사해서 고치기');await expect(notice(page)).toContainText('‘기본 계획 복사’ 계획을 만들어 열었습니다. 값을 고치면 이 계획만 바뀝니다.');await expect(page.locator('[data-field-key="currentAge"]')).toBeInViewport();
- await page.locator('.scenario-tab').first().getByRole('button').first().click();await expect(notice(page)).toHaveCount(0);
+ await pickPlan(page,0);await expect(notice(page)).toHaveCount(0);
 });
 
 test('people with plans from the older model see the change once, new people never do',async({page})=>{
@@ -587,7 +590,7 @@ test('no text is smaller than 13px and plan names are dark, with the colour only
  await page.locator('footer summary').click();
  const small=await page.evaluate(()=>{const out=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);for(let n;n=walk.nextNode();){const e=n.parentElement;if(n.textContent.trim()&&e.checkVisibility()&&!e.closest('script,style,option')&&parseFloat(getComputedStyle(e).fontSize)<13)out.push(n.textContent.trim());}return out;});
  expect(small).toEqual([]);
- const names=page.locator('.scenario-tab button:first-of-type');await expect(names).toHaveCount(2);
+ const names=(await planRows(page)).locator('button:first-of-type');await expect(names).toHaveCount(2);
  const tab=await page.locator('.scenario-tab').nth(1).boundingBox();expect(tab.x+tab.width).toBeLessThanOrEqual(page.viewportSize().width);   // the new plan is active and in view
  for(const n of [0,1])await expect(names.nth(n)).toHaveCSS('color','rgb(15, 23, 42)');
  const dots=await names.locator('span[aria-hidden]').evaluateAll(a=>a.map(e=>getComputedStyle(e).backgroundColor));expect(new Set(dots).size).toBe(2);
@@ -608,9 +611,24 @@ test('the line under the inputs says the chance and only what is wrong',async({p
  test.skip(page.viewportSize().width>=1024);
  await seed(page,{},{retireAge:53},{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000});await inputPanel(page);const line=page.locator('[data-bottom-bar] p');
  await expect(line).toHaveText(/^성공확률 \d+% · 위험$/);
- await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(line).toHaveText(/^성공확률 \d+% · 위험 · \d+세부터 부족$/);
- await page.locator('.scenario-tab').nth(2).getByRole('button').first().click();await expect(line).toHaveText(/^성공확률 \d+% · 높은 편 · 최소 생활비보다 적음$/);
+ await pickPlan(page,1);await expect(line).toHaveText(/^성공확률 \d+% · 위험 · \d+세부터 부족$/);
+ await pickPlan(page,2);await expect(line).toHaveText(/^성공확률 \d+% · 높은 편 · 최소 생활비보다 적음$/);
  expect((await line.boundingBox()).height).toBeLessThan(30);   // one line, also on a phone
+});
+test('every plan can be seen and opened without moving anything sideways',async({page})=>{
+ await seed(page,{},{retireAge:63},{retireAge:65},{bridgeLivingCost:230,retirementLivingCost:230});const long='아주 긴 이름을 붙인 계획도 다른 계획을 화면 밖으로 밀어내지 않는다';
+ await page.evaluate(name=>{const s=JSON.parse(localStorage.getItem('retirement-sim-v5'));s.scenarios.forEach((p,n)=>{p.name=`${n} ${name}`;});localStorage.setItem('retirement-sim-v5',JSON.stringify(s));},long);await page.reload();
+ const current=page.locator('[data-plan-current]'),narrow=page.viewportSize().width<1024;if(!narrow)await page.setViewportSize({width:1024,height:800});
+ await expect(current).toHaveText(narrow?/^계획 고르기: 0 .+성공확률 \d+%계획 4개 ▾$/:/^0 /);
+ const rows=await planRows(page),{width}=page.viewportSize();await expect(rows).toHaveCount(4);
+ for(const n of [0,1,2,3]){const box=await rows.nth(n).boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);await expect(rows.nth(n)).toBeInViewport({ratio:1});await expect(rows.nth(n).locator('[data-plan-status]')).toHaveText(/\d+%$/);}
+ expect(await page.evaluate(()=>[...document.querySelectorAll('header, header *')].filter(e=>/auto|scroll/.test(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth).length)).toBe(0);
+ for(const b of await rows.getByRole('button').all())expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);
+ if(narrow){await page.keyboard.press('Escape');await expect(rows).toHaveCount(0);await expect(current).toBeFocused();}
+ await pickPlan(page,3);await expect.poll(async()=>(await stored(page)).activeId).toBe('p3');await expect(current).toHaveText(/3 /);
+ // Down to one plan: nothing left to choose from, only its name.
+ for(const n of [3,2,1])await (await planRows(page)).getByRole('button',{name:`${n} ${long} 삭제`}).click();
+ await expect(current).toHaveText(`0 ${long}`);await expect(page.getByRole('button',{name:/^계획 고르기|삭제$/})).toHaveCount(0);
 });
 test('phones find the assumptions in the more menu',async({page})=>{
  await page.goto('/retirement-simulator/');
@@ -628,7 +646,7 @@ async function seed(page,...patches){
 async function watch(page){
  await page.evaluate(()=>{
   window.frames=[];const $=s=>document.querySelector(s),busy=name=>$(`section[aria-label="${name}"]`).getAttribute('aria-busy')==='true';
-  const tick=()=>{window.frames.push({plan:$('.scenario-tab [aria-current]')?.textContent??'',rate:$('[data-success-rate]')?.textContent??null,busy:busy('결론'),marked:!!$('section[aria-label="결론"] [data-recalculating]'),
+  const tick=()=>{window.frames.push({plan:$('[data-plan-current]')?.textContent??'',rate:$('[data-success-rate]')?.textContent??null,busy:busy('결론'),marked:!!$('section[aria-label="결론"] [data-recalculating]'),
    cards:document.querySelectorAll('[data-adjustment]').length,cardsBusy:busy('조정해 보기'),pressable:document.querySelectorAll('[data-adjustment] button:not(:disabled),[data-rework] button:not(:disabled)').length,
    workBusy:busy('퇴직 후 일하기'),chart:Math.round($('section[aria-label="자산 그래프"]').getBoundingClientRect().top+scrollY)});window.watching=requestAnimationFrame(tick);};
   tick();
@@ -646,9 +664,9 @@ test('changing a value keeps the last result in place, marked as being recalcula
  expect(moved(frames)).toBeLessThanOrEqual(100);   // it was 215px on a wide screen and 900px on a phone, four times per change
 });
 test('opening another plan shows its own numbers at once and never those of the plan before it',async({page})=>{
- await seed(page,{},{retireAge:65});await expect(page.locator('[data-rework]')).toHaveCount(2);await expect(page.locator('[data-plan-status]')).toHaveText([/%$/,/%$/]);
+ await seed(page,{},{retireAge:65});await expect(page.locator('[data-rework]')).toHaveCount(2);await expect((await planRows(page)).locator('[data-plan-status]')).toHaveText([/%$/,/%$/]);
  const rates=[{},{retireAge:65}].map(p=>`${runMonteCarlo(normalizeInput({...KR_DEFAULTS,...p})).successRate}%`);expect(rates[0]).not.toBe(rates[1]);
- const done=await watch(page);await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(page.locator('[data-adjustment]')).toHaveCount(3);const frames=await done();
+ const done=await watch(page);await pickPlan(page,1);await expect(page.locator('[data-adjustment]')).toHaveCount(3);const frames=await done();
  const second=frames.filter(f=>f.plan.includes('계획 1'));expect(second.length).toBeGreaterThan(3);
  expect(second.every(f=>f.rate===rates[1]&&!f.busy)).toBe(true);expect(second.filter(f=>f.cardsBusy).every(f=>f.cards===0)).toBe(true);
  expect(moved(frames.filter(f=>f.cardsBusy||f.workBusy||f.plan.includes('계획 0')))).toBeLessThanOrEqual(100);
@@ -671,7 +689,7 @@ test('an amount in the work card makes a plan with exactly the rate it shows',as
 });
 test('the work card is calculated last, follows the newest input and is finished when a plan is opened again',async({page})=>{
  await seed(page,{retireAge:58},{retireAge:57});
- const card=page.getByRole('region',{name:'퇴직 후 일하기'}),tab=n=>page.locator('.scenario-tab').nth(n).getByRole('button').first();
+ const card=page.getByRole('region',{name:'퇴직 후 일하기'}),tab=n=>({click:()=>pickPlan(page,n)});
  await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(card.getByRole('status')).toContainText('계산하는 중');
  await tab(1).click();await expect(card.locator('[data-rework="57"]')).toBeVisible();await expect(card.locator('[data-rework="58"]')).toHaveCount(0);
  await tab(0).click();await expect(page.locator('[data-adjustment]')).toHaveCount(3);
@@ -695,7 +713,7 @@ test('work after a late retirement can be entered, and clearing the age follows 
 test('a plan made from the work card is renamed when its values change, and a name typed in stays',async({page})=>{
  await seed(page,{});
  await page.getByRole('region',{name:'퇴직 후 일하기'}).locator('[data-rework="60"]').getByRole('button',{name:/65세까지/}).last().click();
- const tab=page.locator('.scenario-tab').nth(1),name=async()=>(await stored(page)).scenarios[1]?.name;
+ const tab=page.locator('[data-plan-current]'),name=async()=>(await stored(page)).scenarios[1]?.name;
  await expect.poll(name).toMatch(/^65세까지 월 \d+만원$/);
  await inputPanel(page);const income=await openMore(page,'버는 돈');
  const amount=income.getByLabel('퇴직 후 일해서 버는 월 소득',{exact:true}),until=income.getByLabel('몇 세까지 일할지',{exact:true}),retire=page.getByLabel('퇴직 나이',{exact:true});
@@ -709,5 +727,5 @@ test('a plan made from the work card is renamed when its values change, and a na
 test('the success rate says what it leaves out',async({page})=>{
  await seed(page,{},{homePensionEnabled:true});const scope=page.locator('[data-chance-scope]');
  await expect(scope).toHaveText('투자 수익률만 흔든 값입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다. 집은 쓰지 않은 결과입니다.');
- await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(scope).toBeVisible();await expect(scope).not.toContainText('집은');
+ await pickPlan(page,1);await expect(scope).toBeVisible();await expect(scope).not.toContainText('집은');
 });

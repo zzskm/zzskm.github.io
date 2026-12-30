@@ -5,7 +5,7 @@ import { BackupError, checkBackupSize, serializeBackup, parseBackup } from "./st
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
 import { exampleKeys, exampleSections, isExampleHousehold } from "./state/exampleValues.js";
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { flushSync } from "react-dom";
 import { ASSUMPTIONS } from "./model/assumptions.js";
 import { KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
@@ -15,6 +15,7 @@ import { cannotCalculate, inputProblems } from "./insights/inputProblems.js";
 import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { PlanCards } from "./features/comparison/PlanCards.jsx";
+import { PlanSwitch } from "./features/comparison/PlanSwitch.jsx";
 import { InputPanel } from "./features/inputs/InputPanel.jsx";
 import { BusyBadge } from "./components/Busy.jsx";
 import { MoreMenu } from "./components/MoreMenu.jsx";
@@ -143,8 +144,8 @@ function App() {
   const removeScenario = (id) => {
     if (scenarios.length <= 1) return;
     const at = scenarios.findIndex(s => s.id === id), gone = scenarios[at], next = scenarios.filter(s => s.id !== id);
-    setScenarios(next);
-    if (activeId === id) setActiveId(next[0].id);
+    flushSync(() => { setScenarios(next); if (activeId === id) setActiveId(next[0].id); });
+    focusOn("[data-plan-current]");   // 누른 × 단추가 없어졌다
     sayUndoable(`${planWord(gone.name)}을 지웠습니다.`, () => {
       setScenarios(prev => prev.some(s => s.id === id) ? prev : withPlanColors([...prev.slice(0, at), gone, ...prev.slice(at)]));
       if (activeId === id) setActiveId(id);
@@ -229,11 +230,6 @@ function App() {
   const rateOf = plan => !usable.includes(plan) ? { fix: true }
     : plan.id !== active.id ? { rate: knownRate(plan.input) }
     : { rate: mc.value ? mc.value.successRate : mc.busy ? undefined : null, busy: mc.busy };
-  const tabStatus = plan => {
-    const { fix, rate, busy } = rateOf(plan);
-    if (fix) return "입력 확인";
-    return <><span className="sr-only">성공확률 </span>{rate === undefined ? "계산 중" : rate === null ? "모름" : <span className={busy ? "opacity-50" : ""}>{rate}%</span>}</>;
-  };
 
   // C9: 디버그 콘솔 로그
   useEffect(() => {
@@ -283,16 +279,6 @@ function App() {
     setMobileView(view);
     try { window.scrollTo({ top: 0 }); } catch {}
   };
-
-  // 고른 계획의 탭이 좁은 화면 밖에 있으면 탭 줄만 옆으로 옮긴다
-  const tabStrip = useRef(null);
-  useEffect(() => {
-    const strip = tabStrip.current, tab = strip?.querySelector("[aria-current]")?.parentElement;
-    if (!tab) return;
-    const a = strip.getBoundingClientRect(), b = tab.getBoundingClientRect();
-    if (b.left < a.left || b.width > a.width) strip.scrollLeft += b.left - a.left;
-    else if (b.right > a.right) strip.scrollLeft += b.right - a.right;
-  }, [activeId, scenarios.length]);
 
   const moveTab = e => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -368,7 +354,7 @@ function App() {
 
       {storageBlocked && <p role="alert" className="max-w-7xl mx-auto px-4 py-2 text-sm text-red-700">지금은 넣은 값이 저장되지 않습니다. 남겨 두려면 오른쪽 위 ⋯ 메뉴에서 백업 파일을 내려받으세요.</p>}
       <header className="border-b border-slate-200 bg-white sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 pt-1.5">
+        <div className={`max-w-7xl mx-auto px-4 ${isStacked ? "pt-1" : "pt-1.5"}`}>
           <div className="flex items-center gap-2 sm:gap-3 justify-between">
             <div className="flex items-baseline gap-3 min-w-0">
               <h1 className="text-sm tracking-tight sm:text-base sm:tracking-normal font-semibold truncate">은퇴 현금흐름 시뮬레이터</h1>
@@ -386,23 +372,8 @@ function App() {
               <MoreMenu onExport={exportJSON} onImport={importJSON} onAssumptions={() => setShowAssumptions(true)} />
             </div>
           </div>
-          {/* 계획 탭 */}
-          <div className="mt-1 flex items-center gap-1 -mb-px">
-            <div ref={tabStrip} className="flex items-center gap-1 overflow-x-auto min-w-0">
-              {scenarios.map(s => (
-                <div key={s.id} className={`scenario-tab flex items-center gap-1.5 pl-2 pr-1 rounded-t border-b-2 transition-colors shrink-0 ${s.id === activeId ? 'bg-slate-100' : 'hover:bg-slate-50'}`} style={{ borderColor: s.id === activeId ? s.color : "transparent" }}>
-                  <button
-                    onClick={() => openPlan(s.id)}
-                    aria-current={s.id === activeId ? "true" : undefined}
-                    className={`flex items-center gap-1.5 pr-1 text-sm text-slate-900 ${s.id === activeId ? "font-semibold" : ""}`}
-                  ><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} /><span className="truncate max-w-[7.5rem] sm:max-w-[12rem]">{s.name}</span></button>
-                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap num" data-plan-status>{tabStatus(s)}</span>}
-                  {scenarios.length > 1 && (
-                    <button onClick={() => removeScenario(s.id)} className="w-8 text-base text-slate-600 hover:text-red-700" aria-label={`${s.name} 삭제`}>×</button>
-                  )}
-                </div>
-              ))}
-            </div>
+          <div className={`flex items-center gap-1 ${isStacked ? "mt-0.5 pb-1" : "mt-1 -mb-px"}`}>
+            <PlanSwitch narrow={isStacked} plans={scenarios} activeId={active.id} rateOf={rateOf} onOpen={openPlan} onRemove={removeScenario} />
             <CompareMenu input={i} scenarios={scenarios} nextRetireAge={nextRetireAge} hasGroup={scenarios.some(fromGroup) && !scenarios.every(fromGroup)}
               onAddRetirement={addRetirementPlan} onCopy={copyPlan} onPreset={applyPreset} onClearPreset={clearPreset} />
           </div>

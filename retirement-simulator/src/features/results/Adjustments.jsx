@@ -43,7 +43,7 @@ export function Adjustments({ input, insights, targets, busy, failed, canCompare
           ))}
         </ul>
       )}
-      {insights && !canCompare && <p className="text-[13px] text-slate-600 mt-2">비교 계획은 4개까지 만들 수 있습니다. 위 탭에서 하나를 지우면 더 만들 수 있습니다.</p>}
+      {insights && !canCompare && <p className="text-[13px] text-slate-600 mt-2">비교 계획은 4개까지 만들 수 있습니다. 하나를 지우면 더 만들 수 있습니다.</p>}
     </section>
   );
 }
