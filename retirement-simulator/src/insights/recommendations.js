@@ -2,6 +2,7 @@ import { ASSUMPTIONS } from '../model/assumptions.js';
 import { calculateScenario } from '../model/cashflow.js';
 import { runMonteCarlo } from '../model/monteCarlo.js';
 import { normalizeInput } from '../state/migration.js';
+import { retirementStartAge, sideWorkEndAge } from '../model/effectiveInput.js';
 import { buildCandidates } from './candidates.js';
 import { leastLivingCost, livingStandard } from './livingStandard.js';
 import { shortYears } from './shortfall.js';
@@ -29,7 +30,9 @@ export function findInsights(input,baseSuccessRate) {
  let finalists=mode==='relax'?detCandidates:[...groups.values()].sort((a,b)=>b.score-a.score).slice(0,6);
  if(mode==='improve'&&finalists.length>=2){
   // 집은 한 가지 방법으로만 쓴다. 집 축소와 주택연금은 묶지 않는다
-  const a=finalists[0],b=finalists.slice(1).find(c=>!(HOME_GROUPS.includes(a.group)&&HOME_GROUPS.includes(c.group)));
+  // 퇴직을 늦춰 다시 일할 기간이 없어지면 퇴직 후 소득은 더해도 뜻이 없다
+  const idle=(a,c)=>[a,c].some(x=>x.group==='bridge')&&(p=>retirementStartAge(p)>=sideWorkEndAge(p))(normalizeInput({...input,...a.patch,...c.patch}));
+  const a=finalists[0],b=finalists.slice(1).find(c=>!(HOME_GROUPS.includes(a.group)&&HOME_GROUPS.includes(c.group))&&!idle(a,c));
   if(b){
   const patch={...a.patch,...b.patch};
   finalists.push({key:`${a.key}+${b.key}`,label:`${a.label} + ${b.label}`,why:'',patch,burden:a.burden+b.burden,group:'combined',det:calculateScenario(normalizeInput({...input,...patch}))});

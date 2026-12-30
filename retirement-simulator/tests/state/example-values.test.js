@@ -36,6 +36,11 @@ test('older plans without sources are only an example where the values are', () 
   const { _sources, ...old } = start;
   assert.deepEqual(exampleSections(normalizeInput({ ...old, selfCurrentSalary: 6000, workingLivingCost: 350, savingsBalance: 9000, housePrice: 80000 })), []);
 });
+test('a plan saved from an older household example is still an example, except where values were typed in', () => {
+  const old = applyInputPatch({ ...createHouseholdPresetInput('solo'), selfCurrentSalary: 3077, selfSalaryBasis: 'net', workingLivingCost: 150, bridgeLivingCost: 155, retirementLivingCost: 135 }, { retireAge: 47 });
+  assert.deepEqual(exampleSections(old), ALL);
+  assert.deepEqual(exampleSections(applyInputPatch(old, { selfCurrentSalary: 5000 })), ['쓰는 돈', '가진 돈', '집과 대출']);
+});
 test('values can be confirmed without changing them, the result or the stored format', () => {
   const confirmed = applyInputPatch(start, Object.fromEntries(exampleKeys(ALL).map(k => [k, start[k]])), { source: 'checked' });
   assert.deepEqual(exampleSections(confirmed), []); assert.equal(simulationKey(confirmed), simulationKey(start)); assert.equal(confirmed.balanceMonth, start.balanceMonth);

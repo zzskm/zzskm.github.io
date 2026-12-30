@@ -1,6 +1,16 @@
 import { normalizeInput } from '../state/migration.js';
 import { hasSideWork, homePlan, homePlanPatch, isAlreadyRetired, retirementStartAge, sideWorkEndAge } from '../model/effectiveInput.js';
 import { calculateScenario } from '../model/cashflow.js';
+const LATEST_RETIREMENT=70;
+const canWorkLonger=input=>!isAlreadyRetired(input)&&input.selfCurrentSalary>0;
+// When putting retirement off by `tried` years still leaves a shortage: the earliest later age that leaves none, or null.
+function lastingRetireAge(input, tried) {
+ const lasts=age=>calculateScenario(normalizeInput({...input,retireAge:age}),undefined,undefined,{lite:true}).depletionAge===null;
+ const last=Math.min(LATEST_RETIREMENT,input.selfLifeExpectancy-1);
+ if(input.retireAge+tried>=last||lasts(input.retireAge+tried))return null;
+ for(let age=input.retireAge+tried+1;age<=last;age++)if(lasts(age))return age;
+ return null;
+}
 // why: one short line with what the label does not say, mostly the values before and after.
 export function buildCandidates(input, mode='improve') {
  const out=[],retireStart=retirementStartAge(input),bridge=retireStart<input.selfPensionStartAge;   // bridge: some years without work and pension
@@ -17,7 +27,9 @@ export function buildCandidates(input, mode='improve') {
   }
   return out;
  }
- if(!isAlreadyRetired(input)&&input.selfCurrentSalary>0)for(const n of [1,2,3,5])if(input.retireAge+n<=Math.min(75,input.selfLifeExpectancy-1))add(`later${n}`,`퇴직 ${n}년 늦추기`,`${input.retireAge}세에서 ${input.retireAge+n}세로 늦춥니다.`,{retireAge:input.retireAge+n},n,'retirement');
+ if(canWorkLonger(input))for(const n of [1,2,3,5])if(input.retireAge+n<=Math.min(75,input.selfLifeExpectancy-1))add(`later${n}`,`퇴직 ${n}년 늦추기`,`${input.retireAge}세에서 ${input.retireAge+n}세로 늦춥니다.`,{retireAge:input.retireAge+n},n,'retirement');
+ const enough=canWorkLonger(input)&&lastingRetireAge(input,5);
+ if(enough)add(`later${enough-input.retireAge}`,`퇴직 ${enough-input.retireAge}년 늦추기`,`${input.retireAge}세에서 ${enough}세로 늦춥니다. 수익률이 일정하면 부족이 없어지는 가장 이른 나이입니다.`,{retireAge:enough},enough-input.retireAge,'retirement');
  for(const p of [.05,.1,.15,.2]){
   const b=Math.max(50,Math.round(input.bridgeLivingCost*(1-p))),r=Math.max(50,Math.round(input.retirementLivingCost*(1-p)));
   if(b<=input.bridgeLivingCost&&r<=input.retirementLivingCost)add(`cut${p}`,`퇴직 후 생활비 약 ${Math.round(p*100)}% 줄이기`,!bridge||b===r?`월 ${r.toLocaleString()}만원으로 줄입니다.`:`연금 받기 전 월 ${b.toLocaleString()}만원, 받는 동안 ${r.toLocaleString()}만원으로 줄입니다.`,{bridgeLivingCost:b,retirementLivingCost:r},Math.ceil(p*20),'spending');

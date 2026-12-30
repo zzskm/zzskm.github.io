@@ -7,6 +7,8 @@ import { buildCandidates } from '../../src/insights/candidates.js';
 import { findInsights } from '../../src/insights/recommendations.js';
 import { analyzeRisk } from '../../src/insights/analyzer.js';
 import { exploreTargets } from '../../src/insights/targets.js';
+import { runMonteCarlo } from '../../src/model/monteCarlo.js';
+import { createHouseholdPresetInput } from '../../src/features/comparison/householdPresets.js';
 test('exclude irrelevant housing spouse and bridge candidates',()=>{
  const i=normalizeInput({...KR_DEFAULTS,housingMode:'monthly_rent',spouseEnabled:false,retireAge:70,selfCurrentSalary:0});
  const c=buildCandidates(i);assert.ok(!c.some(x=>['housing','spouse','bridge','retirement'].includes(x.group)));
@@ -38,4 +40,13 @@ test('target candidates match deterministic calculation and risk cashflows',()=>
  const i=normalizeInput(KR_DEFAULTS),r=calculateScenario(i),targets=exploreTargets(i),risk=analyzeRisk(i,r);
  assert.equal(risk.bridgeShortfall,r.bridgeShortfall);assert.equal(targets.longevity.endAge,r.simEndAge+5);
  for(const patch of Object.values(targets.patches))if(patch)assert.equal(calculateScenario(normalizeInput({...i,...patch})).depletionAge,null);
+});
+test('when five more years of work are not enough, the earliest retirement age that is enough is offered',()=>{
+ const early=normalizeInput({...createHouseholdPresetInput('solo'),retireAge:47}),lasts=age=>calculateScenario(normalizeInput({...early,retireAge:age})).depletionAge===null;
+ assert.equal(lasts(52),false);
+ const items=findInsights(early,runMonteCarlo(early).successRate).items,later=items.find(i=>i.group==='retirement'),age=later.patch.retireAge;
+ assert.ok(age>52&&age<=70);assert.equal(later.depletionTo,null);assert.equal(lasts(age),true);assert.equal(lasts(age-1),false);
+ assert.match(later.label,new RegExp(`퇴직 ${age-47}년 늦추기`));
+ // work after retirement is not added to it when no such years are left
+ const both=items.find(i=>i.group==='combined');if(both&&age>=65)assert.equal('postRetireSideIncome' in both.patch,false);
 });

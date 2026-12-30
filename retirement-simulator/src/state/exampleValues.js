@@ -14,10 +14,13 @@ const EXAMPLES = [KR_DEFAULTS, ...HOUSEHOLD_PRESETS.map(p => createHouseholdPres
 // 직접 넣었거나(user) 맞는 값이라고 한(checked) 값
 const owned = (input, key) => ['user', 'checked'].includes(input._sources?.[key]);
 
+// 예시 가구에서 시작한 계획. 예시 금액은 해마다 바뀌므로, 예전에 저장한 계획은 금액을 견주어서는 알 수 없다
+const fromHousehold = input => Object.values(input._sources ?? {}).some(v => String(v).startsWith('preset:'));
+
 // 아직 예시 값이 그대로인 묶음
 export function exampleSections(input) {
   return Object.entries(MONEY).filter(([, { keys, facts }]) => !keys.some(k => owned(input, k))
-    && EXAMPLES.some(example => (facts?.(input) ?? keys).every(k => input[k] === example[k]))).map(([title]) => title);
+    && (fromHousehold(input) || EXAMPLES.some(example => (facts?.(input) ?? keys).every(k => input[k] === example[k])))).map(([title]) => title);
 }
 // 돈도 나이도 넣지 않았으면 내 결과가 아니라 예시 가구의 결과다
 export const isExampleHousehold = input => !owned(input, 'currentAge') && exampleSections(input).length === Object.keys(MONEY).length;
