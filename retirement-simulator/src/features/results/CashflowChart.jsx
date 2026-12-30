@@ -3,8 +3,8 @@ import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianG
 import { ChartKey } from "./ChartKey.jsx";
 import { INCOME, EXPENSE, groupMonthlyFlow, ageBands } from "./monthlyFlow.js";
 
-// 수입은 진하고 어두운 찬 색, 지출은 밝은 따뜻한 색이라 흑백으로 봐도 위아래 묶음이 갈린다. 수입끼리, 지출끼리는 색각 이상에서도 구분되는지 확인했다. 수입은 0 위, 지출은 0 아래에 놓인다
-const COLOR = { work: "#1757ac", pension: "#00897b", other: "#7a3fc4", living: "#eda71c", housing: "#e65a38", medical: "#f090bc", children: "#b87812" };
+// 수입은 선명한 찬 색, 지출은 채도를 낮춘 따뜻한 색이라 위아래 묶음이 바로 갈린다. 수입끼리, 지출끼리는 색각 이상에서도 구분되는지 확인했다. 수입은 0 위, 지출은 0 아래에 놓인다
+const COLOR = { work: "#0b5cff", pension: "#00a878", other: "#9333ea", living: "#dcb974", housing: "#c07a64", medical: "#dbabbf", children: "#96794a" };
 const NET = "차이(수입−지출)";
 
 export function CashflowChart({ input, result, isMobile }) {
@@ -41,7 +41,7 @@ export function CashflowChart({ input, result, isMobile }) {
             }} />
             {[...income, ...expense].map(([k, name]) => <Bar isAnimationActive={false} key={k} dataKey={k} name={name} stackId="a" fill={COLOR[k]} stroke="#fff" strokeWidth={1} />)}
             <ReferenceLine y={0} stroke="#0f172a" strokeWidth={1.5} />
-            {/* 어두운 수입 막대 위에서도 보이도록 선 아래에 흰 테두리를 깐다 */}
+            {/* 진한 수입 막대 위에서도 보이도록 선 아래에 흰 테두리를 깐다 */}
             <Line isAnimationActive={false} type="monotone" dataKey="net" stroke="#fff" strokeWidth={5} dot={false} activeDot={false} />
             <Line isAnimationActive={false} type="monotone" dataKey="net" name={NET} stroke="#0f172a" strokeWidth={2} dot={false} />
           </ComposedChart>
