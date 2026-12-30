@@ -53,7 +53,7 @@ function Case({ c, spouseWorks, busy, canCompare, onCompare }) {
                 <th scope="row" className="py-1 text-left font-normal whitespace-nowrap"><b className="font-semibold num">{row.goal}%</b> 이상</th>
                 {row.options.map(o => <td key={o.end} className="py-1 pl-2 text-right num">
                   {o.income === null ? <span className="text-slate-600">어려움</span>
-                    : canCompare ? <button type="button" disabled={busy} onClick={() => onCompare({ label: planName(c, o), patch: o.patch })}
+                    : canCompare ? <button type="button" disabled={busy} onClick={() => onCompare({ name: planName(c, o), patch: o.patch })}
                         aria-label={`월 약 ${o.income}만원, ${o.end}세까지 벌어 성공확률 ${o.rate}%인 계획 만들기`}
                         className="px-2 rounded-md border border-slate-300 text-right leading-tight hover:bg-slate-50 whitespace-nowrap"><Amount o={o} /></button>
                     : <Amount o={o} />}

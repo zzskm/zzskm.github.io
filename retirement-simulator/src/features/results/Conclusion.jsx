@@ -24,7 +24,7 @@ export function Conclusion({ input, result, mc, busy, doubtful, example, example
     <section aria-label="결론" aria-busy={busy} className={`relative rounded-xl border p-4 ${BOX[tone]}`}>
       {busy && mc && <BusyBadge />}
       <div className={busy && mc ? "opacity-60" : ""}>
-      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline>
+      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline tabIndex={-1}>
         {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{example && "예시 가구는 "}{c.headline}
       </h2>
       {example ? (

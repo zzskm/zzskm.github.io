@@ -46,7 +46,7 @@ test('living costs still change at the pension start, and the income counts for 
 test('backups keep the age and refuse a broken one',()=>{
  const restore=value=>parseBackup(serializeBackup([{id:'s',name:'계획',input:{...plan({}),postRetireWorkUntilAge:value}}],'s')).scenarios[0].input.postRetireWorkUntilAge;
  assert.equal(restore(null),null);assert.equal(restore(70),70);
- for(const bad of ['70',70.5,20,150,{}])assert.throws(()=>restore(bad),/postRetireWorkUntilAge/);
+ for(const bad of ['70',70.5,20,150,{}])assert.throws(()=>restore(bad),/‘몇 세까지 일할지’/);
 });
 test('the age work ends is an event and starts a new stretch',()=>{
  const input=plan({postRetireSideIncome:100,postRetireWorkUntilAge:70}),result=run(input),bands=ageBands(input,result);

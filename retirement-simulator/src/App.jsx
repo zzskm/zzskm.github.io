@@ -1,7 +1,7 @@
 import { cachedScenarioBand } from "./model/cache.js";
 import { useAnalysis } from "./features/analysis/useAnalysis.js";
 import { usePlanRates } from "./features/analysis/usePlanRates.js";
-import { serializeBackup, parseBackup } from "./state/backup.js";
+import { BackupError, checkBackupSize, serializeBackup, parseBackup } from "./state/backup.js";
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
 import { exampleKeys, exampleSections, isExampleHousehold } from "./state/exampleValues.js";
@@ -36,10 +36,11 @@ import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
 import { AGES_UPDATED_NOTICE, currentMonth, withBalanceMonth } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, readFlag, writeFlag } from "./state/scenarioStore.js";
-import { planWord, retireName, withInput } from "./state/planName.js";
+import { changedName, planWord, retireName, uniqueName, withInput } from "./state/planName.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { UpgradeNotice } from "./features/upgrade/UpgradeNotice.jsx";
 
+const BACKUP_FILE = "retirement-scenarios.json";
 const fromGroup = plan => !!plan.origin?.startsWith("preset:");   // '한 번에 여러 개 비교'로 만든 계획
 
 function App() {
@@ -57,15 +58,15 @@ function App() {
   const isStacked = useIsMobile(1024);   // 입력/결과가 세로로 쌓이는 구간 → 탭 전환
   const [notice, setNotice] = useState(() => {
     let message = initial.warning;
-    if (!message && initial.wasLegacyMigrated) message = "개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
+    if (!message && initial.wasLegacyMigrated) message = "개인연금을 ‘투자·퇴직연금’에 합쳤습니다. 가진 돈을 확인해 주세요.";
     const text = [initial.agesUpdated && AGES_UPDATED_NOTICE, message].filter(Boolean).join(" ");
     return text ? { text, stays: !!initial.agesUpdated } : null;   // 나이 안내는 한 번만 뜨므로 직접 닫을 때까지 둔다
   });
   const say = (text, options) => setNotice({ text, ...options });
   // 되돌리기는 이 화면에서만 기억한다. 저장 형식은 그대로다.
   // endsOn: 이 계획(또는 "any")을 더 고치면 되돌릴 때 그 변경까지 잃으므로 되돌리기를 거둔다
-  const sayUndoable = (text, undo, endsOn) => say(text, { undo: true, endsOn, action: { label: "되돌리기", run: () => { undo(); setRevision(n => n + 1); say("되돌렸습니다."); } } });
-  const edited = id => setNotice(n => n?.endsOn && (n.endsOn === "any" || n.endsOn === id) ? null : n);
+  const sayUndoable = (text, undo, endsOn, options) => say(text, { ...options, undo: true, endsOn, action: { label: "되돌리기", run: () => { undo(); setRevision(n => n + 1); say("되돌렸습니다."); } } });
+  const edited = id => setNotice(n => n?.endsOn && (n.endsOn === "any" || n.endsOn === id) ? (n.stays ? { text: n.text, stays: true } : null) : n);
 
   // 예전 모델로 저장한 계획이 있으면 이전·새 결과를 닫을 때까지 보여준다. 새로 시작한 사람에게는 보이지 않는다
   const [upgradePlans, setUpgradePlans] = useState(() =>
@@ -86,7 +87,7 @@ function App() {
   }, [notice, showWizard, showAssumptions]);
 
   useEffect(() => {
-    if (!storageBlocked && !saveScenarios(scenarios, activeId)) say("설정을 저장하지 못했습니다. ⋯ 메뉴에서 JSON 백업을 내려받아 보관해주세요.", { error: true });
+    if (!storageBlocked && !saveScenarios(scenarios, activeId)) say("계획을 저장하지 못했습니다. ⋯ 메뉴에서 백업 파일을 내려받아 두세요.", { error: true });
   }, [scenarios, activeId, storageBlocked]);
 
   const active = scenarios.find(s => s.id === activeId) || scenarios[0];
@@ -95,13 +96,13 @@ function App() {
     setScenarios(prev => prev.map(s => {
       if (s.id !== active.id) return s;
       const newInput = normalizeInput({ ...s.input, ...withBalanceMonth(s.input, { [k]: v }), _sources: { ...s.input._sources, [k]: "user" } });
-      return withInput(s, newInput);
+      return withInput(s, newInput, prev);
     }));
   };
   const setInputPatch = (patch, options) => {
     edited(active.id);
     setScenarios(prev => prev.map(s =>
-      s.id === active.id ? withInput(s, applyInputPatch(s.input, patch, options)) : s
+      s.id === active.id ? withInput(s, applyInputPatch(s.input, patch, options), prev) : s
     ));
   };
   const renameScenario = (id, name) => {
@@ -116,14 +117,29 @@ function App() {
     const age = Math.min(75, Math.max(currentAge + 1, 25, retireAge + ([5, -5, 10][scenarios.length - 1] ?? 5)));
     return age === retireAge ? null : age;
   })();
-  const addPlan = (name, input) => {
+  // 누른 단추가 사라질 때 초점을 옮길 곳
+  const focusOn = selector => document.querySelector(selector)?.focus({ preventScroll: true });
+  // 새 계획을 열고 결과 맨 위로 간다. 새 계획의 결론과 원래 계획과의 비교가 거기 있다. edit이면 값을 고치려는 것이라 입력 화면으로 간다
+  const addPlan = (name, input, edit = false) => {
     if (scenarios.length >= SCENARIO_COLORS.length) return;
-    const next = makeScenario(name, input, scenarios);
-    setScenarios(prev => [...prev, next]);
-    setActiveId(next.id);
+    const next = makeScenario(uniqueName(name, scenarios), input, scenarios);
+    const view = mobileView, top = window.scrollY, pressed = document.activeElement?.getAttribute("aria-label");
+    flushSync(() => { setScenarios(prev => [...prev, next]); setActiveId(next.id); });
+    switchMobileView(edit ? "inputs" : "results");
+    focusOn("[data-headline]");
+    say(`${planWord(next.name)}을 만들어 열었습니다.${edit ? " 값을 고치면 이 계획만 바뀝니다." : ""}`, {
+      opened: true,
+      action: { label: "원래 계획으로", run: () => {
+        flushSync(() => { openPlan(active.id); setMobileView(view); });
+        window.scrollTo({ top });
+        focusOn(pressed ? `#results-panel [aria-label="${CSS.escape(pressed)}"]` : "[data-headline]");
+      } },
+    });
   };
+  // 계획을 골라 연다. 새로 만든 계획을 보고 있다는 알림은 이제 맞지 않으므로 거둔다
+  const openPlan = id => { setActiveId(id); setNotice(n => n?.opened ? null : n); };
   const addRetirementPlan = () => addPlan(retireName(nextRetireAge), { ...active.input, retireAge: nextRetireAge });
-  const copyPlan = () => addPlan(`${active.name} 복사`, active.input);
+  const copyPlan = () => addPlan(`${active.name} 복사`, active.input, true);
 
   const removeScenario = (id) => {
     if (scenarios.length <= 1) return;
@@ -150,8 +166,10 @@ function App() {
     const own = scenarios.filter(s => !fromGroup(s)), manual = own.length ? own : [{ ...active, origin: undefined }];
     const generated = preset.generate(active.input), made = generated.slice(0, Math.max(0, SCENARIO_COLORS.length - manual.length));
     if (made.length === 0) return;
-    const newScenarios = made.map(g => ({ ...makeScenario(g.suffix, { ...active.input, ...g.patch }), color: null, origin: `preset:${preset.id}` }));
+    const newScenarios = [];
+    for (const { patch } of made) newScenarios.push({ ...makeScenario(uniqueName(changedName(active.input, patch, preset.label), [...manual, ...newScenarios]), { ...active.input, ...patch }), color: null, origin: `preset:${preset.id}` });
     setScenarios(withPlanColors([...manual, ...newScenarios]));
+    switchMobileView("results");
     if (!manual.some(s => s.id === active.id)) setActiveId(manual[0].id);
     const replaced = scenarios.length - manual.length;
     sayUndoable([
@@ -168,9 +186,7 @@ function App() {
     sayUndoable(`묶음 비교 계획 ${scenarios.length - next.length}개를 지웠습니다.`, restoreAll, "any");
   };
 
-  const applyInsightAsNewScenario = (ins) => {
-    addPlan(ins.label, { ...active.input, ...(typeof ins.patch === "function" ? ins.patch(active.input) : ins.patch) });
-  };
+  const applyInsightAsNewScenario = ({ label, name, patch }) => addPlan(name ?? changedName(active.input, patch, label), { ...active.input, ...patch });
 
   const markWizardSeen = () => { writeFlag(WIZARD_KEY, "1"); setWizardSeen(true); };
   const openWizard = () => { setShowWizard(true); markWizardSeen(); };
@@ -230,7 +246,7 @@ function App() {
     const retireY = yaf.find(y => y.age === i.retireAge) ?? {};
     const warnings = validateInput(i);
 
-    console.group(`[RetireSim Debug] 시나리오: ${active.name}`);
+    console.group(`[RetireSim Debug] 계획: ${active.name}`);
     console.table({
       준비율: activeResult.readinessRatio + "%",
       자산소진: activeResult.depletionAge ? activeResult.depletionAge + "세" : "없음",
@@ -263,7 +279,7 @@ function App() {
     console.groupEnd();
   }, [activeResult, debugMode, active.name, i]);
 
-  // 입력 모드·시나리오가 바뀌면 (세로 배치일 때) 화면 맨 위에서 시작
+  // 입력과 결과를 바꾸면 화면 맨 위에서 시작한다
   const switchMobileView = (view) => {
     setMobileView(view);
     try { window.scrollTo({ top: 0 }); } catch {}
@@ -316,19 +332,25 @@ function App() {
   const exportJSON = () => {
     try {
       const url=URL.createObjectURL(new Blob([serializeBackup(scenarios,activeId)],{type:'application/json'}));
-      const a=document.createElement('a'); a.href=url; a.download='retirement-scenarios.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
-    } catch (error) { say(`백업 실패: ${error.message}`, { error: true }); }
+      const a=document.createElement('a'); a.href=url; a.download=BACKUP_FILE; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+      say(`계획 ${scenarios.length}개를 백업 파일로 내려받았습니다. 파일 이름은 ${BACKUP_FILE}입니다.`);
+    } catch (error) { say(`백업 파일을 만들지 못했습니다. ${error instanceof BackupError ? error.message : "다른 브라우저에서 해 보세요."}`, { error: true }); }
   };
   const importJSON = async event => {
     const file=event.target.files?.[0]; event.target.value=''; if(!file) return;
     try {
-      if(file.size>2_000_000) throw new Error('백업 파일은 2MB 이하여야 합니다.');
-      const restored=parseBackup(await file.text());
+      checkBackupSize(file.size);
+      const restored=parseBackup(await file.text(),undefined,{unfinished:true}), additions=[];
       // Import appends instead of replacing the current plans.
-      const additions=restored.scenarios.map(s=>({...s,id:uid(),color:null}));
+      for(const s of restored.scenarios) additions.push({...s,id:uid(),color:null,name:uniqueName(s.name,[...scenarios,...additions])});
       setScenarios(prev=>withPlanColors([...prev,...additions])); setActiveId(additions[0].id); setStorageBlocked(false);
-      say(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.olderModel?' 예전 계산 방식으로 만든 백업이라 결과가 달라질 수 있습니다.':''}${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`, { stays: restored.agesUpdated });
-    } catch(error) { say(`가져오기 실패: ${error.message}`, { error: true }); }
+      switchMobileView("results");
+      sayUndoable([
+        `백업 파일에서 계획 ${additions.length}개를 가져왔습니다. 있던 계획은 그대로입니다.`,
+        restored.olderModel&&"예전 계산 방식으로 만든 백업이라 결과가 다를 수 있습니다.",
+        restored.agesUpdated&&AGES_UPDATED_NOTICE,
+      ].filter(Boolean).join(" "), restoreAll, "any", { stays: restored.agesUpdated });
+    } catch(error) { say(`백업 파일을 가져오지 못했습니다. ${error instanceof BackupError ? error.message : "파일을 읽을 수 없습니다."}`, { error: true }); }
   };
 
   return (
@@ -345,7 +367,7 @@ function App() {
       )}
       {showAssumptions && <AssumptionsModal onClose={() => setShowAssumptions(false)} />}
 
-      {storageBlocked && <p role="alert" className="max-w-7xl mx-auto px-4 py-2 text-sm text-red-700">저장 원본 보호를 위해 자동 저장이 중단되었습니다. 오른쪽 위 ⋯ 메뉴에서 JSON으로 백업해주세요.</p>}
+      {storageBlocked && <p role="alert" className="max-w-7xl mx-auto px-4 py-2 text-sm text-red-700">지금은 넣은 값이 저장되지 않습니다. 남겨 두려면 오른쪽 위 ⋯ 메뉴에서 백업 파일을 내려받으세요.</p>}
       <header className="border-b border-slate-200 bg-white sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-4 pt-1.5">
           <div className="flex items-center gap-2 sm:gap-3 justify-between">
@@ -365,19 +387,19 @@ function App() {
               <MoreMenu onExport={exportJSON} onImport={importJSON} onAssumptions={() => setShowAssumptions(true)} />
             </div>
           </div>
-          {/* 시나리오 탭 */}
+          {/* 계획 탭 */}
           <div className="mt-1 flex items-center gap-1 -mb-px">
             <div ref={tabStrip} className="flex items-center gap-1 overflow-x-auto min-w-0">
               {scenarios.map(s => (
                 <div key={s.id} className={`scenario-tab flex items-center gap-1.5 pl-2 pr-1 rounded-t border-b-2 transition-colors shrink-0 ${s.id === activeId ? 'bg-slate-100' : 'hover:bg-slate-50'}`} style={{ borderColor: s.id === activeId ? s.color : "transparent" }}>
                   <button
-                    onClick={() => setActiveId(s.id)}
+                    onClick={() => openPlan(s.id)}
                     aria-current={s.id === activeId ? "true" : undefined}
                     className={`flex items-center gap-1.5 pr-1 text-sm text-slate-900 ${s.id === activeId ? "font-semibold" : ""}`}
                   ><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} /><span className="truncate max-w-[7.5rem] sm:max-w-[12rem]">{s.name}</span></button>
                   {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap num" data-plan-status>{tabStatus(s)}</span>}
                   {scenarios.length > 1 && (
-                    <button onClick={() => removeScenario(s.id)} className="w-8 text-base text-slate-600 hover:text-red-700" aria-label={`${s.name} 시나리오 삭제`}>×</button>
+                    <button onClick={() => removeScenario(s.id)} className="w-8 text-base text-slate-600 hover:text-red-700" aria-label={`${s.name} 삭제`}>×</button>
                   )}
                 </div>
               ))}
@@ -435,7 +457,7 @@ function App() {
             <Conclusion {...shown} mc={mc.value} busy={mc.busy} doubtful={problems.some(p => p.kind === "doubt")} examples={examples} example={isExampleHousehold(i)}
               onSetup={openWizard} onExample={() => goTo(`section[aria-label="${examples[0]}"] :is(input, select)`)} onConfirm={confirmExamples} onApplyLife90={() => applyLifespan(90)} />
           </>}
-          {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={setActiveId} />}
+          {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={openPlan} />}
           {!blocked && <>
             {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
             <Adjustments input={insights.input} insights={insights.value} targets={targets.value} busy={insights.busy} failed={insights.failed} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />

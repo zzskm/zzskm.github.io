@@ -3,7 +3,7 @@ import {createLRU,simulationKey} from '../../model/cache.js';
 import {runMonteCarlo} from '../../model/monteCarlo.js';
 import {knownChance,rememberChance} from './usePlanRates.js';
 
-const PARTS=['mc','insights','targets','rework'];
+const PARTS=['mc','insights','targets','rework'],FAILED='성공확률과 조정안을 계산하지 못했습니다.';
 const cache=createLRU(12);   // 입력마다 끝난 분석
 
 // 지금 보는 계획의 분석. mc, insights, targets, rework마다 {value,input,busy,failed}를 돌려준다. input은 value를 계산한 입력이다.
@@ -31,13 +31,13 @@ export function useAnalysis(planId,input,enabled=true) {
    // Older browsers retain deterministic results and a smaller MC run.
    if(typeof Worker==='undefined'){
     keep({mc:runMonteCarlo(input,undefined,{runs:200})});
-    fail('이 브라우저는 백그라운드 계산을 지원하지 않아 성공 비율만 간략 계산했습니다. 최신 브라우저에서 조정 범위를 확인해주세요.');return;
+    fail('이 브라우저에서는 성공확률만 간단히 계산했습니다. 조정안은 최신 브라우저에서 볼 수 있습니다.');return;
    }
    try {
     worker=new Worker(new URL('./analysisWorker.js',import.meta.url),{type:'module'});
     worker.onmessage=({data})=>{
      if(cancelled)return;
-     if(data.error)return fail(`분석 계산 실패: ${data.error}`);
+     if(data.error){console.error(data.error);return fail(FAILED);}
      if(data.reworkFailed)return fail(null,'rework');
      if(data.mc)rememberChance(key,data.mc);
      keep(data);
@@ -45,9 +45,9 @@ export function useAnalysis(planId,input,enabled=true) {
      done={...done,...data};cache.set(key,done);
      if(done.rework)worker.terminate();
     };
-    worker.onerror=()=>fail('분석을 불러오지 못했습니다. 다시 계산해주세요.');
+    worker.onerror=()=>fail(FAILED);
     worker.postMessage({input,successRate:done?.mc.successRate});
-   }catch{fail('분석 Worker를 시작하지 못했습니다. 다시 계산해주세요.');}
+   }catch{fail(FAILED);}
   },wait);
   return ()=>{cancelled=true;clearTimeout(timer);worker?.terminate();};
  },[planId,key,retry,enabled]);

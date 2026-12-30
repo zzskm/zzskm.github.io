@@ -78,7 +78,7 @@ test('JSON import adds a comparison and keeps existing input intact',async({page
  await page.locator('input[type="file"]').setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(imported))});
  await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2);
  const plans=(await stored(page)).scenarios;expect(plans[0].input.retireAge).toBe(60);expect(plans[1].input.retireAge).toBe(64);
- const download=page.waitForEvent('download');await backup(page,'JSON 백업 내보내기');expect((await download).suggestedFilename()).toBe('retirement-scenarios.json');
+ const download=page.waitForEvent('download');await backup(page,'백업 파일 내려받기');expect((await download).suggestedFilename()).toBe('retirement-scenarios.json');
 });
 test('a suggestion creates a comparison and stays within the mobile viewport',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
@@ -94,7 +94,7 @@ test('the shock comparison creates a plan whose primary result applies the shock
  await page.goto('/retirement-simulator/');await resultsPanel(page);
  await compareWith(page,/위기 대응 비교/);
  await expect.poll(async()=>(await stored(page)).scenarios.map(s=>[s.input.stressTest,!!s.input.projectionStress])).toEqual([['severe',false],['mild',true],['severe',true],['2008',true]]);
- await page.getByRole('list',{name:'계획 비교'}).getByRole('button',{name:/중간 충격/}).click();
+ await page.getByRole('list',{name:'계획 비교'}).getByRole('button',{name:/시장 충격 중간/}).click();
  expect((await stored(page)).scenarios[0].input.projectionStress).not.toBe(true);
  const input=normalizeInput({...KR_DEFAULTS,projectionStress:true,stressTest:'severe'}),expected=runScenarioBand(input).mid,mc=runMonteCarlo(input);
  await expect(page.locator('[data-headline]')).toContainText(buildConclusion(input,expected,mc.successRate).headline);
@@ -125,7 +125,7 @@ test('repeated imports can be exported and the complete backup restored',async({
  const plans=Array.from({length:6},(_,n)=>({...base,id:`import-${n}`,name:`복원 ${n}`})),file={name:'plans.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({scenarios:plans}))};
  await page.locator('input[type="file"]').setInputFiles(file);await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(7);
  await page.locator('input[type="file"]').setInputFiles(file);await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(13);
- const downloaded=page.waitForEvent('download');await backup(page,'JSON 백업 내보내기');const download=await downloaded,stream=await download.createReadStream(),chunks=[];
+ const downloaded=page.waitForEvent('download');await backup(page,'백업 파일 내려받기');const download=await downloaded,stream=await download.createReadStream(),chunks=[];
  for await(const chunk of stream)chunks.push(chunk);const buffer=Buffer.concat(chunks);expect(JSON.parse(buffer.toString()).scenarios).toHaveLength(13);
  await page.evaluate(()=>{localStorage.removeItem('retirement-sim-v5');});await page.reload();await page.locator('input[type="file"]').setInputFiles({name:'restored.json',mimeType:'application/json',buffer});
  await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(14);
@@ -355,7 +355,7 @@ test('the first result fits its size goals and keeps comparison buttons in two p
  const order=await page.locator('#results-panel > section, #results-panel > details').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')??'자세히'));
  expect(order).toEqual(['결론','조정해 보기','퇴직 후 일하기','자산 그래프','연령대별 월 수입·지출','자세히']);
  const names=await page.getByRole('button').evaluateAll(els=>els.filter(e=>e.getClientRects().length).map(e=>(e.getAttribute('aria-label')??e.textContent).trim()));
- expect(names.filter(n=>/비교|시나리오 추가/.test(n)).length).toBeLessThanOrEqual(5);
+ expect(names.filter(n=>/비교/.test(n)).length).toBeLessThanOrEqual(5);
  const screens=await page.evaluate(()=>document.documentElement.scrollHeight/(innerWidth<640?844:900));
  // The goals are 2 and 3 screens plus the card about working after retirement and the living standard. Fonts differ between machines, so allow a tenth more here.
  if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((info.project.name==='mobile'?3.5:2.3)*1.1);
@@ -411,7 +411,7 @@ test('a removed plan comes back whole, at its old place and in view',async({page
  await seed(page,{},{retireAge:63,savingsBalance:4321},{retireAge:65});await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();
  await expect.poll(async()=>(await stored(page)).activeId).toBe('p1');const before=await stored(page);
  for(const bring of [()=>undo(page).click(),()=>page.keyboard.press('Control+z')]){
-  await page.getByRole('button',{name:'계획 1 시나리오 삭제'}).click();await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.id)).toEqual(['p0','p2']);
+  await page.getByRole('button',{name:'계획 1 삭제'}).click();await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.id)).toEqual(['p0','p2']);
   await expect(notice(page)).toContainText('‘계획 1’ 계획을 지웠습니다.');await expect(notice(page)).toBeInViewport({ratio:1});
   await bring();await expect.poll(async()=>await stored(page)).toEqual(before);await expect(undo(page)).toHaveCount(0);
  }
@@ -433,6 +433,36 @@ test('a group that replaces another says so and can be undone, and values set by
  const dialog=await openWizard(page),retire=dialog.getByLabel('퇴직 나이',{exact:true});await retire.fill('66');await retire.press('Enter');
  for(let n=0;n<2;n++)await dialog.getByRole('button',{name:'다음',exact:true}).click();await dialog.getByRole('button',{name:'계획에 반영'}).click();
  const age=async()=>(await stored(page)).scenarios[0].input.retireAge;await expect.poll(age).toBe(66);await undo(page).click();await expect.poll(age).toBe(60);
+});
+
+const file=(name,text)=>({name,mimeType:'application/json',buffer:Buffer.from(text)});
+test('importing and exporting say what happened in plain Korean, wherever the page is, and an import can be undone',async({page})=>{
+ await seed(page,{retireAge:62});const picker=page.locator('input[type="file"]'),before=await stored(page);
+ for(const place of [async()=>{await resultsPanel(page);await page.evaluate(()=>scrollTo(0,1200));},async()=>{await inputPanel(page);await page.evaluate(()=>scrollTo(0,600));}]){
+  await place();
+  for(const [text,why] of [['hello','백업 파일이 아니거나 깨진 파일입니다.'],[JSON.stringify({scenarios:[{...base,input:{...KR_DEFAULTS,currentAge:900}}]}),'‘기본 계획’에 있는 ‘현재 나이’ 값(900)이 범위(25~100세)를 벗어났습니다.']]){
+   await picker.setInputFiles(file('x.json',text));await expect(page.getByRole('alert').filter({hasText:'백업 파일을 가져오지 못했습니다.'})).toContainText(why);
+   await expect(notice(page)).toHaveAttribute('data-notice','error');await expect(notice(page)).toBeInViewport({ratio:1});
+  }
+ }
+ expect(await stored(page)).toEqual(before);
+ const plan={...base,name:'계획 0'};   // the same name again, and a plan whose input is not finished
+ await picker.setInputFiles(file('y.json',JSON.stringify({scenarios:[plan,{...plan,input:{...KR_DEFAULTS,retireAge:75,selfLifeExpectancy:70}}]})));
+ await expect(notice(page)).toHaveAttribute('data-notice','info');await expect(notice(page)).toContainText('계획 2개를 가져왔습니다. 있던 계획은 그대로입니다.');await expect(notice(page)).toBeInViewport({ratio:1});
+ await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.name)).toEqual(['계획 0','계획 0 (2)','계획 0 (3)']);await expect(page.getByRole('region',{name:'결론'})).toBeInViewport();
+ await undo(page).click();await expect.poll(async()=>await stored(page)).toEqual(before);
+ const download=page.waitForEvent('download');await backup(page,'백업 파일 내려받기');await download;await expect(notice(page)).toContainText('계획 1개를 백업 파일로 내려받았습니다. 파일 이름은 retirement-scenarios.json입니다.');
+});
+test('a new plan is announced where it can be compared, and leads back to where it was made',async({page})=>{
+ await page.goto('/retirement-simulator/');const work=page.locator('[data-rework]').first().getByRole('button').first(),label=await work.getAttribute('aria-label');
+ await work.scrollIntoViewIfNeeded();const top=await page.evaluate(()=>scrollY);await work.click();
+ const {name}=await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2).then(async()=>(await stored(page)).scenarios[1]);
+ await expect(notice(page)).toContainText(`‘${name}’ 계획을 만들어 열었습니다.`);await expect(notice(page)).toBeInViewport({ratio:1});
+ expect(await page.evaluate(()=>scrollY)).toBe(0);await expect(page.locator('[data-headline]')).toBeFocused();await expect(page.getByRole('list',{name:'계획 비교'})).toBeInViewport();
+ await notice(page).getByRole('button',{name:'원래 계획으로'}).click();await expect(notice(page)).toHaveCount(0);await expect.poll(async()=>(await stored(page)).activeId).toBe('base');
+ expect(Math.abs(await page.evaluate(()=>scrollY)-top)).toBeLessThan(2+await page.locator('section[aria-label="계획 비교하기"]').evaluate(e=>e.offsetHeight+16));await expect(page.getByRole('button',{name:label,exact:true})).toBeFocused();
+ await compareWith(page,'지금 계획 복사해서 고치기');await expect(notice(page)).toContainText('‘기본 계획 복사’ 계획을 만들어 열었습니다. 값을 고치면 이 계획만 바뀝니다.');await expect(page.locator('[data-field-key="currentAge"]')).toBeInViewport();
+ await page.locator('.scenario-tab').first().getByRole('button').first().click();await expect(notice(page)).toHaveCount(0);
 });
 
 test('people with plans from the older model see the change once, new people never do',async({page})=>{
@@ -551,7 +581,7 @@ test('explanations open by pressing the question mark, without any hover text',a
  expect(await page.locator('[title]').count()).toBe(0);
 });
 test('no text is smaller than 13px and plan names are dark, with the colour only as a dot',async({page})=>{
- await page.goto('/retirement-simulator/');await compareWith(page,'지금 계획 복사해서 고치기');await openDetails(page);
+ await page.goto('/retirement-simulator/');await compareWith(page,'지금 계획 복사해서 고치기');await resultsPanel(page);await openDetails(page);
  await page.locator('footer summary').click();
  const small=await page.evaluate(()=>{const out=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);for(let n;n=walk.nextNode();){const e=n.parentElement;if(n.textContent.trim()&&e.checkVisibility()&&!e.closest('script,style,option')&&parseFloat(getComputedStyle(e).fontSize)<13)out.push(n.textContent.trim());}return out;});
  expect(small).toEqual([]);

@@ -36,7 +36,7 @@ function makeScenario(name, input, others = []) {
 function loadInitial(storage, year, month = currentMonth()) {
   let storageError = false;
   let warning = null;
-  try { storage ??= globalThis.localStorage; } catch { storageError = true; warning = '브라우저 저장소에 접근할 수 없습니다. 이 탭의 변경사항은 새로고침 후 사라질 수 있습니다.'; }
+  try { storage ??= globalThis.localStorage; } catch { storageError = true; warning = '이 브라우저에는 계획을 저장할 수 없습니다. 창을 닫으면 넣은 값이 사라집니다.'; }
   for (const key of [LS_KEY, ...LEGACY_LS_KEYS]) {
     try {
       let agesUpdated = false;
@@ -54,7 +54,7 @@ function loadInitial(storage, year, month = currentMonth()) {
         isNew: false, storageError, warning, agesUpdated, wasLegacyMigrated: key === 'retirement-sim-v4' };
     } catch {
       if (key === LS_KEY) storageError = true;
-      warning = '읽을 수 없는 저장 데이터가 있어 원본을 유지했습니다. 백업 파일로 복원하거나 다른 저장 설정을 확인해주세요.';
+      warning = '저장된 계획을 읽지 못했습니다. 원본은 지우지 않았습니다. 백업 파일이 있으면 ⋯ 메뉴에서 가져와 주세요.';
     }
   }
   const base = makeScenario(retireName(KR_DEFAULTS.retireAge), { ...KR_DEFAULTS, balanceMonth: month });
@@ -80,7 +80,5 @@ function readFlag(key) {
 function writeFlag(key, value) {
   try { localStorage.setItem(key, value); } catch {}
 }
-
-// 시나리오 이름 인라인 편집 (Esc 취소 / Enter·포커스 이탈 확정)
 
 export { LS_KEY, LEGACY_LS_KEYS, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, readFlag, writeFlag };
