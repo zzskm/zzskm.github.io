@@ -38,11 +38,11 @@ test('stretches follow the plan and cover every year once',()=>{
 test('events are listed by age and past ones are left out',()=>{
  const {input,result}=setup({}),events=planEvents(input,result),text=events.map(e=>`${e.age} ${e.label}`);
  assert.deepEqual(events.map(e=>e.age),events.map(e=>e.age).sort((a,b)=>a-b));
- for(const e of ['57 대출 다 갚음','60 퇴직','60 배우자 퇴직','65 국민연금 시작','67 배우자 국민연금 시작','89 본인 간병비 시작','91 배우자 간병비 시작'])assert.ok(text.includes(e),e);
- assert.equal(text.at(-1),'92 계획의 끝 (배우자 90세)');assert.ok(!planEvents(...Object.values(setup({spouseCurrentAge:45}))).some(e=>/끝/.test(e.label)));   // only when it is not the age entered
+ for(const e of ['57 대출 다 갚음','60 퇴직','60 배우자 퇴직','65 국민연금 시작','67 배우자 국민연금 시작','89 본인 간병 시작','91 배우자 간병 시작'])assert.ok(text.includes(e),e);
+ assert.equal(text.at(-1),'92 계획의 끝(배우자 90세)');assert.ok(!planEvents(...Object.values(setup({spouseCurrentAge:45}))).some(e=>/끝/.test(e.label)));   // only when it is not the age entered
  const past=setup({currentAge:70,retireAge:60,spouseEnabled:false,children:[]});
  assert.ok(!planEvents(past.input,past.result).some(e=>/퇴직|국민연금/.test(e.label)));
- assert.deepEqual(planEvents(past.input,past.result).filter(e=>/간병/.test(e.label)),[{age:89,label:'간병비 시작'}]);   // living alone, there is nobody to tell apart
+ assert.deepEqual(planEvents(past.input,past.result).filter(e=>/간병/.test(e.label)),[{age:89,label:'간병 시작'}]);   // living alone, there is nobody to tell apart
  const care=patch=>{const {input,result}=setup(patch);return [planEvents(input,result).filter(e=>/간병/.test(e.label)),result.yearlyAssetFlow.find(y=>y.careMonthly>0)?.age];};
  for(const patch of [{},{spouseCurrentAge:45},{careYears:4},{selfLifeExpectancy:80}]){const [events,first]=care(patch);assert.equal(events.length,2);assert.equal(events[0].age,first);}
  for(const patch of [{careEnabled:false},{careYears:0},{careMonthlyCost:0}])assert.deepEqual(care(patch),[[],undefined]);

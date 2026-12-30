@@ -1,24 +1,22 @@
 import React, { useMemo } from "react";
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from "recharts";
 import { ChartKey } from "./ChartKey.jsx";
-import { INCOME, EXPENSE, groupMonthlyFlow, ageBands } from "./monthlyFlow.js";
+import { INCOME, EXPENSE, groupMonthlyFlow } from "./monthlyFlow.js";
 import { fmt그대로 } from "../../utils/formatting.js";
 
 // 수입은 선명한 찬 색, 지출은 채도를 낮춘 따뜻한 색이라 위아래 묶음이 바로 갈린다. 수입끼리, 지출끼리는 색각 이상에서도 구분되는지 확인했다. 수입은 0 위, 지출은 0 아래에 놓인다
 const COLOR = { work: "#0b5cff", pension: "#00a878", other: "#9333ea", living: "#dcb974", housing: "#c07a64", medical: "#dbabbf", children: "#96794a" };
 const NET = "차이(수입−지출)";
 
-export function CashflowChart({ input, result, isMobile }) {
+export function CashflowChart({ result, isMobile }) {
   const rows = useMemo(() => result.yearlyAssetFlow.map(groupMonthlyFlow), [result]);
-  const bands = useMemo(() => ageBands(input, result), [input, result]);
   const used = groups => groups.filter(([key]) => rows.some(r => r[key] !== 0));
   const income = used(INCOME), expense = used(EXPENSE);
   const data = rows.map(r => ({ age: r.age, net: r.net, ...Object.fromEntries([...income.map(([k]) => [k, r[k]]), ...expense.map(([k]) => [k, -r[k]])]) }));
-  const parts = (groups, flow) => groups.filter(([k]) => flow[k] !== 0).map(([k, label]) => `${label} ${flow[k].toLocaleString()}`).join(" · ") || "없음";
   return (
     <div>
       <h3 className="text-sm font-semibold mb-1">월 현금흐름</h3>
-      <p className="text-[13px] text-slate-600 mb-2">0보다 위는 수입, 아래는 지출입니다. 의료에는 간병비, 대출에는 남는 돈으로 미리 갚은 원금이 들어 있습니다.</p>
+      <p className="text-[13px] text-slate-600 mb-2">0보다 위는 수입, 아래는 지출입니다. 의료에는 간병비, 대출에는 남는 돈으로 미리 갚은 원금이 들어 있습니다. 숫자는 연령대별 표의 줄을 누르면 나옵니다.</p>
       <ChartKey label="월 현금흐름 색 안내" color={COLOR} groups={[{ title: "수입 (+)", items: income }, { title: "지출 (−)", items: expense }]}>
         <li className="flex items-center gap-1.5"><span aria-hidden="true" className="w-4 border-t-2 border-slate-900" />{NET}</li>
       </ChartKey>
@@ -48,9 +46,6 @@ export function CashflowChart({ input, result, isMobile }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <ul aria-label="연령대별 월 수입·지출 항목" className="mt-2 text-[13px] text-slate-700 space-y-1.5">
-        {bands.map(b => <li key={b.from}><b className="num">{b.from === b.to ? b.from : `${b.from}~${b.to}`}세</b> 수입: {parts(INCOME, b)} / 지출: {parts(EXPENSE, b)}</li>)}
-      </ul>
     </div>
   );
 }

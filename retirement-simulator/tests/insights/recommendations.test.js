@@ -17,6 +17,15 @@ test('recommendations are serializable, nonmutating and match applied model',()=
  const r=findInsights(i,20);assert.ok(r.tested>5);assert.equal(JSON.stringify(i),original);assert.deepEqual(JSON.parse(JSON.stringify(r)),r);
  for(const c of r.items){const result=calculateScenario(normalizeInput({...i,...c.patch}));assert.equal(c.depletionTo,result.depletionAge);assert.ok(c.uncertainty>=2);}
 });
+test('a suggestion says in a short line the values it leads to',()=>{
+ for(const [mode,patch] of [['improve',{}],['relax',{}],['improve',{bridgeLivingCost:200,retirementLivingCost:200,hasMortgage:false}]]){
+  const input=normalizeInput({...KR_DEFAULTS,...patch}),all=buildCandidates(input,mode);assert.ok(all.length>3);
+  for(const c of all){
+   assert.ok(c.why.length<=60,c.why);
+   if(['retirement','spouse','spending','saving'].includes(c.group))for(const value of Object.values(c.patch))assert.ok(c.why.includes(value.toLocaleString()),`${c.label}: ${c.why}`);
+  }
+ }
+});
 test('target candidates match deterministic calculation and risk cashflows',()=>{
  const i=normalizeInput(KR_DEFAULTS),r=calculateScenario(i),targets=exploreTargets(i),risk=analyzeRisk(i,r);
  assert.equal(risk.bridgeShortfall,r.bridgeShortfall);assert.equal(targets.longevity.endAge,r.simEndAge+5);

@@ -15,6 +15,18 @@ export function reworkCases(input) {
  return cases.map(c=>({...c,ends:ends.filter(end=>end>retirementStartAge({...input,retireAge:c.retireAge})&&end<=input.selfLifeExpectancy)})).filter(c=>c.ends.length);
 }
 
+// One sentence for the folded card: what it takes to reach the goals from the plan's own retirement age.
+// The amounts include what the plan already earns after retirement.
+export function reworkSummary(cases, already=0) {
+ const own=cases.find(c=>!c.early),early=cases.find(c=>c.early),asked=[own,early].find(c=>c?.rows.length),top=REWORK_GOALS.at(-1);
+ if(!asked)return [own&&`이미 성공확률 ${top}% 이상입니다.`,early&&`${early.retireAge}세에 퇴직해도 성공확률 ${top}% 이상입니다.`].filter(Boolean).join(' ');
+ const start=asked.early?`${asked.retireAge}세에 퇴직하면 `:'',end=asked.rows[0].options.find(o=>o.income!==null)?.end;
+ if(end===undefined)return `${start}월 ${REWORK_MAX}만원을 벌어도 성공확률이 ${asked.rows[0].goal}%가 되지 않습니다.`;
+ const reached=asked.rows.map(({goal,options})=>({goal,income:options.find(o=>o.end===end).income})).filter(r=>r.income!==null),[low]=reached,high=reached.at(-1);
+ const span=(a,b,unit)=>a===b?`${a}${unit}`:`${a}~${b}${unit}`;
+ return `${start}${end}세까지 월 약 ${span(low.income,high.income,'만원')}${already>0?`(지금 넣은 ${already.toLocaleString()}만원 포함)`:''}${asked.early?'을 벌어야':'을 벌면'} 성공확률이 ${span(low.goal,high.goal,'%')}${asked.early?'가 됩니다':'로 오릅니다'}.`;
+}
+
 // The smallest monthly income, in steps of 10, that lifts the success rate to each goal not reached yet.
 // Runs and seeds are those of the main result, so the plan made from an option has exactly the rate shown here.
 export function findRework(input, successRate) {

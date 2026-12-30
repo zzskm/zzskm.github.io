@@ -20,7 +20,6 @@ import { InputPanel } from "./features/inputs/InputPanel.jsx";
 import { BusyBadge } from "./components/Busy.jsx";
 import { MoreMenu } from "./components/MoreMenu.jsx";
 import { Notice } from "./components/Notice.jsx";
-import { TERMS } from "./insights/terms.js";
 import { fmt만원, fmt월만원 } from "./utils/formatting.js";
 import { useDebugMode, useIsMobile } from "./components/hooks.js";
 import { FieldContext } from "./components/NumericField.jsx";
@@ -431,38 +430,15 @@ function App() {
           {!blocked && <>
             {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
             <Adjustments input={insights.input} insights={insights.value} targets={targets.value} busy={insights.busy} failed={insights.failed} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
-            <Rework input={rework.input} rework={rework.value} busy={rework.busy} failed={rework.failed} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
             <AssetChart scenarios={usable} bandsById={bandsById} active={active} isMobile={isMobile} />
+            <Rework input={rework.input} rework={rework.value} busy={rework.busy} failed={rework.failed} folded={isMobile} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
             <AgeTable input={i} result={activeResult} />
             <ResultDetails input={i} band={activeBand} mc={mc.value} targets={targets.value} busy={targets.busy} isMobile={isMobile} />
           </>}
 
-          <footer className="text-[13px] text-slate-600 pb-8 leading-relaxed space-y-2">
-            <p>
-              ※ 모든 금액은 <b className="text-slate-800">현재가치(오늘 돈)</b> 기준입니다. 수익률·연봉상승률·주택상승률·대출금리는 연 % 명목 값으로 입력하며 내부에서 물가를 반영해 환산합니다.
-            </p>
-            <p>
-              국민연금(2026 개혁안 소득대체율 43%)·기초연금·건강보험료·세금은 모두 <b className="text-slate-800">단순화한 추정</b>이며 실제와 다를 수 있습니다.
-              세부 가정과 반영하지 않은 항목은 <button type="button" onClick={() => setShowAssumptions(true)} className="in-text underline hover:text-slate-900">ⓘ 가정</button>에서 확인하세요.
-            </p>
-            <p>
-              이 도구는 교육·참고용이며 투자·세무·연금 자문이 아닙니다. 중요한 결정 전에는 국민연금공단 '내 연금 알아보기'와 전문가 상담으로 확인하세요.
-            </p>
-            <details>
-              <summary className="cursor-pointer select-none py-3 text-slate-700 underline decoration-dotted hover:text-slate-900">용어·계산 방식 자세히</summary>
-              <div className="mt-2 space-y-1.5">
-                <p><b className="text-slate-800">성공확률</b>: {TERMS.chance}</p>
-                <p><b className="text-slate-800">몇 세부터 부족</b>: 수익률이 매년 같다고 볼 때 금융자산이 처음 마이너스가 되는 나이입니다.</p>
-                <p><b className="text-slate-800">매달 부족액</b>: {TERMS.gap}</p>
-                <p><b className="text-slate-800">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
-                <p><b className="text-slate-800">주거 전환</b>: 집 축소를 고르면 집을 줄인 뒤 금융자산이 바닥날 때 집을 팔고 보증금과 월세로 옮긴다고 봅니다. 그대로 살기에서는 집과 대출의 세부 설정에서 켰을 때만 옮깁니다. 실제 거주 계획과 다를 수 있습니다.</p>
-                <p><b className="text-slate-800">주택연금</b>: 살던 집을 담보로 매달 받는 돈입니다. 집과 대출의 세부 설정에서 고릅니다. 받은 돈과 이자는 빚으로 쌓이고 마지막에 집값으로 갚습니다.</p>
-                <p><b className="text-slate-800">연금 받기 전</b>: 퇴직한 뒤 국민연금이 나올 때까지의 기간.</p>
-                <p><b className="text-slate-800">시장 충격</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(−5%p, 3년) / 중간(−10%p, 5년) / 2008(−30%p, 회복) 중 고르고, 자산 그래프에서 겹쳐 봅니다.</p>
-                <p><b className="text-slate-800">인출 순서</b>: 부족한 돈은 예금·현금에서 먼저 꺼내고, 모자라면 투자·퇴직연금에서 꺼냅니다.</p>
-                <p><b className="text-slate-800">본인·배우자 최대 수명</b> 기준으로 계산합니다. 디버그: URL에 ?debug=1 추가 시 상세 로그.</p>
-              </div>
-            </details>
+          <footer className="text-[13px] text-slate-600 pb-8 leading-relaxed">
+            <p>모든 금액은 오늘 돈 기준입니다. 연금, 건강보험료, 세금은 단순하게 추정한 값이라 실제와 다를 수 있습니다. 참고용이며 투자·세무·연금 자문이 아닙니다. 중요한 결정 전에는 국민연금공단 ‘내 연금 알아보기’와 전문가에게 확인하세요.</p>
+            <button type="button" onClick={() => setShowAssumptions(true)} className="underline underline-offset-4 text-slate-800 hover:text-slate-900">용어와 계산 방식, 넣지 않은 것 보기</button>
           </footer>
         </section>
       </main>

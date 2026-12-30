@@ -97,7 +97,7 @@ export function ResultDetails({ input, band, mc, targets, busy, isMobile }) {
               </> : <p className="text-sm text-slate-600" role="status">조건을 계산하는 중입니다…</p>}
             </div>
           </div>
-          <CashflowChart input={input} result={result} isMobile={isMobile} />
+          <CashflowChart result={result} isMobile={isMobile} />
           <CompositionChart result={result} isMobile={isMobile} />
           <div>
             <h3 className="text-sm font-semibold">참고</h3>

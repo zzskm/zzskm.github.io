@@ -31,8 +31,8 @@ function badCases(input, targets) {
  if(!targets)return [];
  const retired=isAlreadyRetired(input);
  return [
-  {key:'shock',group:'check',label:retired?'지금부터 시장이 나빠지면':'퇴직 직후 시장이 나빠지면',why:'5년 동안 수익률이 10%p 낮고 그 밖에는 일정한 경우입니다.',patch:targets.shock.patch,checked:targets.shock.depletionAge},
-  {key:'longevity',group:'check',label:`${targets.longevity.endAge}세까지 살면`,why:'수익률은 일정하고 계획보다 5년 더 사는 경우입니다.',patch:targets.longevity.patch,checked:targets.longevity.depletionAge},
+  {key:'shock',group:'check',label:retired?'지금부터 시장이 나빠지면':'퇴직 직후 시장이 나빠지면',why:'5년 동안 수익률이 10%p 낮은 경우입니다.',patch:targets.shock.patch,checked:targets.shock.depletionAge},
+  {key:'longevity',group:'check',label:`${targets.longevity.endAge}세까지 살면`,why:'계획보다 5년 더 사는 경우입니다.',patch:targets.longevity.patch,checked:targets.longevity.depletionAge},
  ].filter(item=>changes(input,item.patch));
 }
 

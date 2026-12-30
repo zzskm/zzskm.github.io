@@ -20,6 +20,8 @@ async function openWizard(page){await page.getByRole('button',{name:'🪄 빠른
 async function backup(page,name){await page.getByRole('button',{name:'더보기',exact:true}).click();await page.getByRole('group',{name:'더보기 메뉴'}).getByRole('button',{name}).click();}
 async function resultsPanel(page){const tab=page.getByRole('tab',{name:'결과',exact:true});if(await tab.isVisible())await tab.click();}
 async function openDetails(page){await page.locator('[data-result-details] > summary').click();}
+// On a phone the work card is one line, and pressing it opens the table.
+async function openWork(page){const fold=page.getByRole('region',{name:'퇴직 후 일하기'}).locator('summary');if(await fold.isVisible())await fold.click();}
 async function compareWith(page,name){await page.getByRole('button',{name:'+ 비교',exact:true}).click();await page.getByRole('group',{name:'비교 계획 만들기'}).getByRole('button',{name}).click();}
 // The plans are tabs on a wide screen, and a list behind one button on a narrow one.
 async function planRows(page){const open=page.getByRole('button',{name:/^계획 고르기/});if(await open.isVisible()&&await open.getAttribute('aria-expanded')==='false')await open.click();return page.locator('.scenario-tab');}
@@ -363,12 +365,14 @@ test('a single plan has no comparison, and no score besides the success rate',as
 test('the first result fits its size goals and keeps comparison buttons in two places',async({page},info)=>{
  await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(page.locator('[data-rework]')).toHaveCount(2);
  const order=await page.locator('#results-panel > section, #results-panel > details').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')??'자세히'));
- expect(order).toEqual(['결론','조정해 보기','퇴직 후 일하기','자산 그래프','연령대별 월 수입·지출','자세히']);
+ expect(order).toEqual(['결론','조정해 보기','자산 그래프','퇴직 후 일하기','연령대별 월 수입·지출','자세히']);
  const names=await page.getByRole('button').evaluateAll(els=>els.filter(e=>e.getClientRects().length).map(e=>(e.getAttribute('aria-label')??e.textContent).trim()));
  expect(names.filter(n=>/비교/.test(n)).length).toBeLessThanOrEqual(5);
- const screens=await page.evaluate(()=>document.documentElement.scrollHeight/(innerWidth<640?844:900));
- // The goals are 2 and 3 screens plus the card about working after retirement and the living standard. Fonts differ between machines, so allow a tenth more here.
- if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((info.project.name==='mobile'?3.5:2.3)*1.1);
+ const screen=await page.evaluate(()=>innerWidth<640?844:900),screens=await page.evaluate(()=>document.documentElement.scrollHeight)/screen,mobile=info.project.name==='mobile';
+ // Fonts differ between machines, so allow a tenth more than the goals: under three screens on a phone, a little over two on a wide screen.
+ if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((mobile?2.9:2.35)*1.1);
+ // The chart shows what the conclusion says, so it starts soon after it: it used to be on the third screen of a phone.
+ expect((await page.getByRole('region',{name:'자산 그래프'}).boundingBox()).y/screen).toBeLessThanOrEqual((mobile?1.15:.85)*1.1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
 test('the age table shows income, spending and their difference for each stretch',async({page})=>{
@@ -381,12 +385,42 @@ test('the age table shows income, spending and their difference for each stretch
  await expect(table.locator('[data-age-band="60"]')).toContainText('60세 퇴직');
  const box=await table.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width);
 });
-test('the details hold a cash flow chart with at most seven groups and its numbers in text',async({page})=>{
+test('a row of the age table opens to the items its numbers are made of',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ const table=page.getByRole('region',{name:'연령대별 월 수입·지출'}).getByRole('table'),rows=table.locator('[data-age-band]'),items=table.locator('[data-band-items]');
+ await expect(rows).toHaveCount(5);await expect(items).toHaveCount(0);
+ await rows.nth(1).getByRole('cell').first().click();await expect(items).toHaveCount(1);await expect(rows.nth(1).getByRole('button')).toHaveAttribute('aria-expanded','true');   // anywhere on the row
+ await rows.nth(1).getByRole('button').focus();await page.keyboard.press('Enter');await expect(items).toHaveCount(0);
+ for(const row of await rows.all()){
+  await row.getByRole('button').press('Enter');
+  const [income,expense]=(await row.locator('tr').first().getByRole('cell').allTextContents()).map(t=>Number(t.replace(/,/g,''))),sum=text=>(text.replace(/,/g,'').match(/\d+/g)??[]).reduce((a,n)=>a+Number(n),0);
+  expect((await row.locator('dd').allTextContents()).map(sum)).toEqual([income,expense]);
+ }
+ await expect(rows.nth(0).locator('dd')).toHaveText([/^근로 \d+/,/^생활 \d+ · 주거·대출 \d+ · 의료·건보 \d+ · 자녀 \d+$/]);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+});
+test('on a phone the work card answers in one line and opens to its table',async({page})=>{
+ await page.goto('/retirement-simulator/');const card=page.getByRole('region',{name:'퇴직 후 일하기'}),own=card.locator('[data-rework="60"]');await expect(card.locator('[data-rework]')).toHaveCount(2);
+ if(page.viewportSize().width>=640){await expect(card.locator('summary')).toHaveCount(0);await expect(own).toBeVisible();return;}
+ await expect(own).toBeHidden();const answer=await card.getByRole('status').textContent();
+ await card.locator('summary').click();await expect(own).toBeVisible();
+ const amounts=(await own.getByRole('button').allTextContents()).map(t=>t.match(/월 약 (\d+)만원/)[1]);
+ expect(answer).toBe(`65세까지 월 약 ${amounts[0]}~${amounts.at(-1)}만원을 벌면 성공확률이 70~90%로 오릅니다.`);
+});
+test('words and methods are explained in one window, with a list of its parts at the top',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);await expect(page.locator('footer details')).toHaveCount(0);
+ const link=page.locator('footer').getByRole('button',{name:'용어와 계산 방식, 넣지 않은 것 보기'});await link.click();
+ const dialog=page.getByRole('dialog');for(const text of ['돈을 꺼내는 순서','계획의 끝','오늘 돈','연금 받기 전'])await expect(dialog).toContainText(text);
+ const parts=dialog.getByRole('navigation',{name:'가정 목차'}).getByRole('button'),titles=dialog.locator('section > h3');await expect(parts).toHaveCount(await titles.count());
+ for(const n of [2,5]){await parts.nth(n).click();await expect(titles.nth(n)).toBeFocused();await expect(titles.nth(n)).toBeInViewport();}
+ for(const key of ['Tab','Shift+Tab']){await titles.nth(5).focus();await page.keyboard.press(key);expect(await dialog.evaluate(el=>el.contains(document.activeElement))).toBe(true);}   // nothing to press after the last title
+ await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(link).toBeFocused();
+});
+test('the details hold a cash flow chart with at most seven groups and names for them',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);await expect(page.getByRole('img',{name:'월 현금흐름 차트'})).toHaveCount(0);
  await openDetails(page);const legend=page.getByRole('list',{name:'월 현금흐름 색 안내'}).getByRole('listitem');
  await expect(legend).toHaveText(['수입 (+)근로연금','지출 (−)생활주거·대출의료·건보자녀','차이(수입−지출)']);
  await expect(page.getByRole('list',{name:'자산 구성 색 안내'}).getByRole('listitem')).toHaveText(['금융자산예금·현금투자·퇴직연금','부동산주택','빚대출 (−)']);
- await expect(page.getByRole('list',{name:'연령대별 월 수입·지출 항목'}).getByRole('listitem')).toHaveCount(5);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
 test('money running out is marked below zero in the asset chart, and only then',async({page})=>{
@@ -466,7 +500,8 @@ test('importing and exporting say what happened in plain Korean, wherever the pa
  const download=page.waitForEvent('download');await backup(page,'백업 파일 내려받기');await download;await expect(notice(page)).toContainText('계획 1개를 백업 파일로 내려받았습니다. 파일 이름은 retirement-scenarios.json입니다.');
 });
 test('a new plan is announced where it can be compared, and leads back to where it was made',async({page})=>{
- await page.goto('/retirement-simulator/');const work=page.locator('[data-rework]').first().getByRole('button').first(),label=await work.getAttribute('aria-label');
+ await page.goto('/retirement-simulator/');await expect(page.locator('[data-rework]')).toHaveCount(2);await openWork(page);
+ const work=page.locator('[data-rework]').first().getByRole('button').first(),label=await work.getAttribute('aria-label');
  await work.scrollIntoViewIfNeeded();const top=await page.evaluate(()=>scrollY);await work.click();
  const {name}=await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2).then(async()=>(await stored(page)).scenarios[1]);
  await expect(notice(page)).toContainText(`‘${name}’ 계획을 만들어 열었습니다.`);await expect(notice(page)).toBeInViewport({ratio:1});
@@ -594,9 +629,8 @@ test('explanations open by pressing the question mark, without any hover text',a
 });
 test('no text is smaller than 13px and plan names are dark, with the colour only as a dot',async({page})=>{
  await page.goto('/retirement-simulator/');await compareWith(page,'지금 계획 복사해서 고치기');await resultsPanel(page);await openDetails(page);
- await page.locator('footer summary').click();
- const small=await page.evaluate(()=>{const out=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);for(let n;n=walk.nextNode();){const e=n.parentElement;if(n.textContent.trim()&&e.checkVisibility()&&!e.closest('script,style,option')&&parseFloat(getComputedStyle(e).fontSize)<13)out.push(n.textContent.trim());}return out;});
- expect(small).toEqual([]);
+ const tiny=()=>page.evaluate(()=>{const out=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);for(let n;n=walk.nextNode();){const e=n.parentElement;if(n.textContent.trim()&&e.checkVisibility()&&!e.closest('script,style,option')&&parseFloat(getComputedStyle(e).fontSize)<13)out.push(n.textContent.trim());}return out;});
+ expect(await tiny()).toEqual([]);await page.locator('footer').getByRole('button').click();await expect(page.getByRole('dialog')).toBeVisible();expect(await tiny()).toEqual([]);await page.keyboard.press('Escape');
  const names=(await planRows(page)).locator('button:first-of-type');await expect(names).toHaveCount(2);
  const tab=await page.locator('.scenario-tab').nth(1).boundingBox();expect(tab.x+tab.width).toBeLessThanOrEqual(page.viewportSize().width);   // the new plan is active and in view
  for(const n of [0,1])await expect(names.nth(n)).toHaveCSS('color','rgb(15, 23, 42)');
@@ -681,7 +715,7 @@ test('opening another plan shows its own numbers at once and never those of the 
 test('an amount in the work card makes a plan with exactly the rate it shows',async({page})=>{
  await seed(page,{postRetireWorkUntilAge:70});
  const card=page.getByRole('region',{name:'퇴직 후 일하기'}),early=card.locator('[data-rework="55"]');
- await expect(card.locator('[data-rework]')).toHaveCount(2);await expect(early).toContainText('배우자는 계획대로 일한다고 봅니다');
+ await expect(card.locator('[data-rework]')).toHaveCount(2);await openWork(page);await expect(early).toContainText('배우자는 계획대로 일한다고 봅니다');
  await expect(early.getByRole('columnheader')).toHaveText(['목표','65세까지 일하면','70세까지 일하면']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  for(const b of await card.getByRole('button').all())expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);
@@ -697,7 +731,7 @@ test('an amount in the work card makes a plan with exactly the rate it shows',as
 test('the work card is calculated last, follows the newest input and is finished when a plan is opened again',async({page})=>{
  await seed(page,{retireAge:58},{retireAge:57});
  const card=page.getByRole('region',{name:'퇴직 후 일하기'}),tab=n=>({click:()=>pickPlan(page,n)});
- await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(card.getByRole('status')).toContainText('계산하는 중');
+ await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(card.getByRole('status')).toContainText('계산하는 중');await openWork(page);
  await tab(1).click();await expect(card.locator('[data-rework="57"]')).toBeVisible();await expect(card.locator('[data-rework="58"]')).toHaveCount(0);
  await tab(0).click();await expect(page.locator('[data-adjustment]')).toHaveCount(3);
  await expect(card.locator('[data-rework="58"]')).toBeVisible();await expect(card.locator('[data-rework="57"]')).toHaveCount(0);
@@ -719,6 +753,7 @@ test('work after a late retirement can be entered, and clearing the age follows 
 });
 test('a plan made from the work card is renamed when its values change, and a name typed in stays',async({page})=>{
  await seed(page,{});
+ await expect(page.locator('[data-rework]')).toHaveCount(2);await openWork(page);
  await page.getByRole('region',{name:'퇴직 후 일하기'}).locator('[data-rework="60"]').getByRole('button',{name:/65세까지/}).last().click();
  const tab=page.locator('[data-plan-current]'),name=async()=>(await stored(page)).scenarios[1]?.name;
  await expect.poll(name).toMatch(/^65세까지 월 \d+만원$/);

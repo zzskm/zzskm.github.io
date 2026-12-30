@@ -1,6 +1,6 @@
 import { ASSUMPTIONS } from '../model/assumptions.js';
 
-// 결과 옆의 ?와 아래쪽 용어 설명이 같은 글을 쓴다.
+// 결과 옆의 ?를 누르면 나오는 글
 export const TERMS = {
  chance:`수익률이 해마다 오르내린다고 보고 ${ASSUMPTIONS.monteCarlo.runs.toLocaleString()}번 계산했을 때(몬테카를로), 계획 수명까지 한 해도 돈이 모자라지 않은 비율입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다. 오르내리는 폭은 가진 돈의 세부 설정에서 바꿉니다. 미래를 보장하는 숫자는 아닙니다.`,
  fixed:'넣은 수익률이 해마다 똑같다고 본 결과입니다. 금융자산만 보고, 집은 집 축소나 주택연금을 골랐을 때만 씁니다.',

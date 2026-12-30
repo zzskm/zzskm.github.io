@@ -32,7 +32,7 @@ export function findInsights(input,baseSuccessRate) {
   const a=finalists[0],b=finalists.slice(1).find(c=>!(HOME_GROUPS.includes(a.group)&&HOME_GROUPS.includes(c.group)));
   if(b){
   const patch={...a.patch,...b.patch};
-  finalists.push({key:`${a.key}+${b.key}`,label:`${a.label} + ${b.label}`,why:'두 조정을 함께 적용한 결과입니다.',patch,burden:a.burden+b.burden,group:'combined',det:calculateScenario(normalizeInput({...input,...patch}))});
+  finalists.push({key:`${a.key}+${b.key}`,label:`${a.label} + ${b.label}`,why:'',patch,burden:a.burden+b.burden,group:'combined',det:calculateScenario(normalizeInput({...input,...patch}))});
   }
  }
  const measure=c=>{
@@ -67,6 +67,6 @@ function leastCandidate(input) {
  const keys=Object.keys(found.patch),from=[...new Set(keys.map(k=>input[k]))],n=v=>`${v.toLocaleString()}만원`;
  const when=keys.length===2?'퇴직 후':keys[0]==='bridgeLivingCost'?'연금 받기 전':'연금 받는 동안';
  return {key:'least',group:'least',label:'최소 생활비까지 늘리기',burden:0,patch:found.patch,
-  why:`${when} 월 생활비를 ${from.length===1?`${n(from[0])}에서 `:''}${n(found.amount)}으로 늘립니다. 가장 빠듯한 해에도 최소 생활비를 쓸 수 있습니다.`,
+  why:`${when} 월 ${from.length===1?`${n(from[0])}에서 `:''}${n(found.amount)}으로 늘리면 가장 빠듯한 해에도 최소 생활비가 됩니다.`,
   det:calculateScenario(normalizeInput({...input,...found.patch}))};
 }

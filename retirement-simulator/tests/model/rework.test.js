@@ -8,7 +8,7 @@ import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { hasSideWork } from '../../src/model/effectiveInput.js';
 import { buildCandidates } from '../../src/insights/candidates.js';
-import { findRework, reworkCases } from '../../src/insights/rework.js';
+import { findRework, reworkCases, reworkSummary } from '../../src/insights/rework.js';
 import { chanceScope, mcVerdict } from '../../src/insights/conclusion.js';
 import { ageBands, planEvents } from '../../src/features/results/monthlyFlow.js';
 
@@ -87,6 +87,20 @@ test('each amount is the smallest step that reaches its goal, and the plan made 
    assert.ok(o.rate>=row.goal);assert.ok(runMonteCarlo({...made,postRetireSideIncome:o.income-10}).successRate<row.goal);
   }
  }
+});
+test('the one-line answer of the work card says what its table says and promises nothing more',()=>{
+ const row=(goal,...incomes)=>({goal,options:incomes.map((income,n)=>({end:[65,70][n],income}))}),own=(...rows)=>({retireAge:60,early:false,rows}),early=(...rows)=>({retireAge:55,early:true,rows});
+ assert.equal(reworkSummary([own(row(70,100),row(80,180),row(90,280)),early(row(70,270))]),'65세까지 월 약 100~280만원을 벌면 성공확률이 70~90%로 오릅니다.');
+ assert.equal(reworkSummary([own(row(90,180))],100),'65세까지 월 약 180만원(지금 넣은 100만원 포함)을 벌면 성공확률이 90%로 오릅니다.');
+ assert.equal(reworkSummary([own(row(70,400,250),row(80,null,300),row(90,null,null))]),'65세까지 월 약 400만원을 벌면 성공확률이 70%로 오릅니다.');
+ assert.equal(reworkSummary([own(row(70,null,450),row(80,null,null))]),'70세까지 월 약 450만원을 벌면 성공확률이 70%로 오릅니다.');
+ assert.equal(reworkSummary([own(row(70,null))]),'월 500만원을 벌어도 성공확률이 70%가 되지 않습니다.');
+ // With every goal passed, or no years left to work, it answers for leaving at 55 instead.
+ for(const cases of [[own(),early(row(80,230),row(90,340))],[early(row(80,230),row(90,340))]])assert.equal(reworkSummary(cases),'55세에 퇴직하면 65세까지 월 약 230~340만원을 벌어야 성공확률이 80~90%가 됩니다.');
+ assert.equal(reworkSummary([own(),early(row(70,null))]),'55세에 퇴직하면 월 500만원을 벌어도 성공확률이 70%가 되지 않습니다.');
+ assert.equal(reworkSummary([own()]),'이미 성공확률 90% 이상입니다.');
+ assert.equal(reworkSummary([own(),early()]),'이미 성공확률 90% 이상입니다. 55세에 퇴직해도 성공확률 90% 이상입니다.');
+ assert.equal(reworkSummary([early()]),'55세에 퇴직해도 성공확률 90% 이상입니다.');
 });
 test('goals already passed are left out and impossible ones have no amount',()=>{
  const rich=plan({savingsBalance:300000}),[own]=findRework(rich,runMonteCarlo(rich).successRate);assert.deepEqual(own.rows,[]);

@@ -20,25 +20,28 @@ export function Adjustments({ input, insights, targets, busy, failed, canCompare
         {insights && <p className="text-[13px] text-slate-600">{LEAD[insights.mode]}</p>}
       </div>
       {!insights ? (
-        <p className="text-sm text-slate-600 min-h-[32rem] md:min-h-[11.5rem]" role="status">{failed ? "조정안을 계산하지 못했습니다." : "조정안을 계산하는 중입니다…"}</p>
+        <p className="text-sm text-slate-600 min-h-[20rem] md:min-h-[13.5rem] lg:min-h-[11.5rem]" role="status">{failed ? "조정안을 계산하지 못했습니다." : "조정안을 계산하는 중입니다…"}</p>
       ) : (
-        <ul className={`grid gap-3 md:grid-cols-3 ${busy ? "opacity-60" : ""}`}>
+        <ul className={`max-md:divide-y divide-slate-200 md:grid md:gap-3 md:grid-cols-3 ${busy ? "opacity-60" : ""}`}>
           {items.map(item => (
-            <li key={item.key} className="rounded-lg border border-slate-200 p-3 flex flex-col" data-adjustment={item.group}>
+            <li key={item.key} className="flex flex-col max-md:py-2.5 max-md:first:pt-0 max-md:last:pb-0 md:rounded-lg md:border md:border-slate-200 md:p-3" data-adjustment={item.group}>
               <h3 className="text-sm font-semibold text-slate-900">{item.label}</h3>
-              <p className="text-[13px] text-slate-600 mt-0.5">{item.why}</p>
-              <dl className="mt-2 mb-2 text-sm text-slate-900">
-                {adjustmentOutcome(item, insights.mode).map(row => (
-                  <div key={row.label} className="flex gap-2">
-                    <dt className="text-slate-600 shrink-0">{row.label}</dt>
-                    <dd className="num">{row.from && <>{row.from} → </>}<b>{row.to}</b></dd>
-                  </div>
-                ))}
-              </dl>
-              {canCompare && (
-                <button type="button" disabled={busy} onClick={() => onCompare(item)} aria-label={`${item.label} 비교 만들기`}
-                  className="mt-auto w-full rounded-md border border-slate-300 text-sm text-slate-800 hover:bg-slate-50">비교 만들기</button>
-              )}
+              {item.why && <p className="text-[13px] text-slate-600 md:mt-0.5">{item.why}</p>}
+              {/* 휴대폰에서는 결과와 단추를 한 줄에 둔다 */}
+              <div className="flex items-center justify-between gap-3 md:flex-1 md:flex-col md:items-stretch">
+                <dl className="text-sm text-slate-900 md:my-2">
+                  {adjustmentOutcome(item, insights.mode).map(row => (
+                    <div key={row.label} className="flex gap-2">
+                      <dt className="text-slate-600 shrink-0">{row.label}</dt>
+                      <dd className="num">{row.from && <>{row.from} → </>}<b>{row.to}</b></dd>
+                    </div>
+                  ))}
+                </dl>
+                {canCompare && (
+                  <button type="button" disabled={busy} onClick={() => onCompare(item)} aria-label={`${item.label} 비교 만들기`}
+                    className="shrink-0 px-3 rounded-md border border-slate-400 text-sm text-slate-800 hover:bg-slate-50">비교 만들기</button>
+                )}
+              </div>
             </li>
           ))}
         </ul>

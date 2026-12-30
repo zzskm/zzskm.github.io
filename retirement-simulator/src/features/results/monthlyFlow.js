@@ -42,10 +42,10 @@ export function planEvents(input, result) {
  // 간병비는 한 사람마다 마지막 몇 해에 든다. 이미 들고 있으면 '시작'이 아니다
  if(input.careEnabled&&input.careMonthlyCost>0&&input.careYears>0){
   const start=life=>life-input.careYears+1,self=start(input.selfLifeExpectancy),spouse=start(input.spouseLifeExpectancy);
-  if(self>input.currentAge)add(self,input.spouseEnabled?'본인 간병비 시작':'간병비 시작');
-  if(input.spouseEnabled&&spouse>input.spouseCurrentAge)add(input.currentAge+spouse-input.spouseCurrentAge,'배우자 간병비 시작');
+  if(self>input.currentAge)add(self,input.spouseEnabled?'본인 간병 시작':'간병 시작');
+  if(input.spouseEnabled&&spouse>input.spouseCurrentAge)add(input.currentAge+spouse-input.spouseCurrentAge,'배우자 간병 시작');
  }
- if(end>input.selfLifeExpectancy)add(end,`계획의 끝 (배우자 ${input.spouseLifeExpectancy}세)`);
+ if(end>input.selfLifeExpectancy)add(end,`계획의 끝(배우자 ${input.spouseLifeExpectancy}세)`);
  return events.sort((a,b)=>a.age-b.age);
 }
 
