@@ -338,7 +338,7 @@ test('the details hold a cash flow chart with at most seven groups and its numbe
  await page.goto('/retirement-simulator/');await resultsPanel(page);await expect(page.getByRole('img',{name:'월 현금흐름 차트'})).toHaveCount(0);
  await openDetails(page);const legend=page.getByRole('list',{name:'월 현금흐름 색 안내'}).getByRole('listitem');
  await expect(legend).toHaveText(['수입 (+)근로연금','지출 (−)생활주거·대출의료·건보자녀','차이(수입−지출)']);
- await expect(page.getByRole('img',{name:'자산 구성 변화 차트'}).locator('.recharts-legend-item-text').last()).toHaveText('대출 (−)');
+ await expect(page.getByRole('list',{name:'자산 구성 색 안내'}).getByRole('listitem')).toHaveText(['금융자산저축성 자산투자성 자산','부동산주택','빚대출 (−)']);
  await expect(page.getByRole('list',{name:'연령대별 월 수입·지출 항목'}).getByRole('listitem')).toHaveCount(5);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });

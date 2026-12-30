@@ -1,18 +1,11 @@
 import React, { useMemo } from "react";
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from "recharts";
+import { ChartKey } from "./ChartKey.jsx";
 import { INCOME, EXPENSE, groupMonthlyFlow, ageBands } from "./monthlyFlow.js";
 
-// 수입은 찬 색, 지출은 따뜻한 색이다. 수입끼리, 지출끼리는 색각 이상에서도 구분되는지 확인했다. 수입은 0 위, 지출은 0 아래에 놓인다
-const COLOR = { work: "#257de0", pension: "#00b894", other: "#008a17", living: "#f2a600", housing: "#c92a2a", medical: "#ee7fac", children: "#a34a00" };
+// 수입은 진하고 어두운 찬 색, 지출은 밝은 따뜻한 색이라 흑백으로 봐도 위아래 묶음이 갈린다. 수입끼리, 지출끼리는 색각 이상에서도 구분되는지 확인했다. 수입은 0 위, 지출은 0 아래에 놓인다
+const COLOR = { work: "#1757ac", pension: "#00897b", other: "#7a3fc4", living: "#eda71c", housing: "#e65a38", medical: "#f090bc", children: "#b87812" };
 const NET = "차이(수입−지출)";
-
-function Key({ title, sign, groups }) {
-  return groups.length > 0 && (
-    <li className="flex items-center gap-x-3 gap-y-1 flex-wrap"><b className="font-semibold text-slate-900">{title} ({sign})</b>
-      {groups.map(([k, name]) => <span key={k} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3 h-3 rounded-sm" style={{ background: COLOR[k] }} />{name}</span>)}
-    </li>
-  );
-}
 
 export function CashflowChart({ input, result, isMobile }) {
   const rows = useMemo(() => result.yearlyAssetFlow.map(groupMonthlyFlow), [result]);
@@ -25,14 +18,12 @@ export function CashflowChart({ input, result, isMobile }) {
     <div>
       <h3 className="text-sm font-semibold mb-1">월 현금흐름</h3>
       <p className="text-[13px] text-slate-600 mb-2">0보다 위는 수입, 아래는 지출입니다. 의료에는 간병비, 대출에는 남는 돈으로 미리 갚은 원금이 들어 있습니다.</p>
-      <ul aria-label="월 현금흐름 색 안내" className="mb-2 text-[13px] text-slate-700 space-y-1">
-        <Key title="수입" sign="+" groups={income} />
-        <Key title="지출" sign="−" groups={expense} />
+      <ChartKey label="월 현금흐름 색 안내" color={COLOR} groups={[{ title: "수입 (+)", items: income }, { title: "지출 (−)", items: expense }]}>
         <li className="flex items-center gap-1.5"><span aria-hidden="true" className="w-4 border-t-2 border-slate-900" />{NET}</li>
-      </ul>
+      </ChartKey>
       <div style={{ width: "100%", height: isMobile ? 260 : 320 }} role="img" aria-label="월 현금흐름 차트">
         <ResponsiveContainer>
-          <ComposedChart data={data} margin={{ top: 10, right: 16, bottom: 0, left: 0 }} stackOffset="sign">
+          <ComposedChart data={data} margin={{ top: 10, right: 16, bottom: 0, left: 0 }} stackOffset="sign" barCategoryGap={isMobile ? "4%" : "10%"}>
             <CartesianGrid stroke="#f1f5f9" />
             <XAxis dataKey="age" interval="preserveStartEnd" tick={{ fontSize: 13 }} />
             <YAxis tick={{ fontSize: 13 }} width={50} />
@@ -48,8 +39,10 @@ export function CashflowChart({ input, result, isMobile }) {
                 </div>
               );
             }} />
-            {[...income, ...expense].map(([k, name]) => <Bar isAnimationActive={false} key={k} dataKey={k} name={name} stackId="a" fill={COLOR[k]} />)}
+            {[...income, ...expense].map(([k, name]) => <Bar isAnimationActive={false} key={k} dataKey={k} name={name} stackId="a" fill={COLOR[k]} stroke="#fff" strokeWidth={1} />)}
             <ReferenceLine y={0} stroke="#0f172a" strokeWidth={1.5} />
+            {/* 어두운 수입 막대 위에서도 보이도록 선 아래에 흰 테두리를 깐다 */}
+            <Line isAnimationActive={false} type="monotone" dataKey="net" stroke="#fff" strokeWidth={5} dot={false} activeDot={false} />
             <Line isAnimationActive={false} type="monotone" dataKey="net" name={NET} stroke="#0f172a" strokeWidth={2} dot={false} />
           </ComposedChart>
         </ResponsiveContainer>
