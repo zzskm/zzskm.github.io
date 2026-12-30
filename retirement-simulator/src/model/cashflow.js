@@ -474,34 +474,22 @@ function calculateScenario(input, returnRateOverride, assumptions = ASSUMPTIONS,
 
     const financialTotal = financialSavings + financialInvestments;
 
-    // ── 자동 주거 다운그레이드 cascade (퇴직 후, 금융자산 임계값 미만) ──
-    const THRESHOLD = assumptions.assetRules.housingLiquidationThreshold;
-    if (age >= input.retireAge && allowAutoHousingConversion && !(hpLoanNom > 0)) {
-      // Step 1: 자가 → 전세
-      if (isOwn() && house > 0 && financialTotal < THRESHOLD) {
-        const houseAfterMortgage = Math.max(0, house - mortgage);
-        const newDeposit = houseAfterMortgage * 0.7;
-        const cashOut    = houseAfterMortgage * 0.3;
+    // ── 돈이 바닥나면 보증금 + 월세로 옮기기 (퇴직 후) ──
+    // 집 축소를 고른 계획은 집을 줄인 다음부터, 나머지는 설정을 켰을 때만. 주택연금을 받는 집은 팔지 않는다
+    const { housingLiquidationThreshold, fallbackDepositOnRent, fallbackMonthlyRent } = assumptions.assetRules;
+    if (age >= input.retireAge && (allowAutoHousingConversion || downsizeDone) && !(hpLoanNom > 0) && financialTotal < housingLiquidationThreshold) {
+      const cost = isOwn() ? house * (input.downsizeCostRate ?? 0) / 100 : 0;
+      // 집을 판 돈으로 이사 비용과 남은 대출을 내고, 보증금을 뺀 나머지를 예금에 넣는다. 남는 돈이 없는 집은 팔아도 소용이 없어 그대로 둔다
+      const freed = isOwn() ? house - cost - mortgage : isJeonse() ? curDeposit : 0;
+      if (freed > 0) {
+        const newDeposit = Math.min(freed, fallbackDepositOnRent);
+        downsizeEvents.push({ age, label: isOwn() ? "집 팔고 월세로 이사" : "전세에서 월세로 이사", toRent: true,
+          liquidated: isOwn() ? house : curDeposit, cost, repaid: mortgage, toSavings: freed - newDeposit, deposit: newDeposit, rent: fallbackMonthlyRent });
+        financialSavings += freed - newDeposit;
         curDeposit = newDeposit;
-        financialSavings += cashOut;
+        curMonthlyRent = fallbackMonthlyRent;
         house = 0; mortgage = 0; mortgageNom = 0;
-        simHousingMode = "jeonse";
-        jeonseYearsSinceRenewal = 0;
-        downsizeEvents.push({ age, label: "자가→전세 전환 (자동)", liquidated: cashOut, deposit: newDeposit });
-      }
-      // Step 2: 전세 → 월세
-      const financialTotalPostCascade1 = financialSavings + financialInvestments;
-      if (isJeonse() && curDeposit > 0 && financialTotalPostCascade1 < THRESHOLD) {
-        const fallbackDeposit = assumptions.assetRules.fallbackDepositOnRent;
-        const remainDeposit = Math.min(curDeposit, fallbackDeposit);
-        const recovered = curDeposit - remainDeposit;
-        curDeposit = remainDeposit;
-        financialSavings += recovered;
         simHousingMode = "monthly_rent";
-        if (!curMonthlyRent || curMonthlyRent <= 0) {
-          curMonthlyRent = assumptions.assetRules.fallbackMonthlyRent;
-        }
-        downsizeEvents.push({ age, label: "전세→월세 전환 (자동)", liquidated: recovered, depositRemaining: remainDeposit });
       }
     }
 

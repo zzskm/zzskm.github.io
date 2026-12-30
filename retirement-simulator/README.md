@@ -18,6 +18,8 @@ v7에서 바꾼 것:
 - 집은 그대로 / 집 축소 / 주택연금 중 하나다(`homePlan`). 옛 화면과 맞추려고 `downsizeEnabled`를 남겼고, 둘 다 켜져 있으면 집 축소로 본다.
 - 집을 줄이면 집값 차액에서 이사 비용(`downsizeCostRate`, 파는 집값의 %)을 빼고 남은 대출을 먼저 갚은 뒤 나머지를 예금에 넣는다.
   모자라면 대출이 새 집에 이어진다. 일시 상환액은 월 지출에 넣지 않고 `downsizeEvents`의 `cost`·`repaid`·`toSavings`·`loanLeft`에 담는다(오늘 가치).
+- 집을 줄인 뒤 금융자산이 600만원 아래로 내려가면 그 집을 팔고 보증금+월세로 옮긴다(`movesToRent`). 그대로 살기에서는 `allowAutoHousingConversion`을 켰을 때만 옮긴다.
+  이사 비용과 남은 대출을 먼저 내고, 보증금과 월세는 전국 중위값(`fallbackDepositOnRent`, `fallbackMonthlyRent`)을 쓴다. 이벤트에는 `toRent`가 붙는다.
 - 인출 전략과 주거비 시나리오 설정을 없앴다. 저장된 값은 지우지 않고 계산에서 무시한다.
 
 이전 모델은 `src/model/archive/v6.js`에 얼려 두고 고치지 않는다. 예전 버전으로 저장한 계획이 있으면

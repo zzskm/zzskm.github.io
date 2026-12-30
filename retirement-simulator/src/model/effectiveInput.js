@@ -22,6 +22,10 @@ export function homePlan(input) {
   if (input.downsizeEnabled) return "downsize";
   return input.homePensionEnabled ? "pension" : "none";
 }
+// Whether the home is sold for a deposit and monthly rent once the money runs out. Downsizing plans always do, after downsizing.
+export function movesToRent(input) {
+  return input.housingMode === "own" && (input.allowAutoHousingConversion === true || homePlan(input) === "downsize");
+}
 export function homePlanPatch(plan) {
   return { downsizeEnabled: plan === "downsize", homePensionEnabled: plan === "pension" };
 }

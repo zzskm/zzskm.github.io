@@ -53,9 +53,9 @@ test('house cannot be sold by an undocumented fallback unless enabled',()=>{
   allowAutoHousingConversion:false});
  const keep=calculateScenario(input);
  const fallback=calculateScenario({...input,allowAutoHousingConversion:true});
- assert.equal(keep.downsizeEvents.some(e=>e.label.includes('자동')),false);
+ assert.equal(keep.downsizeEvents.some(e=>e.toRent),false);
  assert.equal(keep.yearlyAssetFlow.find(y=>y.age===50).housingMode,'own');
- assert.ok(fallback.downsizeEvents.some(e=>e.label.includes('자동')));
+ assert.ok(fallback.downsizeEvents.some(e=>e.toRent));
 });
 
 test('readiness target is calculated at retirement and does not alter inputs',()=>{

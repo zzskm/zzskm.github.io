@@ -1,5 +1,5 @@
 import { calculateScenario } from '../model/cashflow.js';
-import { homePlan, isAlreadyRetired } from '../model/effectiveInput.js';
+import { homePlan, isAlreadyRetired, movesToRent } from '../model/effectiveInput.js';
 import { fmt만원 } from '../utils/formatting.js';
 import { shortfallKind, shortfallRanges, shortfallSentences, shortYears } from './shortfall.js';
 
@@ -41,16 +41,18 @@ export function statusText(result) {
 export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
  const kind=shortfallKind(result),retired=isAlreadyRetired(input),shock=input.projectionStress===true&&input.stressTest!=='none';
  const early=shortBeforeRetirement(input,result);
+ const move=result.downsizeEvents.find(e=>e.toRent);
+ const moved=move?[`${move.age}세에 돈이 바닥나 ${move.label==='집 팔고 월세로 이사'?'집을 팔고':'전세를 빼고'} 월세로 옮긴 결과입니다.`]:[];
  if(kind==='none'){
   const left=result.yearlyAssetFlow.at(-1)?.financialAssets??0;
   return {kind,gap:0,tone:null,
    headline:shock?`시장 충격이 와도 ${result.simEndAge}세까지 버팁니다`:`수익률이 일정하면 ${result.simEndAge}세까지 버팁니다`,
-   details:[`${result.simEndAge}세에 금융자산 ${fmt만원(left)}이 남습니다(오늘 돈 기준).`]};
+   details:[`${result.simEndAge}세에 금융자산 ${fmt만원(left)}이 남습니다(오늘 돈 기준).`,...moved]};
  }
  const until=kind!=='lasting'?`${shortfallRanges(result)}에 돈이 모자랍니다`
   :result.depletionAge<=input.currentAge?'올해부터 돈이 모자랍니다':`${result.depletionAge-1}세까지 버팁니다`;
  const missing=early?'퇴직 전부터 부족':gap===null?null:`${retired?'지금부터':'노후에'} 매달 약 ${gap.toLocaleString()}만원 부족`;
- const details=shortfallSentences(result);
+ const details=[...shortfallSentences(result),...moved];
  if(early)details.push('퇴직한 뒤의 생활비를 줄여도 해결되지 않습니다. 지금의 지출과 저축을 먼저 조정해 주세요.');
  else if(gap===null)details.push('생활비를 줄이는 것만으로는 해결되지 않습니다. 주거비·대출·의료비까지 함께 살펴봐야 합니다.');
  else details.push(`${retired?'지금부터':'퇴직 후'} 생활비를 매달 ${gap.toLocaleString()}만원 줄이면 수익률이 일정할 때 부족이 없어집니다.`);
@@ -59,8 +61,8 @@ export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
 
 // What the success rate leaves out, shown right next to it.
 export function chanceScope(input) {
- const unusedHome=input.housingMode==='own'&&input.housePrice>0&&homePlan(input)==='none'&&input.allowAutoHousingConversion!==true;
- return `투자 수익률만 흔든 값입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다.${unusedHome?' 집은 쓰지 않은 결과입니다.':''}`;
+ const unusedHome=input.housingMode==='own'&&input.housePrice>0&&homePlan(input)==='none'&&!movesToRent(input);
+ return `투자 수익률만 흔든 값입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다.${unusedHome?' 집은 쓰지 않은 결과입니다.':movesToRent(input)?' 돈이 바닥나면 집을 팔고 월세로 옮긴다고 봤습니다.':''}`;
 }
 
 // Why a plan with no shortage can still have a success rate below 100%.

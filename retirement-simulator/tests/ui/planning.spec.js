@@ -397,7 +397,7 @@ test('downsizing shows the moving cost, the loan it repays and what is left',asy
  const home=await openMore(page,'집과 대출');await expect(home.locator('[data-field-key="downsizeCostRate"]')).toHaveCount(0);
  await home.getByRole('group',{name:'노후 집 활용'}).getByRole('button',{name:'집 축소',exact:true}).click();
  const cost=home.getByLabel('이사 비용 (파는 집값 대비)',{exact:true}),status=home.getByRole('status');
- await expect(cost).toHaveValue('2');
+ await expect(cost).toHaveValue('2');await expect(status).toContainText(/보증금 2,500만원, 월세 70만원인 집으로 옮/);await expect(home.getByRole('switch',{name:/월세로 옮기기/})).toHaveCount(0);
  await expect(status).toContainText('이사 비용으로 600만원을 씁니다. 예금에 1.1억원을 넣습니다.');
  const loan=home.locator('[data-field-key="mortgageBalance"]'),pay=home.locator('[data-field-key="monthlyMortgagePayment"]');
  await loan.fill('25000');await loan.press('Enter');await pay.fill('100');await pay.press('Enter');

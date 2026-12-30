@@ -70,7 +70,7 @@ test('one plan for the home, readable by older screens',()=>{
  for(const mode of ['none','downsize','pension'])assert.equal(homePlan({...KR_DEFAULTS,...homePlanPatch(mode)}),mode);
  // An older screen that turns downsizing on leaves the unknown field alone.
  const both=run({downsizeEnabled:true,downsizeAge:72});
- assert.equal(both.homePension,null);assert.equal(both.downsizeEvents.length,1);
+ assert.equal(both.homePension,null);assert.equal(both.downsizeEvents.filter(e=>!e.toRent).length,1);
  assert.equal(v6.normalizeInput(plan({})).downsizeEnabled,false);
  assert.equal(run({housingMode:'jeonse',deposit:10000}).homePension,null);
 });

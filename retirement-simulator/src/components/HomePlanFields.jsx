@@ -32,12 +32,14 @@ export function HomePlanFields({input,result,onChange,onPatch}) {
 function DownsizeResult({input,result}) {
  const e=result.downsizeEvents.find(d=>d.label==='주택 다운사이징');
  if(!e)return <p role="status" className="text-[13px] text-amber-800 mb-3">계획 기간 안에 집을 줄이지 않습니다. 매각 나이를 확인해 주세요.</p>;
- const left=e.loanLeft>=0.5;
+ const left=e.loanLeft>=0.5,move=result.downsizeEvents.find(d=>d.toRent),rent=ASSUMPTIONS.assetRules;
  return <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 mb-3 text-[13px] text-slate-700 space-y-1">
   <p>{e.age}세에 집값 차액 <b>{fmt만원(e.liquidated)}</b>이 생깁니다 (오늘 가치).</p>
   <p>이사 비용으로 {fmt만원(e.cost)}{e.repaid>=0.5?`, 남은 대출을 갚는 데 ${fmt만원(e.repaid)}`:''}을 씁니다. {e.toSavings>=0.5?`예금에 ${fmt만원(e.toSavings)}을 넣습니다.`:'예금에 넣을 돈은 남지 않습니다.'}</p>
   {left&&<p>갚지 못한 대출 {fmt만원(e.loanLeft)}은 새 집에 이어집니다.</p>}
   {left&&e.loanLeft>e.newHouse&&<p className="text-amber-800">남은 대출이 새 집값보다 많습니다. 실제로는 이렇게 옮기기 어렵습니다.</p>}
+  <p>{move?<><b>{move.age}세에 돈이 바닥나</b> 이 집을 팔고 보증금 {fmt만원(move.deposit)}, 월세 {move.rent}만원인 집으로 옮깁니다. 예금에 {fmt만원(move.toSavings)}을 넣습니다.</>
+   :<>그래도 돈이 바닥나면 이 집을 팔고 보증금 {fmt만원(rent.fallbackDepositOnRent)}, 월세 {rent.fallbackMonthlyRent}만원인 집으로 옮긴다고 봅니다.</>}</p>
  </div>;
 }
 

@@ -2,7 +2,7 @@ import React, { useContext } from "react";
 import { ASSUMPTIONS } from "../../model/assumptions.js";
 import { KR_DEFAULTS } from "../../model/defaults.js";
 import { autoPensionStartAge, pensionClaimFactor, autoNpYears } from "../../model/pension.js";
-import { isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode, severancePatch } from "../../model/effectiveInput.js";
+import { homePlan, isAlreadyRetired, retirementStartAge, serviceYearsAtRetirement, severanceMode, severancePatch } from "../../model/effectiveInput.js";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
 import { FieldContext } from "../../components/NumericField.jsx";
 import { Section, Toggle } from "../../components/Section.jsx";
@@ -95,8 +95,8 @@ export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
           buffered: "2년 치 지출을 남기고 나머지 예금으로도 원금을 갚습니다. 투자 자산은 쓰지 않습니다.",
         }[input.mortgagePriority ?? "surplus"]} 중도상환수수료는 넣지 않았습니다.</Note>
       </>}
-      {own && <Toggle label="돈이 모자라면 집 옮기기" value={input.allowAutoHousingConversion === true} onChange={onChange("allowAutoHousingConversion")}
-        hint="금융자산이 600만원 아래로 내려가면 자가에서 전세, 다시 월세로 옮긴다고 봅니다." />}
+      {own && homePlan(input) !== "downsize" && <Toggle label="돈이 모자라면 월세로 옮기기" value={input.allowAutoHousingConversion === true} onChange={onChange("allowAutoHousingConversion")}
+        hint="퇴직 후 금융자산이 600만원 아래로 내려가면 집을 팔고 보증금과 월세로 옮긴다고 봅니다. 주택연금을 받는 집은 팔지 않습니다." />}
     </>}>
       <HousingFields {...f} />
     </Section>

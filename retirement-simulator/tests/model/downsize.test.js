@@ -24,7 +24,7 @@ const PRIORITIES=['scheduled','surplus','buffered'];
 test('the reference plan pays its loan down with the money from the sale',()=>{
  near(at(run({downsizeEnabled:false}),60).mortgage,14958);
  near(at(run({}),60).mortgage,3251);
- assert.equal(runMonteCarlo(plan({}),ASSUMPTIONS,YEAR).successRate,8);
+ assert.equal(runMonteCarlo(plan({}),ASSUMPTIONS,YEAR).successRate,17);   // 8 without the move to rent
 });
 for(const mortgagePriority of PRIORITIES){
  test(`the sale repays the loan first and only the rest is saved (${mortgagePriority})`,()=>{

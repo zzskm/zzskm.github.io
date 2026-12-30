@@ -98,9 +98,12 @@ const ASSUMPTIONS = {
     readinessMaxRatio: 300,
     includeSeveranceLumpSumDefault: false,
     serviceYearsDefault: 8,             // 추정. 평균 근속기간의 원문 통계를 찾지 못했다. 퇴직금을 고를 때만 쓰고 화면에서 바꿀 수 있다
-    housingLiquidationThreshold: 600,   // 만원 — 이 이하로 떨어지면 자동 cascade
-    fallbackMonthlyRent: 80,            // 만/월 — jeonse→monthly_rent 전환 시 기본 시세
-    fallbackDepositOnRent: 5000,        // 만원 — 월세 전환 후 유지할 잔존 보증금
+    housingLiquidationThreshold: 600,   // 만원 — 금융자산이 이 아래로 떨어지면 집(전세)을 정리하고 월세로 옮긴다
+    // 옮겨 갈 월셋집. 2026년 11월 전국 주택(아파트·연립·단독)의 중위 월세 70.4만원, 중위 보증금 2,546만원 (한국부동산원 전국주택가격동향조사)
+    //  평균은 88만원, 5,470만원으로 비싼 집에 끌려 올라간다. 지역 차이가 크다 (평균 월세 수도권 116만원, 지방 63만원)
+    //  https://www.reb.or.kr/r-one
+    fallbackMonthlyRent: 70,            // 만/월
+    fallbackDepositOnRent: 2500,        // 만원
     // % — 집을 줄여 옮길 때 드는 돈 (파는 집값 대비). 3억원 집을 팔고 1.8억원 집을 사는 예:
     //  중개보수 200만원: 팔 때 0.4% 120만원 + 살 때 0.5%, 한도 80만원 (공인중개사법 시행규칙 제20조·별표 1의 상한. 양쪽이 따로 낸다)
     //  취득세 198만원: 6억원 이하 1% + 지방교육세 0.1% (지방세법 제11조제1항제8호·제151조제1항제1호, 2026.7.1 시행). 국민주택 규모는 농어촌특별세가 없다
