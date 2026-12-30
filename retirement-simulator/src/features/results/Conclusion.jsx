@@ -9,12 +9,13 @@ const BOX = { emerald: "bg-emerald-50 border-emerald-200", amber: "bg-amber-50 b
 const ICON = { emerald: "✓", amber: "!", red: "⚠", slate: "" };
 
 // 결론은 하나다. 제목과 색은 buildConclusion이 함께 정한다. 성공확률은 바로 아래에서 그 결론이 얼마나 흔들리는지 보여준다
-export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
+// doubtful: 입력에 앞뒤가 안 맞는 곳이 있어 실제보다 좋게 나온 결과. 초록으로 칠하지 않는다
+export function Conclusion({ input, result, mc, stale, doubtful, onApplyLife90 }) {
   const rate = mc?.successRate ?? null;
   const c = useMemo(() => buildConclusion(input, result, rate), [input, result, rate]);
   const living = useMemo(() => { const s = livingStandard(input, result); return s && { level: s.level, ...livingStandardText(s) }; }, [input, result]);
   const chance = mc ? mcVerdict(mc.successRate) : null;
-  const tone = c.tone ?? "slate";
+  const tone = !c.tone || (doubtful && c.tone === "emerald") ? "slate" : c.tone;
   return (
     <section aria-label="결론" aria-busy={stale} className={`rounded-xl border p-4 ${BOX[tone]}`}>
       <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline>
@@ -39,7 +40,7 @@ export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
       )}
       {input.selfLifeExpectancy < 88 && (
         <div className="mt-2 text-sm text-slate-700 flex items-center gap-2 flex-wrap">
-          <span>계획 수명 {input.selfLifeExpectancy}세는 평균 수준입니다. 더 오래 사는 경우도 확인해 보세요.</span>
+          <span>계획 수명 {input.selfLifeExpectancy}세는 {input.selfLifeExpectancy < 82 ? "평균(82~87세)보다 짧습니다" : "평균 수준입니다"}. 더 오래 사는 경우도 확인해 보세요.</span>
           <button type="button" onClick={onApplyLife90} className="px-3 rounded border border-slate-300 bg-white hover:bg-slate-50 whitespace-nowrap">90세로 확인</button>
         </div>
       )}

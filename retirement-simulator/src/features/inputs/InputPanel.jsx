@@ -39,7 +39,7 @@ export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
       <FamilyFields {...f} />
     </Section>
 
-    <Section title="버는 돈" more="연금 시작 나이, 퇴직 후 소득, 퇴직급여" details={<>
+    <Section title="버는 돈" more="연금 시작 나이, 퇴직 후 소득, 퇴직급여" forceOpen={!!errors.selfPensionStartAge} details={<>
       {spouse && <PensionFields person="spouse" {...f} />}
       <PensionTiming person="self" {...f} />
       {spouse && <PensionTiming person="spouse" {...f} />}

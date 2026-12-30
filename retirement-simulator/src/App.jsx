@@ -5,10 +5,12 @@ import { serializeBackup, parseBackup } from "./state/backup.js";
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
 import React, { useState, useMemo, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { ASSUMPTIONS } from "./model/assumptions.js";
 import { KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { npYearsFor } from "./model/pension.js";
 import { mcVerdict, statusText } from "./insights/conclusion.js";
+import { cannotCalculate, inputProblems } from "./insights/inputProblems.js";
 import { livingStandard } from "./insights/livingStandard.js";
 import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
@@ -21,6 +23,7 @@ import { fmt만원, fmt월만원 } from "./utils/formatting.js";
 import { useDebugMode, useIsMobile } from "./components/hooks.js";
 import { FieldContext } from "./components/NumericField.jsx";
 import { Conclusion } from "./features/results/Conclusion.jsx";
+import { FixInput, InputDoubts } from "./features/results/InputCheck.jsx";
 import { Adjustments } from "./features/results/Adjustments.jsx";
 import { Rework } from "./features/results/Rework.jsx";
 import { AssetChart } from "./features/results/AssetChart.jsx";
@@ -191,22 +194,24 @@ function App() {
   const activeBand = bandsById.get(active.id);
   const activeResult = activeBand.mid;
 
+  // 앞뒤가 안 맞는 입력. stop이면 결과를 보여 주지 않고 계산도 하지 않는다
+  const i = active.input;
+  const problems = useMemo(() => inputProblems(i), [i]);
+  const stops = problems.filter(p => p.kind === "stop"), blocked = stops.length > 0;
+
   // C10: 몬테카를로 + 개선 제안 — 렌더 밖에서 디바운스 계산 (입력 안정화 300ms 후 1회, 활성 시나리오만).
   // 결론 문장은 바로 바뀌고, 성공확률과 조정안만 계산 중이라고 표시한다.
-  const analysis = useAnalysis(active.input);
+  const analysis = useAnalysis(i, !blocked);
   const mcState = analysis.state;
   const mcStale = analysis.stale;
   const mcResult = !mcStale ? mcState?.mc ?? null : null;
   const insights = !mcStale ? mcState?.insights ?? null : null;
   const targets = !mcStale ? mcState?.targets ?? null : null;
   const rework = !mcStale ? mcState?.rework ?? null : null;
-  const knownRate = usePlanRates(scenarios, active.id, !!mcResult || !!analysis.error);
-  const rateOf = plan => plan.id === active.id ? mcResult?.successRate ?? (analysis.error ? null : undefined) : knownRate(plan.input);
-
-  const i = active.input;
-
-  // C9: 입력 정합성 검증
-  const validationWarnings = useMemo(() => validateInput(i), [i]);
+  const usable = useMemo(() => scenarios.filter(s => !cannotCalculate(s.input)), [scenarios]);
+  const knownRate = usePlanRates(usable, active.id, blocked || !!mcResult || !!analysis.error);
+  // 숫자, undefined(계산 중), null(계산하지 못함), "fix"(입력을 고쳐야 함)
+  const rateOf = plan => !usable.includes(plan) ? "fix" : plan.id === active.id ? mcResult?.successRate ?? (analysis.error ? null : undefined) : knownRate(plan.input);
 
   // C9: 디버그 콘솔 로그
   useEffect(() => {
@@ -280,9 +285,16 @@ function App() {
     ...(i.spouseEnabled ? { spouseLifeExpectancy: age } : {}),
   });
 
-  const fieldErrors = {};
-  if (i.selfLifeExpectancy <= Math.max(i.currentAge, i.retireAge)) fieldErrors.selfLifeExpectancy = '계획 수명은 현재·퇴직 나이보다 커야 합니다.';
-  if (i.spouseEnabled && i.spouseLifeExpectancy <= i.spouseCurrentAge) fieldErrors.spouseLifeExpectancy = '배우자 계획 수명을 확인해주세요.';
+  const fieldErrors = Object.fromEntries(problems.filter(p => p.kind !== "note").map(p => [p.field, p.text]));
+  // 고칠 칸으로 간다. 좁은 화면이면 입력 화면으로 바꾸고, 접힌 곳에 있으면 펼친다
+  const goToField = key => {
+    flushSync(() => setMobileView("inputs"));
+    const field = document.querySelector(`#inputs-panel [data-field-key="${key}"]`), folded = field?.closest("details");
+    if (!field) return;
+    if (folded) folded.open = true;
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: "center" });
+  };
   const resetFields = fields => {
     const patch = Object.fromEntries(fields.map(k=>[k,k === "projectionStress" ? false : KR_DEFAULTS[k]]));
     setInputPatch(patch, { source: "default" });
@@ -354,7 +366,7 @@ function App() {
                     aria-current={s.id === activeId ? "true" : undefined}
                     className={`flex items-center gap-1.5 pr-1 text-sm text-slate-900 ${s.id === activeId ? "font-semibold" : ""}`}
                   ><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} /><span className="truncate max-w-[7.5rem] sm:max-w-[12rem]">{s.name}</span></button>
-                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap num" data-plan-status><span className="sr-only">성공확률 </span>{rateOf(s) === undefined ? "계산 중" : rateOf(s) === null ? "모름" : `${rateOf(s)}%`}</span>}
+                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap num" data-plan-status>{rateOf(s) === "fix" ? "입력 확인" : <><span className="sr-only">성공확률 </span>{rateOf(s) === undefined ? "계산 중" : rateOf(s) === null ? "모름" : `${rateOf(s)}%`}</>}</span>}
                   {scenarios.length > 1 && (
                     <button onClick={() => removeScenario(s.id)} className="w-8 text-base text-slate-600 hover:text-red-700" aria-label={`${s.name} 시나리오 삭제`}>×</button>
                   )}
@@ -397,18 +409,6 @@ function App() {
         >
           {upgradePlans && <UpgradeNotice plans={upgradePlans} onClose={closeUpgrade} />}
 
-          {/* C9: 검증 경고 배너 */}
-          {validationWarnings.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-1" role="alert" aria-live="polite">
-              {validationWarnings.map(w => (
-                <div key={w.key} className={`flex items-start gap-2 text-[13px] ${w.level === "error" ? "text-red-700" : "text-amber-800"}`}>
-                  <span className="shrink-0 font-bold">{w.level === "error" ? "⚠" : "!"}</span>
-                  <span>{w.msg}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
           {/* C9: 디버그 배너 */}
           {debugMode && (
             <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-[13px] text-violet-800 font-mono space-y-0.5">
@@ -421,14 +421,19 @@ function App() {
             </div>
           )}
 
-          <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} onApplyLife90={() => applyLifespan(90)} />
+          {blocked ? <FixInput problems={stops} onFix={goToField} /> : <>
+            <InputDoubts problems={problems} onFix={goToField} />
+            <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} doubtful={problems.some(p => p.kind === "doubt")} onApplyLife90={() => applyLifespan(90)} />
+          </>}
           {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={setActiveId} />}
-          {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
-          <Adjustments input={i} insights={insights} targets={targets} failed={!!analysis.error} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
-          <Rework input={i} rework={rework} failed={!!analysis.error || (!mcStale && !!mcState?.reworkFailed)} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
-          <AssetChart scenarios={scenarios} bandsById={bandsById} active={active} isMobile={isMobile} />
-          <AgeTable input={i} result={activeResult} />
-          <ResultDetails input={i} band={activeBand} mc={mcResult} targets={targets} isMobile={isMobile} />
+          {!blocked && <>
+            {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
+            <Adjustments input={i} insights={insights} targets={targets} failed={!!analysis.error} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
+            <Rework input={i} rework={rework} failed={!!analysis.error || (!mcStale && !!mcState?.reworkFailed)} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
+            <AssetChart scenarios={usable} bandsById={bandsById} active={active} isMobile={isMobile} />
+            <AgeTable input={i} result={activeResult} />
+            <ResultDetails input={i} band={activeBand} mc={mcResult} targets={targets} isMobile={isMobile} />
+          </>}
 
           <footer className="text-[13px] text-slate-600 pb-8 leading-relaxed space-y-2">
             <p>
@@ -466,7 +471,10 @@ function App() {
         {isStacked && (
           <div className="pointer-events-auto bg-white border-t border-slate-200 px-4 pt-1.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar
             style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-            {mobileView === "inputs" && (
+            {mobileView === "inputs" && blocked && (
+              <button type="button" onClick={() => goToField(stops[0].field)} className="block w-full pb-1.5 text-sm font-semibold text-slate-900 underline underline-offset-4">입력을 먼저 고쳐 주세요</button>
+            )}
+            {mobileView === "inputs" && !blocked && (
               <p className={`pb-1.5 text-center text-sm text-slate-700 ${mcStale ? "opacity-60" : ""}`}>
                 <b className="text-slate-900">{statusText(activeResult)}</b> · {mcResult ? <>성공확률 <span className="num">{mcResult.successRate}%</span> ({livingStandard(i, activeResult)?.level === "below" ? "최소 생활비 미만" : mcVerdict(mcResult.successRate).text})</> : "성공확률 계산 중…"}
               </p>

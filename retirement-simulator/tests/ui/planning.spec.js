@@ -214,6 +214,26 @@ test('a plan that ends too early opens the folded setting that has to change',as
  await expect(life).toBeVisible();await expect(section(page,'나와 가족').getByRole('alert')).toContainText('계획 수명');
 });
 
+test('numbers that contradict each other give no result and lead to the field to change',async({page})=>{
+ await seed(page,{retireAge:75,selfLifeExpectancy:70},{});
+ const box=page.getByRole('region',{name:'결론'}),life=page.locator('[data-field-key="selfLifeExpectancy"]'),panel=page.locator('#results-panel');
+ await expect(box.locator('[data-headline]')).toContainText('입력을 먼저 고쳐 주세요');await expect(box).toContainText('퇴직 나이(75세)보다 많아야 합니다');
+ for(const name of ['조정해 보기','자산 그래프','연령대별 월 수입·지출'])await expect(panel.getByRole('region',{name})).toHaveCount(0);
+ await expect(panel.locator('[data-success-rate],.bg-emerald-50')).toHaveCount(0);await expect(page.locator('[data-plan-status]')).toHaveText(['입력 확인',/\d+%$/]);
+ await expect(page.getByRole('list',{name:'계획 비교'}).getByRole('listitem').first()).toContainText('입력을 고쳐야 결과가 나옵니다');
+ await box.getByRole('button',{name:'계획 수명 고치기'}).click();await expect(life).toBeFocused();await expect(life).toBeInViewport({ratio:1});
+ const bar=page.locator('[data-bottom-bar]');if(await bar.count())await expect(bar.getByRole('button',{name:'입력을 먼저 고쳐 주세요'})).toBeVisible();
+ await life.fill('90');await life.press('Enter');await resultsPanel(page);await expect(box.locator('[data-success-rate]')).toHaveText(/^\d+%$/);
+});
+test('a loan nobody repays is never shown as fine and leads to the payment',async({page})=>{
+ await seed(page,{retireAge:65,monthlyMortgagePayment:0},{retireAge:65});
+ const box=page.getByRole('region',{name:'결론'}),check=page.getByRole('list',{name:'확인할 입력'}),pay=page.locator('[data-field-key="monthlyMortgagePayment"]');
+ await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);await expect(box).not.toHaveClass(/emerald/);await expect(check).toContainText('실제보다 좋게');
+ await expect(page.getByRole('list',{name:'계획 비교'}).getByRole('listitem').first()).toContainText('입력 확인 필요');
+ await check.getByRole('button',{name:'매달 갚는 돈 고치기'}).click();await expect(pay).toBeFocused();await expect(section(page,'집과 대출').getByRole('alert')).toContainText('0원');
+ await pay.fill('80');await pay.press('Enter');await resultsPanel(page);await expect(check).toHaveCount(0);await expect(box).toHaveClass(/bg-emerald-50/);
+});
+
 test('the setup asks for the living cost before retirement and shows what the answers lead to',async({page})=>{
  await page.goto('/retirement-simulator/');const dialog=await openWizard(page),next=dialog.getByRole('button',{name:'다음',exact:true});
  await expect(dialog.getByText('1/3 · 나와 가족')).toBeVisible();await next.click();

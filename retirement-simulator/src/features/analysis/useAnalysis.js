@@ -3,7 +3,8 @@ import {createLRU,simulationKey} from '../../model/cache.js';
 import {runMonteCarlo} from '../../model/monteCarlo.js';
 import {rememberRate} from './usePlanRates.js';
 const cache=createLRU(12);
-export function useAnalysis(input) {
+// enabled가 아니면 계산하지 않는다 (앞뒤가 안 맞는 입력)
+export function useAnalysis(input,enabled=true) {
  const key=simulationKey(input);
  const [state,setState]=useState(null),[error,setError]=useState(null),[retry,setRetry]=useState(0);
  const sequence=useRef(0);
@@ -11,6 +12,7 @@ export function useAnalysis(input) {
   const requestId=++sequence.current;
   let worker,cancelled=false;
   setError(null);
+  if(!enabled)return;
   const cached=cache.get(key);
   if(cached){setState(cached);if(cached.rework)return;}
   let latest=cached;
@@ -36,6 +38,6 @@ export function useAnalysis(input) {
    }catch{if(!cancelled)setError('분석 Worker를 시작하지 못했습니다. 다시 계산해주세요.');}
   },300);
   return ()=>{cancelled=true;clearTimeout(timer);worker?.terminate();};
- },[key,retry]);
+ },[key,retry,enabled]);
  return {state,error,stale:!!state&&state.key!==key,retry:()=>setRetry(n=>n+1)};
 }
