@@ -3,6 +3,7 @@ import { calculateScenario } from '../model/cashflow.js';
 import { runMonteCarlo } from '../model/monteCarlo.js';
 import { normalizeInput } from '../state/migration.js';
 import { buildCandidates } from './candidates.js';
+import { livingStandard } from './livingStandard.js';
 import { shortYears } from './shortfall.js';
 // Same number of runs as the main result, so a suggestion shows the rate its comparison plan will have.
 export const INSIGHT_MC_RUNS=ASSUMPTIONS.monteCarlo.runs;
@@ -11,9 +12,14 @@ const final=r=>r.yearlyAssetFlow.at(-1)?.financialAssets??0;
 export function findInsights(input,baseSuccessRate) {
  const mode=baseSuccessRate>=90?'relax':'improve';
  const baseDet=calculateScenario(input);
+ const poor=livingStandard(input,baseDet)?.level==='below';
  const detCandidates=buildCandidates(input,mode).map(c=>{
   const patched=normalizeInput({...input,...c.patch}),det=calculateScenario(patched);
-  return {...c,det,score:(det.readinessRatio-baseDet.readinessRatio)*10000+Math.max(-1000000,Math.min(1000000,final(det)-final(baseDet)))-c.burden*100};
+  return {...c,det,score:(det.readinessRatio-baseDet.readinessRatio)*10000+Math.max(-1000000,Math.min(1000000,final(det)-final(baseDet)))-c.burden*100,patched};
+ }).filter(c=>{
+  // Lasting longer by living below the least people need is no improvement, and a plan already there has no room to stop work sooner.
+  if(mode==='relax')return !(poor&&c.group==='retirement');
+  return c.group!=='spending'||livingStandard(c.patched,c.det)?.level!=='below';
  });
  // Shortlist across adjustment types so expensive MC work stays bounded.
  const groups=new Map();

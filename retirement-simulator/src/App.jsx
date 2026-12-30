@@ -8,6 +8,7 @@ import { ASSUMPTIONS } from "./model/assumptions.js";
 import { KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { npYearsFor } from "./model/pension.js";
 import { mcVerdict, statusText } from "./insights/conclusion.js";
+import { livingStandard } from "./insights/livingStandard.js";
 import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { InputPanel } from "./features/inputs/InputPanel.jsx";
@@ -443,7 +444,7 @@ function App() {
           style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
           {mobileView === "inputs" && (
             <p className={`pb-1.5 text-center text-sm text-slate-700 ${mcStale ? "opacity-60" : ""}`}>
-              <b className="text-slate-900">{statusText(activeResult)}</b> · {mcResult ? <>성공확률 <span className="num">{mcResult.successRate}%</span> ({mcVerdict(mcResult.successRate).text})</> : "성공확률 계산 중…"}
+              <b className="text-slate-900">{statusText(activeResult)}</b> · {mcResult ? <>성공확률 <span className="num">{mcResult.successRate}%</span> ({livingStandard(i, activeResult)?.level === "below" ? "최소 생활비 미만" : mcVerdict(mcResult.successRate).text})</> : "성공확률 계산 중…"}
             </p>
           )}
           <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 max-w-md mx-auto" role="tablist" aria-label="화면 전환" onKeyDown={moveTab}>

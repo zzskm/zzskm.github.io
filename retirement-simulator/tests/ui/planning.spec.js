@@ -320,8 +320,8 @@ test('the first result fits its size goals and keeps comparison buttons in two p
  const names=await page.getByRole('button').evaluateAll(els=>els.filter(e=>e.getClientRects().length).map(e=>(e.getAttribute('aria-label')??e.textContent).trim()));
  expect(names.filter(n=>/비교|시나리오 추가/.test(n)).length).toBeLessThanOrEqual(5);
  const screens=await page.evaluate(()=>document.documentElement.scrollHeight/(innerWidth<640?844:900));
- // The goals are 2 and 3 screens plus the card about working after retirement. Fonts differ between machines, so allow a tenth more here.
- if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((info.project.name==='mobile'?3.4:2.3)*1.1);
+ // The goals are 2 and 3 screens plus the card about working after retirement and the living standard. Fonts differ between machines, so allow a tenth more here.
+ if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((info.project.name==='mobile'?3.5:2.3)*1.1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
 test('the age table shows income, spending and their difference for each stretch',async({page})=>{
@@ -348,6 +348,15 @@ test('money running out is marked below zero in the asset chart, and only then',
  await expect(graph.getByText('0 아래 = 돈이 모자람')).toBeVisible();await expect(graph.locator('.asset-short path').first()).toHaveAttribute('stroke','url(#short-p0)');
  const area=graph.locator('.recharts-reference-area-rect[fill="#dc2626"]');await expect(area).toHaveCount(1);expect((await area.boundingBox()).height).toBeGreaterThan(10);
  await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(graph.locator('.asset-short')).toHaveCount(0);
+});
+test('a plan that lasts by living below the least people need is not shown as fine',async({page})=>{
+ await seed(page,{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000},{retirementLivingCost:260,bridgeLivingCost:260,savingsBalance:200000});
+ const box=page.getByRole('region',{name:'결론'}),level=box.locator('[data-living-standard]');
+ await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);
+ await expect(level).toHaveAttribute('data-living-standard','below');await expect(level).toContainText(/부부 최소 217만원보다 \d+만원 적습니다/);
+ await expect(box.locator('[data-headline]')).toContainText('생활비는 최소보다 적음');await expect(box).toHaveClass(/bg-amber-50/);await expect(box).toContainText('버티지만 생활이 빠듯함');await expect(box).not.toContainText('여유 있는 편');
+ await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();
+ await expect(level).toHaveAttribute('data-living-standard','comfortable');await expect(box).toHaveClass(/bg-emerald-50/);
 });
 test('the comparison menu closes with Escape, stops at four plans and can undo a group',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);

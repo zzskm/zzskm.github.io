@@ -1,6 +1,7 @@
 import { calculateScenario } from '../model/cashflow.js';
 import { homePlan, isAlreadyRetired, movesToRent } from '../model/effectiveInput.js';
 import { fmt만원 } from '../utils/formatting.js';
+import { livingStandard } from './livingStandard.js';
 import { shortfallKind, shortfallRanges, shortfallSentences, shortYears } from './shortfall.js';
 
 // How much is missing per month in retirement: the smallest cut in the monthly living cost after
@@ -45,8 +46,9 @@ export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
  const moved=move?[`${move.age}세에 돈이 바닥나 ${move.label==='집 팔고 월세로 이사'?'집을 팔고':'전세를 빼고'} 월세로 옮긴 결과입니다.`]:[];
  if(kind==='none'){
   const left=result.yearlyAssetFlow.at(-1)?.financialAssets??0;
-  return {kind,gap:0,tone:null,
-   headline:shock?`시장 충격이 와도 ${result.simEndAge}세까지 버팁니다`:`수익률이 일정하면 ${result.simEndAge}세까지 버팁니다`,
+  const poor=livingStandard(input,result)?.level==='below';
+  return {kind,gap:0,tone:poor?'amber':null,
+   headline:(shock?`시장 충격이 와도 ${result.simEndAge}세까지 버팁니다`:`수익률이 일정하면 ${result.simEndAge}세까지 버팁니다`)+(poor?' · 생활비는 최소보다 적음':''),
    details:[`${result.simEndAge}세에 금융자산 ${fmt만원(left)}이 남습니다(오늘 돈 기준).`,...moved]};
  }
  const until=kind!=='lasting'?`${shortfallRanges(result)}에 돈이 모자랍니다`
@@ -55,7 +57,11 @@ export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
  const details=[...shortfallSentences(result),...moved];
  if(early)details.push('퇴직한 뒤의 생활비를 줄여도 해결되지 않습니다. 지금의 지출과 저축을 먼저 조정해 주세요.');
  else if(gap===null)details.push('생활비를 줄이는 것만으로는 해결되지 않습니다. 주거비·대출·의료비까지 함께 살펴봐야 합니다.');
- else details.push(`${retired?'지금부터':'퇴직 후'} 생활비를 매달 ${gap.toLocaleString()}만원 줄이면 수익률이 일정할 때 부족이 없어집니다.`);
+ else {
+  const cut={...input,bridgeLivingCost:Math.max(0,input.bridgeLivingCost-gap),retirementLivingCost:Math.max(0,input.retirementLivingCost-gap)};
+  const poor=livingStandard(cut,calculateScenario(cut))?.level==='below';
+  details.push(`${retired?'지금부터':'퇴직 후'} 생활비를 매달 ${gap.toLocaleString()}만원 줄이면 수익률이 일정할 때 부족이 없어집니다.${poor?' 다만 그러면 최소 생활비보다 적게 쓰게 됩니다.':''}`);
+ }
  return {kind,gap,tone:shortYears(result)>5?'red':'amber',headline:[(shock?'시장 충격이 오면 ':'')+until,missing].filter(Boolean).join(' · '),details};
 }
 

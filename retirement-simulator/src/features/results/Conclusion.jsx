@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { buildConclusion, chanceScope, chanceSentence, mcVerdict } from "../../insights/conclusion.js";
+import { livingStandard, livingStandardText } from "../../insights/livingStandard.js";
 import { TERMS } from "../../insights/terms.js";
 import { Help } from "../../components/Help.jsx";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
@@ -11,6 +12,7 @@ const RANK = ["emerald", "amber", "red"];
 // 결론은 하나다. 성공확률은 바로 아래에서 그 결론이 얼마나 흔들리는지 보여준다
 export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
   const c = useMemo(() => buildConclusion(input, result), [input, result]);
+  const living = useMemo(() => { const s = livingStandard(input, result); return s && { level: s.level, ...livingStandardText(s) }; }, [input, result]);
   const chance = mc ? mcVerdict(mc.successRate) : null;
   // 색은 두 값 가운데 더 나쁜 쪽을 따른다
   const tone = [c.tone, chance?.tone].filter(Boolean).sort((a, b) => RANK.indexOf(b) - RANK.indexOf(a))[0] ?? "slate";
@@ -22,11 +24,17 @@ export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
       <p className="mt-1 text-sm text-slate-800">{c.details.join(" ")}{c.gap > 0 && <> <Help term="매달 부족액">{TERMS.gap}</Help></>}</p>
       <div className="mt-3 pt-3 border-t border-slate-300/60 min-h-[3.75rem]" role="status">
         {mc ? <>
-          <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {chance.text} <Help term="성공확률">{TERMS.chance}</Help></p>
+          <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {living?.level === "below" && chance.tone === "emerald" ? "버티지만 생활이 빠듯함" : chance.text} <Help term="성공확률">{TERMS.chance}</Help></p>
           <p className="text-sm text-slate-700">{chanceSentence(result, mc)}</p>
           <p className="text-[13px] text-slate-600" data-chance-scope>{chanceScope(input)}</p>
         </> : <p className="text-sm text-slate-600">성공확률 계산 중…</p>}
       </div>
+      {living && (
+        <div className="mt-2 pt-2 border-t border-slate-300/60" data-living-standard={living.level}>
+          <p className="text-base font-semibold text-slate-900">노후 생활 수준 · {living.title} <Help term="노후 생활 수준">{TERMS.living}</Help></p>
+          <p className="text-sm text-slate-700">{living.sentence}</p>
+        </div>
+      )}
       {input.projectionStress === true && (
         <p className="mt-2 text-sm text-slate-800">모든 결과에 시장 충격 {STRESS_PRESETS[input.stressTest]?.label ?? "없음"}을 반영했습니다.</p>
       )}

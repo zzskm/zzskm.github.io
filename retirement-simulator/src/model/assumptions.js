@@ -63,6 +63,10 @@ const ASSUMPTIONS = {
     // 부부 중 한 사람만 남았을 때의 생활비 비율. 가구원 수 제곱근 1/√2 = 0.71,
     // 가계동향조사 1인/2인 소비 0.65, 노후 적정생활비 개인/부부 0.66(국민노후보장패널 10차 부가조사, 2024)보다 조금 넉넉하다
     survivorSpendingRatio: 0.7,
+    // 만원/월 — 50세 이상이 생각하는 노후의 최소·적정 생활비. 결과와 비교만 하고 계산에는 쓰지 않는다. 공식 빈곤선이 아니다
+    //  국민연금연구원 국민노후보장패널 10차 부가조사 (2024년 조사, 2025.12.31 발표). 2024년 금액 그대로이며 물가로 올리지 않았다
+    //  https://www.nongmin.com/article/20260102500494
+    livingStandard: { couple: { least: 216.6, comfortable: 298.1 }, single: { least: 139.2, comfortable: 197.6 } },
     childMonthlyCosts: [
       { minAge: 0, maxAge: 6, amount: 50 },    // 만원/월
       { minAge: 7, maxAge: 18, amount: 80 },
