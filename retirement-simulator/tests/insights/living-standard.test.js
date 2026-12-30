@@ -25,8 +25,10 @@ test('rent, loans and care do not make a plan look better off',()=>{
  assert.deepEqual(levelOf(base),levelOf({...base,monthlyMortgagePayment:300,mortgageBalance:60000}));
 });
 test('lasting on too little is said in the headline and in the sentence',()=>{
- const input=plan({...costs(100),savingsBalance:50000}),r=calculateScenario(input),c=buildConclusion(input,r);
- assert.equal(r.depletionAge,null);assert.match(c.headline,/생활비는 최소보다 적음$/);assert.equal(c.tone,'amber');
+ const input=plan({...costs(100),savingsBalance:50000}),r=calculateScenario(input);
+ assert.equal(r.depletionAge,null);
+ for(const rate of [null,90,100]){const c=buildConclusion(input,r,rate);assert.match(c.headline,/버티지만 생활비가 최소 생활비보다 적습니다$/);assert.equal(c.tone,'amber');}
+ assert.equal(buildConclusion(input,r,50).tone,'red');
  assert.match(livingStandardText(livingStandard(input,r)).sentence,/부부 최소 217만원보다 [\d,]+만원 적습니다/);
 });
 test('suggestions never cut spending below the least, nor offer to stop work sooner from there',()=>{

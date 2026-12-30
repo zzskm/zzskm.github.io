@@ -7,15 +7,14 @@ import { STRESS_PRESETS } from "../../model/scenarios.js";
 
 const BOX = { emerald: "bg-emerald-50 border-emerald-200", amber: "bg-amber-50 border-amber-200", red: "bg-red-50 border-red-200", slate: "bg-white border-slate-200" };
 const ICON = { emerald: "✓", amber: "!", red: "⚠", slate: "" };
-const RANK = ["emerald", "amber", "red"];
 
-// 결론은 하나다. 성공확률은 바로 아래에서 그 결론이 얼마나 흔들리는지 보여준다
+// 결론은 하나다. 제목과 색은 buildConclusion이 함께 정한다. 성공확률은 바로 아래에서 그 결론이 얼마나 흔들리는지 보여준다
 export function Conclusion({ input, result, mc, stale, onApplyLife90 }) {
-  const c = useMemo(() => buildConclusion(input, result), [input, result]);
+  const rate = mc?.successRate ?? null;
+  const c = useMemo(() => buildConclusion(input, result, rate), [input, result, rate]);
   const living = useMemo(() => { const s = livingStandard(input, result); return s && { level: s.level, ...livingStandardText(s) }; }, [input, result]);
   const chance = mc ? mcVerdict(mc.successRate) : null;
-  // 색은 두 값 가운데 더 나쁜 쪽을 따른다
-  const tone = [c.tone, chance?.tone].filter(Boolean).sort((a, b) => RANK.indexOf(b) - RANK.indexOf(a))[0] ?? "slate";
+  const tone = c.tone ?? "slate";
   return (
     <section aria-label="결론" aria-busy={stale} className={`rounded-xl border p-4 ${BOX[tone]}`}>
       <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline>

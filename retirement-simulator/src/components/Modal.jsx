@@ -65,7 +65,8 @@ function AssumptionsModal({ onClose }) {
           <div>
             <H3>결과를 읽는 방법</H3>
             <dl>
-                <Row label="버티는 나이" value="수익률 고정" note="입력한 수익률이 매년 같다고 볼 때 금융자산이 마이너스가 되지 않는 마지막 나이입니다. 집은 집 축소나 주택연금을 골랐을 때만 씁니다." />
+                <Row label="결론 제목" value="성공확률과 함께" note="수익률이 일정해도 모자라면 처음 모자라는 나이를 말합니다. 모자라지 않으면 성공확률에 따라 버틸 가능성이 높은지(90% 이상), 여유가 적은지(75~89%), 모자랄 위험이 큰지(75% 미만)를 말합니다. 상자 색도 같은 기준입니다." />
+                <Row label="몇 세부터 부족" value="수익률 고정" note="입력한 수익률이 매년 같다고 볼 때 금융자산이 처음 마이너스가 되는 나이입니다. 집은 집 축소나 주택연금을 골랐을 때만 씁니다." />
                 <Row label="매달 부족액" value="줄여야 할 생활비" note="퇴직 후 월 생활비를 이만큼 줄이면 부족한 해가 하나도 없어지는 가장 작은 금액입니다(1만원 단위). 연금 받기 전과 받는 동안의 생활비를 똑같이 줄여 다시 계산해 찾습니다. 이미 은퇴했으면 지금부터 줄이는 금액입니다. 퇴직 전에 이미 부족하거나 생활비를 0으로 해도 부족하면 금액을 표시하지 않습니다." />
                 <Row label="성공확률" value={`${a.monteCarlo.runs.toLocaleString()}회 모의`} note="수익률이 해마다 오르내릴 때 끝까지 한 해도 부족하지 않은 비율입니다. 그래서 수익률이 일정하면 부족이 없는 계획도 100%가 아닐 수 있습니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정하고, 집은 집 축소나 주택연금을 골랐을 때만 씁니다." />
                 <Row label="노후 생활 수준" value={`부부 최소 ${Math.round(a.lifeCycle.livingStandard.couple.least)}만 · 적정 ${Math.round(a.lifeCycle.livingStandard.couple.comfortable)}만원`} note={`혼자면 최소 ${Math.round(a.lifeCycle.livingStandard.single.least)}만원, 적정 ${Math.round(a.lifeCycle.livingStandard.single.comfortable)}만원입니다. 50세 이상에게 물은 노후 생활비이고(국민연금연구원, 2024년 조사) 공식 빈곤선은 아닙니다. 퇴직 후 생활비, 관리비, 의료비, 건강보험료를 더해 가장 빠듯한 해와 비교합니다. 월세, 대출, 자녀, 간병에 쓰는 돈은 뺍니다.`} />

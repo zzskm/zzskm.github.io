@@ -96,7 +96,7 @@ test('the shock comparison creates a plan whose primary result applies the shock
  await page.getByRole('list',{name:'계획 비교'}).getByRole('button',{name:/중간 충격/}).click();
  expect((await stored(page)).scenarios[0].input.projectionStress).not.toBe(true);
  const input=normalizeInput({...KR_DEFAULTS,projectionStress:true,stressTest:'severe'}),expected=runScenarioBand(input).mid,mc=runMonteCarlo(input);
- await expect(page.locator('[data-headline]')).toContainText(buildConclusion(input,expected).headline);
+ await expect(page.locator('[data-headline]')).toContainText(buildConclusion(input,expected,mc.successRate).headline);
  await expect(page.locator('[data-success-rate]')).toHaveText(`${mc.successRate}%`);
  const included=page.getByText(/모든 결과에 시장 충격 중간.*반영했습니다/);await expect(included).toBeVisible();await page.reload();await expect(included).toBeVisible();
 });
@@ -304,6 +304,14 @@ test('the loan area stays at zero after the loan ends',async({page})=>{
   return zero!==null&&Math.min(...ys)>=zero-0.5;
  }).toBe(true);
 });
+test('the headline says what the colour says: at risk, little room, likely to last',async({page})=>{
+ await seed(page,{},{retireAge:62},{retireAge:65});
+ const box=page.getByRole('region',{name:'결론'}),headline=box.locator('[data-headline]');
+ for(const [n,words,colour] of [[0,'돈이 모자랄 위험이 큽니다',/bg-red-50/],[1,'여유가 적습니다',/bg-amber-50/],[2,'버틸 가능성이 높습니다',/bg-emerald-50/]]){
+  await page.locator('.scenario-tab').nth(n).getByRole('button').first().click();
+  await expect(headline).toContainText(words);await expect(box).toHaveClass(colour);
+ }
+});
 test('every tab says when its plan falls short, so plans can be compared without a score',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
  await expect(page.locator('[data-plan-status]')).toHaveCount(0);
@@ -354,7 +362,7 @@ test('a plan that lasts by living below the least people need is not shown as fi
  const box=page.getByRole('region',{name:'결론'}),level=box.locator('[data-living-standard]');
  await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);
  await expect(level).toHaveAttribute('data-living-standard','below');await expect(level).toContainText(/부부 최소 217만원보다 \d+만원 적습니다/);
- await expect(box.locator('[data-headline]')).toContainText('생활비는 최소보다 적음');await expect(box).toHaveClass(/bg-amber-50/);await expect(box).toContainText('버티지만 생활이 빠듯함');await expect(box).not.toContainText('여유 있는 편');
+ await expect(box.locator('[data-headline]')).toContainText('생활비가 최소 생활비보다 적습니다');await expect(box).toHaveClass(/bg-amber-50/);await expect(box).toContainText('버티지만 생활이 빠듯함');await expect(box).not.toContainText('여유 있는 편');
  await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();
  await expect(level).toHaveAttribute('data-living-standard','comfortable');await expect(box).toHaveClass(/bg-emerald-50/);
 });
@@ -499,7 +507,7 @@ test('phones find the assumptions in the more menu',async({page})=>{
 });
 
 async function seed(page,...patches){
- await page.addInitScript(inputs=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:inputs.map((input,n)=>({id:`p${n}`,name:`계획 ${n}`,color:['#2563eb','#ea580c'][n],input})),activeId:'p0'}));}},patches.map(patch=>({...KR_DEFAULTS,...patch})));
+ await page.addInitScript(inputs=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:inputs.map((input,n)=>({id:`p${n}`,name:`계획 ${n}`,color:['#2563eb','#ea580c','#059669','#86198f'][n],input})),activeId:'p0'}));}},patches.map(patch=>({...KR_DEFAULTS,...patch})));
  await page.goto('/retirement-simulator/');
 }
 test('an amount in the work card makes a plan with exactly the rate it shows',async({page})=>{

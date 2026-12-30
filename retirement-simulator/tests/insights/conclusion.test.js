@@ -16,19 +16,29 @@ const once={retireAge:53,housePrice:60000,downsizeEnabled:true,downsizeAge:65,do
 const retired={currentAge:62,retireAge:58,spouseEnabled:false,children:[]};
 const cutBy=(input,n)=>calculateScenario({...input,bridgeLivingCost:Math.max(0,input.bridgeLivingCost-n),retirementLivingCost:Math.max(0,input.retirementLivingCost-n)});
 
-test('nothing missing: the headline states its condition instead of promising',()=>{
+test('nothing missing at a fixed return: the headline and the colour both follow the success rate',()=>{
+ const input=plan({}),r=calculateScenario(input),end=r.simEndAge,at=rate=>buildConclusion(input,r,rate);
+ assert.equal(r.depletionAge,null);assert.equal(at(57).gap,0);assert.equal(statusText(r),'부족 없음');
+ for(const [rates,tone,headline] of [
+  [[0,57,74],'red',`${end}세 전에 돈이 모자랄 위험이 큽니다`],
+  [[75,89],'amber',`${end}세까지 버틸 수 있지만 여유가 적습니다`],
+  [[90,100],'emerald',`${end}세까지 버틸 가능성이 높습니다`],
+ ])for(const rate of rates)assert.deepEqual([at(rate).tone,at(rate).headline],[tone,headline]);
+});
+test('without a success rate nothing looks fine: the headline names its condition and has no colour',()=>{
  const input=plan({}),r=calculateScenario(input),c=conclude(input);
- assert.equal(r.depletionAge,null);
- assert.equal(c.headline,`수익률이 일정하면 ${r.simEndAge}세까지 버팁니다`);
- assert.equal(c.gap,0);assert.doesNotMatch(c.headline,/부족/);assert.equal(statusText(r),'부족 없음');
+ assert.equal(c.headline,`수익률이 일정하면 ${r.simEndAge}세까지 버팁니다`);assert.equal(c.tone,null);
  const mc=runMonteCarlo(input);assert.ok(mc.successRate<100);
  assert.match(chanceSentence(r,mc),new RegExp(`100번 중 ${mc.successRate}번꼴로 끝까지 버텼습니다\\. 보장이 아닙니다`));
 });
-test('runs out for good: the last good age and the monthly amount',()=>{
+test('runs out for good: the first short age and the monthly amount',()=>{
  const input=plan(rent),r=calculateScenario(input),c=conclude(input);
  assert.equal(c.kind,'lasting');
- assert.equal(c.headline,`${r.depletionAge-1}세까지 버팁니다 · 노후에 매달 약 ${c.gap}만원 부족`);
+ assert.equal(c.headline,`${r.depletionAge}세부터 돈이 모자랍니다 · 노후에 매달 약 ${c.gap}만원 부족`);
  assert.equal(statusText(r),`${r.depletionAge}세부터 부족`);
+ // However good the odds, a plan that runs short at a fixed return is never green, and bad odds make it red.
+ for(const rate of [null,40,80,100])assert.notEqual(buildConclusion(input,r,rate).tone,'emerald');
+ assert.equal(buildConclusion(input,r,40).tone,'red');
 });
 test('short for a while: the years are named and the plan is not called safe',()=>{
  const input=plan(once),r=calculateScenario(input),c=conclude(input);
@@ -38,11 +48,13 @@ test('short for a while: the years are named and the plan is not called safe',()
 });
 test('already retired: the amount counts from now',()=>{
  const c=conclude(plan(retired));
- assert.match(c.headline,/^62세까지 버팁니다 · 지금부터 매달 약 \d+만원 부족$/);assert.match(c.details.join(' '),/^63세부터 .*지금부터 생활비를/);
+ assert.match(c.headline,/^63세부터 돈이 모자랍니다 · 지금부터 매달 약 \d+만원 부족$/);assert.match(c.details.join(' '),/^63세부터 .*지금부터 생활비를/);
 });
 test('market shock: both outcomes say the shock is included',()=>{
- assert.match(conclude(plan({projectionStress:true})).headline,/^시장 충격이 오면 \d+세까지 버팁니다 · 노후에 매달 약 \d+만원 부족$/);
- assert.match(conclude(plan({projectionStress:true,homePensionEnabled:true,retireAge:65})).headline,/^시장 충격이 와도 \d+세까지 버팁니다$/);
+ assert.match(conclude(plan({projectionStress:true})).headline,/^시장 충격이 오면 \d+세부터 돈이 모자랍니다 · 노후에 매달 약 \d+만원 부족$/);
+ const holds=plan({projectionStress:true,homePensionEnabled:true,retireAge:65}),at=rate=>buildConclusion(holds,calculateScenario(holds),rate).headline;
+ assert.match(at(null),/^시장 충격이 와도 \d+세까지 버팁니다$/);
+ assert.match(at(95),/^시장 충격이 와도 \d+세까지 버틸 가능성이 높습니다$/);assert.match(at(60),/^시장 충격이 오면 \d+세 전에 돈이 모자랄 위험이 큽니다$/);
  assert.match(conclude(plan({projectionStress:true,stressTest:'none'})).headline,/^수익률이 일정하면/);
 });
 test('money that runs out before retirement gets no monthly amount',()=>{

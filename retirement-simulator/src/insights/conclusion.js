@@ -37,22 +37,31 @@ export function statusText(result) {
  return kind==='lasting'?`${result.depletionAge}세부터 부족`:`${shortfallRanges(result)} 부족`;
 }
 
-// The single conclusion. It is about the fixed-return projection and always says so when nothing is missing;
-// `chance` explains how that relates to the success rate.
-export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
+const RANK=['emerald','amber','red'];
+const worse=(...tones)=>tones.filter(Boolean).sort((a,b)=>RANK.indexOf(b)-RANK.indexOf(a))[0]??null;
+
+// The single conclusion. Headline and colour are decided together here, so the words are never calmer than the box.
+// Without a success rate (not known yet, or it could not be calculated) nothing may look fine: the headline names
+// the fixed-return condition and the tone stays null.
+export function buildConclusion(input, result, successRate=null, gap=monthlyGap(input,result)) {
  const kind=shortfallKind(result),retired=isAlreadyRetired(input),shock=input.projectionStress===true&&input.stressTest!=='none';
+ const chance=successRate===null?null:mcVerdict(successRate).tone;
  const early=shortBeforeRetirement(input,result);
  const move=result.downsizeEvents.find(e=>e.toRent);
  const moved=move?[`${move.age}세에 돈이 바닥나 ${move.label==='집 팔고 월세로 이사'?'집을 팔고':'전세를 빼고'} 월세로 옮긴 결과입니다.`]:[];
  if(kind==='none'){
   const left=result.yearlyAssetFlow.at(-1)?.financialAssets??0;
-  const poor=livingStandard(input,result)?.level==='below';
-  return {kind,gap:0,tone:poor?'amber':null,
-   headline:(shock?`시장 충격이 와도 ${result.simEndAge}세까지 버팁니다`:`수익률이 일정하면 ${result.simEndAge}세까지 버팁니다`)+(poor?' · 생활비는 최소보다 적음':''),
+  const poor=livingStandard(input,result)?.level==='below',end=`${result.simEndAge}세`;
+  const when=shock?(chance==='red'?'시장 충격이 오면 ':'시장 충격이 와도 '):chance===null?'수익률이 일정하면 ':'';
+  const words=chance==='red'?`${end} 전에 돈이 모자랄 위험이 큽니다`
+   :chance==='amber'?`${end}까지 버틸 수 있지만 여유가 적습니다`
+   :poor?`${end}까지 버티지만 생활비가 최소 생활비보다 적습니다`
+   :chance===null?`${end}까지 버팁니다`:`${end}까지 버틸 가능성이 높습니다`;
+  return {kind,gap:0,tone:worse(chance,poor?'amber':null),headline:when+words,
    details:[`${result.simEndAge}세에 금융자산 ${fmt만원(left)}이 남습니다(오늘 돈 기준).`,...moved]};
  }
  const until=kind!=='lasting'?`${shortfallRanges(result)}에 돈이 모자랍니다`
-  :result.depletionAge<=input.currentAge?'올해부터 돈이 모자랍니다':`${result.depletionAge-1}세까지 버팁니다`;
+  :result.depletionAge<=input.currentAge?'올해부터 돈이 모자랍니다':`${result.depletionAge}세부터 돈이 모자랍니다`;
  const missing=early?'퇴직 전부터 부족':gap===null?null:`${retired?'지금부터':'노후에'} 매달 약 ${gap.toLocaleString()}만원 부족`;
  const details=[...shortfallSentences(result),...moved];
  if(early)details.push('퇴직한 뒤의 생활비를 줄여도 해결되지 않습니다. 지금의 지출과 저축을 먼저 조정해 주세요.');
@@ -62,7 +71,7 @@ export function buildConclusion(input, result, gap=monthlyGap(input,result)) {
   const poor=livingStandard(cut,calculateScenario(cut))?.level==='below';
   details.push(`${retired?'지금부터':'퇴직 후'} 생활비를 매달 ${gap.toLocaleString()}만원 줄이면 수익률이 일정할 때 부족이 없어집니다.${poor?' 다만 그러면 최소 생활비보다 적게 쓰게 됩니다.':''}`);
  }
- return {kind,gap,tone:shortYears(result)>5?'red':'amber',headline:[(shock?'시장 충격이 오면 ':'')+until,missing].filter(Boolean).join(' · '),details};
+ return {kind,gap,tone:worse(chance,shortYears(result)>5?'red':'amber'),headline:[(shock?'시장 충격이 오면 ':'')+until,missing].filter(Boolean).join(' · '),details};
 }
 
 // What the success rate leaves out, shown right next to it.

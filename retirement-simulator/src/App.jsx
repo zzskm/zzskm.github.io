@@ -423,7 +423,7 @@ function App() {
               <summary className="cursor-pointer select-none py-3 text-slate-700 underline decoration-dotted hover:text-slate-900">용어·계산 방식 자세히</summary>
               <div className="mt-2 space-y-1.5">
                 <p><b className="text-slate-800">성공확률</b>: {TERMS.chance}</p>
-                <p><b className="text-slate-800">몇 세까지 버팁니다</b>: 수익률이 매년 같다고 볼 때 금융자산이 마이너스가 되지 않는 마지막 나이입니다.</p>
+                <p><b className="text-slate-800">몇 세부터 부족</b>: 수익률이 매년 같다고 볼 때 금융자산이 처음 마이너스가 되는 나이입니다.</p>
                 <p><b className="text-slate-800">매달 부족액</b>: {TERMS.gap}</p>
                 <p><b className="text-slate-800">퇴직 후 대출 상환</b>: 필수 지출과 정기 원리금을 먼저 반영하고 잉여현금을 원금에 추가 상환합니다. 적극 상환은 2년 지출 예비자금 초과 예금만 사용합니다. 연 단위 근사이며 중도상환수수료와 실제 금리변동은 미반영합니다.</p>
                 <p><b className="text-slate-800">주거 전환</b>: 집 축소를 고르면 집을 줄인 뒤 금융자산이 바닥날 때 집을 팔고 보증금과 월세로 옮긴다고 봅니다. 그대로 살기에서는 집과 대출의 세부 설정에서 켰을 때만 옮깁니다. 실제 거주 계획과 다를 수 있습니다.</p>
