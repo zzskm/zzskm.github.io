@@ -58,7 +58,7 @@ export function buildConclusion(input, result, successRate=null, gap=monthlyGap(
    :poor?`${end}까지 버티지만 생활비가 최소 생활비보다 적습니다`
    :chance===null?`${end}까지 버팁니다`:`${end}까지 버틸 가능성이 높습니다`;
   return {kind,gap:0,tone:worse(chance,poor?'amber':null),headline:when+words,
-   details:[`${result.simEndAge}세에 금융자산 ${fmt만원(left)}이 남습니다(오늘 돈 기준).`,...moved]};
+   details:[`${chance===null?'':'수익률이 일정하면 '}${end}에 금융자산 ${fmt만원(left)}이 남습니다(오늘 돈 기준).`,...moved]};
  }
  const until=kind!=='lasting'?`${shortfallRanges(result)}에 돈이 모자랍니다`
   :result.depletionAge<=input.currentAge?'올해부터 돈이 모자랍니다':`${result.depletionAge}세부터 돈이 모자랍니다`;

@@ -23,7 +23,7 @@ test('nothing missing at a fixed return: the headline and the colour both follow
   [[0,57,74],'red',`${end}세 전에 돈이 모자랄 위험이 큽니다`],
   [[75,89],'amber',`${end}세까지 버틸 수 있지만 여유가 적습니다`],
   [[90,100],'emerald',`${end}세까지 버틸 가능성이 높습니다`],
- ])for(const rate of rates)assert.deepEqual([at(rate).tone,at(rate).headline],[tone,headline]);
+ ])for(const rate of rates){assert.deepEqual([at(rate).tone,at(rate).headline],[tone,headline]);assert.match(at(rate).details[0],/^수익률이 일정하면 \d+세에 금융자산 .+이 남습니다/);}
 });
 test('without a success rate nothing looks fine: the headline names its condition and has no colour',()=>{
  const input=plan({}),r=calculateScenario(input),c=conclude(input);
