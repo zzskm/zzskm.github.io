@@ -5,6 +5,13 @@
   html, body { background: #f8fafc; color: #0f172a; }
   /* Tab으로 옮겨 간 곳이 고정한 머리글과 아래 막대 뒤로 숨지 않게 한다 */
   html { scroll-padding: 7rem 0 7rem; }
+  /* 알림이 떠 있는 동안에는 더 내려 볼 수 있어, 맨 아래 단추나 Tab으로 옮겨 간 곳이 알림에 가리지 않는다 */
+  html:has([data-notice]) { scroll-padding-bottom: 12rem; }
+  html:has([data-notice]) main { padding-bottom: 13rem; }
+  @media (min-width: 1024px) {
+    html:has([data-notice]) { scroll-padding-bottom: 7rem; }
+    html:has([data-notice]) main { padding-bottom: 7rem; }
+  }
   body { font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; letter-spacing: -0.005em; }
   /* 누르는 자리는 44px, 그리는 선은 6px */
   input[type="range"] { -webkit-appearance: none; appearance: none; height: 44px; background: transparent; cursor: pointer; }

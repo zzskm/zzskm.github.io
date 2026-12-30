@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { KR_DEFAULTS } from '../../src/model/defaults.js';
 import { normalizeInput } from '../../src/state/migration.js';
-import { applyInputPatch } from '../../src/state/inputUpdates.js';
+import { applyInputPatch, lifespanPatch } from '../../src/state/inputUpdates.js';
+import { cannotCalculate } from '../../src/insights/inputProblems.js';
 import { SECTION_FIELDS } from '../../src/state/sections.js';
 test('field and section resets clear provenance and retain unrelated settings',()=>{
  const initial=normalizeInput({...KR_DEFAULTS,retireAge:62,savingsBalance:1234,investmentBalance:9000,_sources:{retireAge:'user',savingsBalance:'user',investmentBalance:'user',_sources:'user'}}),original=JSON.stringify(initial);
@@ -14,6 +15,14 @@ test('field and section resets clear provenance and retain unrelated settings',(
  for(const k of SECTION_FIELDS['가진 돈'])assert.equal(section._sources[k],undefined);
  assert.equal(section.retireAge,62);assert.equal(section._sources.retireAge,'user');assert.equal(section._sources._sources,undefined);assert.equal(JSON.stringify(initial),original);
  assert.equal(applyInputPatch(one,{retireAge:63})._sources.retireAge,'user');
+});
+test('a quick lifespan changes both people, but nobody who is already that old',()=>{
+ const plan=patch=>normalizeInput({...KR_DEFAULTS,...patch}),older=plan({currentAge:80,retireAge:60,selfLifeExpectancy:87,spouseCurrentAge:91,spouseLifeExpectancy:95});
+ assert.deepEqual(lifespanPatch(plan({}),90),{selfLifeExpectancy:90,spouseLifeExpectancy:90});assert.deepEqual(lifespanPatch(plan({spouseEnabled:false}),85),{selfLifeExpectancy:85});
+ assert.deepEqual(lifespanPatch(older,90),{selfLifeExpectancy:90});assert.deepEqual(lifespanPatch(plan({currentAge:86,retireAge:60}),85),{spouseLifeExpectancy:85});
+ for(const age of [85,90,95])assert.equal(cannotCalculate(applyInputPatch(older,lifespanPatch(older,age))),false);   // the result gave way to an error about a value nobody typed
+ // Checking a longer life makes no life shorter.
+ const input=plan({selfLifeExpectancy:85,spouseLifeExpectancy:95});assert.deepEqual(lifespanPatch(input,90,{extend:true}),{selfLifeExpectancy:90,spouseLifeExpectancy:95});
 });
 test('every setting belongs to exactly one input section, so section resets miss nothing',()=>{
  const listed=Object.values(SECTION_FIELDS).flat();

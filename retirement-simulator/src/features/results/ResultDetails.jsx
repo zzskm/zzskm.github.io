@@ -26,7 +26,7 @@ function Facts({ title, note, rows }) {
   );
 }
 
-function numberRows(input, result, mc) {
+function numberRows(input, result, mc, mcEndAge) {
   const retired = isAlreadyRetired(input), start = retirementStartAge(input), risk = analyzeRisk(input, result);
   return [
     [retired ? "현재 금융자산" : "퇴직 시 금융자산", fmt만원(result.totalAssetsAtRetirement), retired ? "집은 뺀 금액입니다" : `${input.retireAge}세, 집은 뺀 금액입니다`],
@@ -34,7 +34,7 @@ function numberRows(input, result, mc) {
     ["본인 국민연금", fmt월만원(result.selfNpMonthly), `${input.selfPensionStartAge}세부터${input.selfNpInputMode === "manual" ? "" : ` · 가입 ${npYearsFor(input)}년`}`],
     input.spouseEnabled && ["배우자 국민연금", fmt월만원(result.spouseNpMonthly), `배우자 ${input.spousePensionStartAge}세부터`],
     risk.worstAge !== null && ["적자가 가장 큰 해", `월 ${fmt그대로(risk.worstMonthly)}`, `${risk.worstAge}세`],
-    mc && [`${result.simEndAge}세 금융자산 범위`, `${fmt만원(mc.p10Final)} ~ ${fmt만원(mc.p90Final)}`, `나쁜 쪽·좋은 쪽 10%씩 뺀 범위 · 가운데 ${fmt만원(mc.p50Final)}${mc.p10Final < 0 ? " · 음수는 부족액" : ""}`],
+    mc && [`${mcEndAge}세 금융자산 범위`, `${fmt만원(mc.p10Final)} ~ ${fmt만원(mc.p90Final)}`, `나쁜 쪽·좋은 쪽 10%씩 뺀 범위 · 가운데 ${fmt만원(mc.p50Final)}${mc.p10Final < 0 ? " · 음수는 부족액" : ""}`],
   ];
 }
 
@@ -75,8 +75,8 @@ function notes(input, result) {
   return list;
 }
 
-// busy: mc와 targets가 앞선 입력의 값이다
-export function ResultDetails({ input, band, mc, targets, busy, isMobile }) {
+// busy: mc와 targets가 앞선 입력의 값이다. mcEndAge는 mc를 낸 입력의 끝 나이다
+export function ResultDetails({ input, band, mc, mcEndAge, targets, busy, isMobile }) {
   const [open, setOpen] = useState(false);
   const result = band.mid;
   return (
@@ -89,7 +89,7 @@ export function ResultDetails({ input, band, mc, targets, busy, isMobile }) {
       {open && (
         <div className="px-4 pb-4 space-y-6">
           <div className={`grid gap-6 md:grid-cols-2 ${busy && targets ? "opacity-60" : ""}`} aria-busy={busy}>
-            <Facts title="주요 숫자" rows={numberRows(input, result, mc)} />
+            <Facts title="주요 숫자" rows={numberRows(input, result, mc, mcEndAge)} />
             <div className="space-y-6">
               {targets ? <>
                 <Facts title="끝까지 버티는 조건" note="수익률이 일정할 때, 하나씩만 바꿔 찾은 값입니다." rows={conditionRows(input, result, targets)} />

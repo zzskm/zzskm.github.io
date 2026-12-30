@@ -4,7 +4,7 @@ import { STRESS_PRESETS } from '../model/scenarios.js';
 // 자동으로 붙인 이름은 그 계획의 값을 말한다('퇴직 63세'). 그래서 값을 고치면 이름도 따라 바뀐다. 사용자가 붙인 이름은 그대로 둔다
 const RETIRE_NAME = /^퇴직 \d+세$/;
 const REWORK_NAME = /^(\d+세 퇴직 · )?\d+세까지 월 \d+만원$/;
-const NUMBER = / \(\d+\)$/;   // 같은 이름을 가르는 번호
+const NUMBER = / \(\d{1,2}\)$/;   // 같은 이름을 가르는 번호. 연도는 아니다
 const JOIN = ' + ';
 
 export const retireName = age => `퇴직 ${age}세`;
@@ -48,11 +48,11 @@ export function followName(name, before, after) {
   return next === plain ? name : next;
 }
 
-// 이미 있는 이름이면 번호를 붙인다
+// 이미 있는 이름이면 번호를 붙인다. 번호가 있던 이름이면 다음 번호로 바꾼다
 export function uniqueName(name, plans) {
-  const taken = new Set(plans.map(p => p.name));
+  const taken = new Set(plans.map(p => p.name)), plain = name.replace(NUMBER, '');
   let next = name;
-  for (let n = 2; taken.has(next); n++) next = `${name} (${n})`;
+  for (let n = 2; taken.has(next); n++) next = `${plain} (${n})`;
   return next;
 }
 

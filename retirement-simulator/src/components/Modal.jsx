@@ -36,6 +36,20 @@ function useModalBehavior(onClose) {
   return closeRef;
 }
 
+const Row = ({ label, value, note }) => (
+  <div className="py-2.5 border-b border-slate-100">
+    <dt className="flex flex-wrap justify-between gap-x-4 text-sm text-slate-900"><span>{label}</span><b className="font-semibold num">{value}</b></dt>
+    <dd className="mt-0.5 text-sm leading-relaxed text-slate-600">{note}</dd>
+  </div>
+);
+// 묶음 하나. id는 창의 목차가 찾아간다. 창 안에서 정의하면 뒤에서 결과가 나올 때마다 새로 만들어져 초점을 잃는다
+const Group = ({ id, title, children }) => (
+  <section aria-labelledby={`about-${id}`}>
+    <h3 id={`about-${id}`} tabIndex={-1} className="text-sm font-semibold text-slate-900 pb-1 border-b border-slate-300 scroll-mt-4 outline-none">{title}</h3>
+    {children}
+  </section>
+);
+
 function AssumptionsModal({ onClose }) {
   const a = ASSUMPTIONS;
   const p = a.krPolicy;
@@ -44,19 +58,6 @@ function AssumptionsModal({ onClose }) {
   const hi = p.healthInsurance;
   const closeRef = useModalBehavior(onClose);
 
-  const Row = ({ label, value, note }) => (
-    <div className="py-2.5 border-b border-slate-100">
-      <dt className="flex flex-wrap justify-between gap-x-4 text-sm text-slate-900"><span>{label}</span><b className="font-semibold num">{value}</b></dt>
-      <dd className="mt-0.5 text-sm leading-relaxed text-slate-600">{note}</dd>
-    </div>
-  );
-  // 묶음 하나. id는 위의 목차가 찾아간다
-  const Group = ({ id, title, children }) => (
-    <section aria-labelledby={`about-${id}`}>
-      <h3 id={`about-${id}`} tabIndex={-1} className="text-sm font-semibold text-slate-900 pb-1 border-b border-slate-300 scroll-mt-4 outline-none">{title}</h3>
-      {children}
-    </section>
-  );
   const goTo = id => { const title = document.getElementById(`about-${id}`); title.scrollIntoView({ block: "start" }); title.focus({ preventScroll: true }); };
 
   return (

@@ -436,11 +436,13 @@ test('on a phone the work card answers in one line and opens to its table',async
  expect(answer).toBe(`65세까지 월 약 ${amounts[0]}~${amounts.at(-1)}만원을 벌면 성공확률이 70~90%로 오릅니다.`);
 });
 test('words and methods are explained in one window, with a list of its parts at the top',async({page})=>{
+ let arrive;await page.route(/analysisWorker/,async route=>{await new Promise(done=>{arrive=done;});await route.continue();});
  await page.goto('/retirement-simulator/');await resultsPanel(page);await expect(page.locator('footer details')).toHaveCount(0);
  const link=page.locator('footer').getByRole('button',{name:'용어와 계산 방식, 넣지 않은 것 보기'});await link.click();
  const dialog=page.getByRole('dialog');for(const text of ['돈을 꺼내는 순서','계획의 끝','오늘 돈','연금 받기 전'])await expect(dialog).toContainText(text);
  const parts=dialog.getByRole('navigation',{name:'가정 목차'}).getByRole('button'),titles=dialog.locator('section > h3');await expect(parts).toHaveCount(await titles.count());
  for(const n of [2,5]){await parts.nth(n).click();await expect(titles.nth(n)).toBeFocused();await expect(titles.nth(n)).toBeInViewport();}
+ arrive();await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(titles.nth(5)).toBeFocused();await expect(titles.nth(5)).toBeInViewport();   // results that arrive behind the window leave it alone
  for(const key of ['Tab','Shift+Tab']){await titles.nth(5).focus();await page.keyboard.press(key);expect(await dialog.evaluate(el=>el.contains(document.activeElement))).toBe(true);}   // nothing to press after the last title
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(link).toBeFocused();
 });
@@ -552,6 +554,16 @@ test('starting over can be undone with its name, until the plan is changed again
  await reset.click();await expect.poll(values).toEqual(['퇴직 60세',60,KR_DEFAULTS.savingsBalance]);await expect(retire).toHaveValue('60');await expect(notice(page)).toBeInViewport({ratio:1});
  await undo(page).click();await expect.poll(async()=>await stored(page)).toEqual(before);await expect(retire).toHaveValue('63');
  await reset.click();await expect(undo(page)).toBeVisible();await retire.fill('61');await retire.press('Enter');await expect.poll(values).toEqual(['퇴직 61세',61,KR_DEFAULTS.savingsBalance]);await expect(undo(page)).toHaveCount(0);
+});
+test('a plan set back, or filled by the quick setup, does not take the name of another plan',async({page})=>{
+ await page.goto('/retirement-simulator/');await compareWith(page,'퇴직 65세 계획');await pickPlan(page,0);await compareWith(page,'퇴직 55세 계획');
+ const names=async()=>(await stored(page)).scenarios.map(s=>s.name),reset=async()=>{await inputPanel(page);await page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'}).click();};
+ await reset();await expect.poll(names).toEqual(['기본 계획','퇴직 65세','퇴직 60세']);
+ await pickPlan(page,1);await reset();await expect.poll(names).toEqual(['기본 계획','퇴직 60세 (2)','퇴직 60세']);
+ await undo(page).click();await expect.poll(names).toEqual(['기본 계획','퇴직 65세','퇴직 60세']);
+ const dialog=await openWizard(page),retire=dialog.getByLabel('퇴직 나이',{exact:true});await retire.fill('60');await retire.press('Enter');
+ for(const name of ['다음','다음','계획에 반영'])await dialog.getByRole('button',{name,exact:true}).click();
+ await expect.poll(names).toEqual(['기본 계획','퇴직 60세 (2)','퇴직 60세']);
 });
 test('a group that replaces another says so and can be undone, and values set by the quick setup too',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);const names=async()=>(await stored(page)).scenarios.map(s=>s.name);
@@ -765,6 +777,15 @@ test('a key that removes its own button leaves the focus where the work was',asy
  await press(undo(page));await expect(notice(page)).toContainText('되돌렸습니다');await expect(reset).toBeFocused();
  await press(notice(page).getByRole('button',{name:'알림 닫기'}));await expect(notice(page)).toHaveCount(0);await expect(reset).toBeFocused();
 });
+test('checking a longer life leaves the focus at the result and the older of the two as entered',async({page})=>{
+ await seed(page,{currentAge:80,retireAge:60,selfLifeExpectancy:87,spouseCurrentAge:91,spouseRetireAge:60,spouseLifeExpectancy:95});
+ const rate=page.locator('[data-success-rate]'),check=page.getByRole('button',{name:'90세로 확인'}),lives=async()=>{const {selfLifeExpectancy:self,spouseLifeExpectancy:spouse}=(await stored(page)).scenarios[0].input;return [self,spouse];};
+ await expect(rate).toHaveText(/^\d+%$/);await check.focus();await page.keyboard.press('Enter');await expect(check).toBeFocused();   // it stays with the last result until the new one is there
+ await expect(check).toHaveCount(0);await expect(page.locator('[data-headline]')).toBeFocused();await expect(rate).toHaveText(/^\d+%$/);expect(await lives()).toEqual([90,95]);   // 90 for both left no result: one is 91
+ await inputPanel(page);const age=page.locator('[data-field-key="currentAge"]');await age.fill('86');await age.press('Enter');
+ const quick=(await openMore(page,'나와 가족')).getByRole('group',{name:'계획 수명 빠른 선택'}).getByRole('button');await expect(quick).toHaveText(['90세','95세']);await expect(quick.first()).toHaveAttribute('aria-pressed','true');   // no age that has passed
+ await quick.last().click();await expect.poll(lives).toEqual([95,95]);await quick.first().click();await expect.poll(lives).toEqual([90,95]);await expect(page.locator('#results-panel')).not.toContainText('입력을 먼저 고쳐 주세요');
+});
 test('sentences are 14px or larger, and a wide screen gives the inputs a third',async({page},info)=>{
  await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);
  // 13px is left for sources, the key of a chart and the small second lines of a table. It was 77% of the inputs and 67% of the results.
@@ -843,7 +864,7 @@ async function seed(page,...patches){
 async function watch(page){
  await page.evaluate(()=>{
   window.frames=[];const $=s=>document.querySelector(s),busy=name=>$(`section[aria-label="${name}"]`).getAttribute('aria-busy')==='true';
-  const tick=()=>{window.frames.push({plan:$('[data-plan-current]')?.textContent??'',rate:$('[data-success-rate]')?.textContent??null,busy:busy('결론'),marked:!!$('section[aria-label="결론"] [data-recalculating]'),
+  const tick=()=>{window.frames.push({plan:$('[data-plan-current]')?.textContent??'',rate:$('[data-success-rate]')?.textContent??null,head:$('[data-headline]')?.textContent??'',green:$('section[aria-label="결론"]').classList.contains('bg-emerald-50'),busy:busy('결론'),marked:!!$('section[aria-label="결론"] [data-recalculating]'),
    cards:document.querySelectorAll('[data-adjustment]').length,cardsBusy:busy('조정해 보기'),pressable:document.querySelectorAll('[data-adjustment] button:not(:disabled),[data-rework] button:not(:disabled)').length,
    workBusy:busy('퇴직 후 일하기'),chart:Math.round($('section[aria-label="자산 그래프"]').getBoundingClientRect().top+scrollY)});window.watching=requestAnimationFrame(tick);};
   tick();
@@ -859,6 +880,16 @@ test('changing a value keeps the last result in place, marked as being recalcula
  expect(frames.filter(f=>!f.busy).every(f=>!f.marked)).toBe(true);
  expect(frames.every(f=>f.cards===3)).toBe(true);expect(frames.filter(f=>f.cardsBusy&&f.workBusy).every(f=>f.pressable===0)).toBe(true);   // old suggestions stay but cannot be used
  expect(moved(frames)).toBeLessThanOrEqual(100);   // it was 215px on a wide screen and 900px on a phone, four times per change
+});
+test('the last result keeps the marks of its own input, so it never looks good or mine for a moment',async({page})=>{
+ await seed(page,{monthlyMortgagePayment:0,savingsBalance:6000},{});const rate=page.locator('[data-success-rate]'),head=page.locator('[data-headline]');
+ const type=async(key,value)=>{await inputPanel(page);const field=page.locator(`[data-field-key="${key}"]`);await field.fill(value);const done=await watch(page);await field.press('Enter');const frames=await done(),waiting=frames.filter(f=>f.busy);expect(waiting.length).toBeGreaterThan(3);return waiting;};
+ // A loan that nobody repays gives a rate that is too good, so it is not green, also not while the repaired value is counted.
+ await expect(rate).toHaveText(/^(9\d|100)%$/);const before=await rate.textContent();
+ const repaired=await type('monthlyMortgagePayment','80');expect(repaired.every(f=>f.rate===before&&!f.green)).toBe(true);await expect(rate).not.toHaveText(before);
+ // The example stays an example until the first own number has its own result.
+ await resultsPanel(page);await pickPlan(page,1);await expect(head).toContainText('예시 가구는');await expect(rate).toHaveText(/^\d+%$/);
+ const mine=await type('currentAge','42');expect(mine.every(f=>f.head.includes('예시 가구는'))).toBe(true);await expect(head).not.toContainText('예시 가구는');
 });
 test('opening another plan shows its own numbers at once and never those of the plan before it',async({page})=>{
  await seed(page,{},{retireAge:65});await expect(page.locator('[data-rework]')).toHaveCount(2);await expect((await planRows(page)).locator('[data-plan-status]')).toHaveText([/%$/,/%$/]);

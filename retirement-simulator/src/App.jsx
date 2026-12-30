@@ -2,7 +2,7 @@ import { cachedScenarioBand } from "./model/cache.js";
 import { useAnalysis } from "./features/analysis/useAnalysis.js";
 import { usePlanRates } from "./features/analysis/usePlanRates.js";
 import { BackupError, checkBackupSize, serializeBackup, parseBackup } from "./state/backup.js";
-import { applyInputPatch } from "./state/inputUpdates.js";
+import { applyInputPatch, lifespanPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
 import { exampleKeys, exampleSections, isExampleHousehold } from "./state/exampleValues.js";
 import React, { useState, useMemo, useEffect, useCallback } from "react";
@@ -11,7 +11,7 @@ import { ASSUMPTIONS } from "./model/assumptions.js";
 import { KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { npYearsFor } from "./model/pension.js";
 import { concerns, mcVerdict } from "./insights/conclusion.js";
-import { cannotCalculate, inputProblems, leftWrong } from "./insights/inputProblems.js";
+import { cannotCalculate, inputProblems, leftWrong, looksTooGood } from "./insights/inputProblems.js";
 import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { PlanCards } from "./features/comparison/PlanCards.jsx";
@@ -156,7 +156,7 @@ function App() {
   // 계획 하나의 값을 덮어쓴 일을 되돌린다. 이름도 값을 따라 바뀌므로 통째로 되살린다
   const restorePlan = plan => () => setScenarios(prev => prev.map(s => s.id === plan.id ? plan : s));
   const resetActive = () => {
-    setScenarios(prev => prev.map(s => s.id === active.id ? withInput(s, normalizeInput({ ...KR_DEFAULTS, balanceMonth: currentMonth() })) : s));
+    setScenarios(prev => prev.map(s => s.id === active.id ? withInput(s, normalizeInput({ ...KR_DEFAULTS, balanceMonth: currentMonth() }), prev) : s));
     setRevision(n => n + 1);
     sayUndoable(`${planWord(active.name)}을 처음 값으로 바꿨습니다.`, restorePlan(active), active.id);
   };
@@ -195,7 +195,7 @@ function App() {
 
   const handleWizardComplete = (result) => {
     setScenarios(prev => prev.map(s => s.id === active.id
-      ? withInput(s, normalizeInput(result))
+      ? withInput(s, normalizeInput(result), prev)
       : s));
     setRevision(n => n + 1);
     // 처음 온 사람에게는 되돌릴 자기 값이 없다
@@ -226,6 +226,9 @@ function App() {
   const analysis = useAnalysis(active.id, i, !blocked);
   const { mc, insights, targets, rework } = analysis;
   const shown = mc.value ? { input: mc.input, result: mc.input === i ? activeResult : cachedScenarioBand(mc.input).mid } : { input: i, result: activeResult };
+  // 결론에 붙는 표시도 그 결론을 낸 입력에서 나온다. 새 입력의 표시를 붙이면, 막 고친 값의 앞선 결과가 좋은 결과나 내 결과처럼 보인다
+  const shownExamples = useMemo(() => exampleSections(shown.input), [shown.input]);
+  const doubtful = looksTooGood(shown.input) || looksTooGood(i);
   const usable = useMemo(() => scenarios.filter(s => !cannotCalculate(s.input)), [scenarios]);
   const knownRate = usePlanRates(usable, active.id, blocked || !mc.busy);
   // rate는 숫자, undefined(계산 중), null(계산하지 못함). fix면 입력을 먼저 고쳐야 한다
@@ -290,11 +293,6 @@ function App() {
     document.getElementById(`${view}-tab`)?.focus();
   };
 
-  const applyLifespan = (age) => setInputPatch({
-    selfLifeExpectancy: age,
-    ...(i.spouseEnabled ? { spouseLifeExpectancy: age } : {}),
-  });
-
   const fieldErrors = Object.fromEntries(problems.filter(p => p.kind !== "note").map(p => [p.field, p.text]));
   // 고칠 칸으로 간다. 좁은 화면이면 입력 화면으로 바꾸고, 접힌 곳에 있으면 펼친다
   const goTo = selector => {
@@ -311,8 +309,6 @@ function App() {
     flushSync(() => switchMobileView("results"));
     focusOn("[data-headline]");
   };
-  // 누르면 그 단추가 없어지는 일. 초점을 잃으면 결론으로 옮긴다
-  const andKeepFocus = act => () => { flushSync(act); if (document.activeElement === document.body) focusOn("[data-headline]"); };
   const confirmExamples = () => setInputPatch(Object.fromEntries(exampleKeys(examples).map(k => [k, i[k]])), { source: "checked" });
   const resetFields = fields => {
     const patch = Object.fromEntries(fields.map(k=>[k,k === "projectionStress" ? false : KR_DEFAULTS[k]]));
@@ -403,7 +399,7 @@ function App() {
             <div className="mb-3 pb-2 border-b border-slate-100">
               <ScenarioNameEditor key={active.id} name={active.name} color={active.color} onRename={(n) => renameScenario(active.id, n)} />
             </div>
-            <InputPanel key={`inputs-${active.id}`} input={i} result={activeResult} onChange={setInputField} onPatch={setInputPatch} onLifespan={applyLifespan} />
+            <InputPanel key={`inputs-${active.id}`} input={i} result={activeResult} onChange={setInputField} onPatch={setInputPatch} />
             <p className="mt-4 flex items-center justify-between gap-3 text-[13px] leading-snug text-slate-600"><span>처음 값은 중위 수준의 예시입니다.</span><button type="button" className="shrink-0 px-1 underline underline-offset-4" onClick={() => setShowAssumptions(true)}>출처 보기</button></p>
             <button
               onClick={resetActive}
@@ -435,8 +431,9 @@ function App() {
 
           {blocked ? <FixInput problems={stops} onFix={goToField} /> : <>
             <InputDoubts problems={[...leftWrong(wrongFields), ...problems]} onFix={goToField} />
-            <Conclusion {...shown} mc={mc.value} busy={mc.busy} doubtful={problems.some(p => p.kind === "doubt")} examples={examples} example={isExampleHousehold(i)}
-              onSetup={openWizard} onExample={() => goTo(`section[aria-label="${examples[0]}"] :is(input, select)`)} onConfirm={andKeepFocus(confirmExamples)} onApplyLife90={andKeepFocus(() => applyLifespan(90))} />
+            <Conclusion {...shown} mc={mc.value} busy={mc.busy} doubtful={doubtful} examples={shownExamples} example={isExampleHousehold(shown.input)}
+              onSetup={openWizard} onExample={() => goTo(`section[aria-label="${shownExamples[0]}"] :is(input, select)`)} onConfirm={confirmExamples}
+              onApplyLife90={() => setInputPatch(lifespanPatch(i, 90, { extend: true }))} />
           </>}
           {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={openPlan} />}
           {!blocked && <>
@@ -445,7 +442,7 @@ function App() {
             <AssetChart scenarios={usable} bandsById={bandsById} active={active} isMobile={isMobile} />
             <Rework input={rework.input} rework={rework.value} busy={rework.busy} failed={rework.failed} folded={isMobile} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
             <AgeTable input={i} result={activeResult} />
-            <ResultDetails input={i} band={activeBand} mc={mc.value} targets={targets.value} busy={targets.busy} isMobile={isMobile} />
+            <ResultDetails input={i} band={activeBand} mc={mc.value} mcEndAge={shown.result.simEndAge} targets={targets.value} busy={targets.busy} isMobile={isMobile} />
           </>}
 
           <footer className="text-[13px] text-slate-600 pb-8 leading-relaxed">

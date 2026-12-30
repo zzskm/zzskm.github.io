@@ -26,7 +26,9 @@ export function useAnalysis(planId,input,enabled=true) {
    return {planId,parts};
   });
   const fail=(message,only)=>{if(!cancelled)setFailure({key,message,only});worker?.terminate();};
-  if(done){keep(done);if(done.rework)return;}
+  const chance=done?.mc??knownChance(key);   // 계획 비교에서 이미 센 성공확률도 앞선 값으로 남긴다
+  if(chance)keep({mc:chance,...done});
+  if(done?.rework)return;
   const timer=setTimeout(()=>{
    // Older browsers retain deterministic results and a smaller MC run.
    if(typeof Worker==='undefined'){

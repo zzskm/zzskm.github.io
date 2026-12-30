@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import { buildConclusion, chanceHelp, chanceScope, horizonText, mcVerdict, retiredText } from "../../insights/conclusion.js";
 import { livingStandard, livingStandardText } from "../../insights/livingStandard.js";
 import { TERMS } from "../../insights/terms.js";
@@ -31,11 +31,18 @@ export function Conclusion({ input, result, mc, busy, doubtful, example, example
   const living = useMemo(() => { const s = livingStandard(input, result); return s && { level: s.level, ...livingStandardText(s) }; }, [input, result]);
   const basis = [retiredText(input), horizonText(input, result)].filter(Boolean).join(" ");
   const tone = !c.tone || (doubtful && c.tone === "emerald") ? "slate" : c.tone;
+  // 새 결론이 나오면 누른 단추(내 값 넣기, 맞는 값이에요, 90세로 확인)가 없어지기도 한다. 초점이 거기 있었으면 제목으로 옮긴다
+  const title = useRef(null), held = useRef(null);
+  useLayoutEffect(() => {
+    if (held.current?.isConnected !== false) return;
+    held.current = null;
+    if (document.activeElement === document.body) title.current.focus({ preventScroll: true });
+  });
   return (
-    <section aria-label="결론" aria-busy={busy} className={`relative rounded-xl border p-4 ${BOX[tone]}`}>
+    <section aria-label="결론" aria-busy={busy} onFocus={e => { held.current = e.target; }} className={`relative rounded-xl border p-4 ${BOX[tone]}`}>
       {busy && mc && <BusyBadge />}
       <div className={busy && mc ? "opacity-60" : ""}>
-      <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline tabIndex={-1}>
+      <h2 ref={title} className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline tabIndex={-1}>
         {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{example && "예시 가구는 "}{c.headline}
       </h2>
       {basis && <p className="mt-0.5 text-sm text-slate-700">{basis}</p>}

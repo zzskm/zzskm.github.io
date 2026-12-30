@@ -9,16 +9,18 @@ import { Section, Toggle } from "../../components/Section.jsx";
 import { HomePlanFields, homePlanSummary } from "../../components/HomePlanFields.jsx";
 import { LateLifeCutField, CareFields } from "../../components/LaterLifeFields.jsx";
 import { about } from "../../utils/formatting.js";
+import { lifespanPatch } from "../../state/inputUpdates.js";
 import { Num, Note, Choice, FamilyFields, IncomeFields, PensionFields, SideWorkFields, SpendingFields, AssetFields, HousingFields } from "./CoreFields.jsx";
 
 const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만원`).join(" · ");
 const percent = v => `${v.toFixed(1)}%`;
 
 // 하나뿐인 입력 화면. 자주 고치는 값은 바로 보이고 나머지는 묶음마다 '세부 설정'에 접혀 있다.
-export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
+export function InputPanel({ input, result, onChange, onPatch }) {
   const { errors = {} } = useContext(FieldContext);
   const f = { input, onChange };
   const own = input.housingMode === "own", retired = isAlreadyRetired(input), spouse = input.spouseEnabled;
+  const lifespans = [85, 90, 95].filter(age => age > input.currentAge);
   // 없애기로 한 설정이다. 다른 값을 넣어 둔 예전 계획에서만 보이고 고칠 수 있다.
   const custom = key => input[key] !== KR_DEFAULTS[key];
   return <div className="break-keep">
@@ -26,14 +28,14 @@ export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
       forceOpen={!!(errors.selfLifeExpectancy || errors.spouseLifeExpectancy)}
       details={<>
         <Num k="selfLifeExpectancy" label="계획 수명" {...f} hint="평균 수명은 82~87세지만 절반은 더 오래 삽니다. 90세 이상을 권합니다." />
-        <div className="flex items-center gap-1.5 mb-3 flex-wrap" role="group" aria-label="계획 수명 빠른 선택">
-          {[85, 90, 95].map(age => {
-            const on = input.selfLifeExpectancy === age && (!spouse || input.spouseLifeExpectancy === age);
-            return <button key={age} type="button" aria-pressed={on} onClick={() => onLifespan(age)}
+        {lifespans.length > 0 && <div className="flex items-center gap-1.5 mb-3 flex-wrap" role="group" aria-label="계획 수명 빠른 선택">
+          {lifespans.map(age => {
+            const patch = lifespanPatch(input, age), on = Object.entries(patch).every(([k, v]) => input[k] === v);
+            return <button key={age} type="button" aria-pressed={on} onClick={() => onPatch(patch)}
               className={`px-3 rounded-full border text-sm ${on ? "bg-slate-900 text-white border-slate-900" : "border-field text-slate-700 hover:bg-slate-50"}`}>{age}세</button>;
           })}
           {spouse && <span className="text-sm text-slate-600">부부 함께</span>}
-        </div>
+        </div>}
         {spouse && <Num k="spouseLifeExpectancy" label="배우자 계획 수명" {...f} />}
         {input.children.length > 0 && <Num k="childCostMultiplier" label="자녀비 배율" {...f} hint="1.0이면 한 달에 0~6세 50만, 초중고 80만, 대학 150만원입니다." />}
       </>}>

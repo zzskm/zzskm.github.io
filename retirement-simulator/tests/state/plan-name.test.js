@@ -52,6 +52,12 @@ test('those names follow the values too, each part of a pair on its own', () => 
   assert.equal(change(pair, { downsizeRatio: .6 }), '퇴직 65세 + 60세에 집값 60% 집으로');
   assert.equal(change(pair, { savingsBalance: 1 }), changedName(base, pair));
 });
+test('a name that already has a number gets the next one, not a second', () => {
+  const plans = ['퇴직 60세', '퇴직 60세 (2)'].map(name => ({ name })), add = name => { const next = uniqueName(name, plans); plans.push({ name: next }); return next; };
+  assert.deepEqual(['퇴직 60세', '퇴직 60세 (2)'].map(add), ['퇴직 60세 (3)', '퇴직 60세 (4)']);   // the same backup imported again
+  assert.equal(rename('퇴직 60세 (4)', { retireAge: 63 }), '퇴직 63세');
+  assert.equal(uniqueName('내 계획 (2026)', [{ name: '내 계획 (2026)' }]), '내 계획 (2026) (2)');   // a year is not one of our numbers
+});
 test('two plans never get the same name on their own', () => {
   const plans = [{ id: 'a', name: '퇴직 60세', input: base }, { id: 'b', name: '퇴직 63세', input: { ...base, retireAge: 63 } }];
   assert.equal(uniqueName('퇴직 65세', plans), '퇴직 65세');
