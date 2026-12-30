@@ -822,6 +822,16 @@ test('on a low screen, turned or zoomed in, the fixed bars leave the page free',
  await page.setViewportSize({width:1280,height:450});await page.goto('/retirement-simulator/');await page.evaluate(()=>scrollTo(0,300));
  const box=await page.locator('[data-inputs-box]').boundingBox();expect(box.y).toBeLessThanOrEqual(20);expect(box.y+box.height).toBeLessThanOrEqual(450);
 });
+test('on a narrow screen a plan is renamed in the header, without leaving its result',async({page})=>{
+ test.skip(page.viewportSize().width>=1024);   // there the box with the name is always in view
+ await page.goto('/retirement-simulator/');await resultsPanel(page);
+ const name=page.getByLabel('계획 이름',{exact:true}),current=page.locator('[data-plan-current]'),low=()=>page.locator('header').evaluate(el=>el.offsetHeight),height=await low();
+ const start=async()=>{await page.getByRole('button',{name:'더보기',exact:true}).click();await page.getByRole('group',{name:'더보기 메뉴'}).getByRole('button',{name:'계획 이름 바꾸기'}).click();await expect(name).toBeFocused();};
+ await start();expect(await low()).toBe(height);await page.keyboard.type('우리 집');await page.keyboard.press('Enter');   // the old name is selected, so typing replaces it
+ await expect(current).toHaveText('우리 집');await expect(current).toBeFocused();await expect(page.locator('[data-headline]')).toBeInViewport();await expect.poll(async()=>(await stored(page)).scenarios[0].name).toBe('우리 집');
+ await start();await page.keyboard.type('다른 이름');await page.keyboard.press('Escape');await expect(current).toHaveText('우리 집');await expect(current).toBeFocused();
+ await start();await page.keyboard.type('나중 집');await page.locator('[data-headline]').click();await expect(current).toHaveText('나중 집');   // so does leaving the field
+});
 test('narrow screens keep a low header and switch views from the bottom',async({page})=>{
  test.skip(page.viewportSize().width>=1024);
  await page.goto('/retirement-simulator/');

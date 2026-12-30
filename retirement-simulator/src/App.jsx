@@ -36,7 +36,7 @@ import { normalizeInput } from "./state/migration.js";
 import { AGES_UPDATED_NOTICE, currentMonth, withBalanceMonth } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, readFlag, writeFlag } from "./state/scenarioStore.js";
 import { changedName, planWord, retireName, uniqueName, withInput } from "./state/planName.js";
-import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
+import { ScenarioNameEditor, NameInput } from "./features/comparison/ScenarioNameEditor.jsx";
 import { UpgradeNotice } from "./features/upgrade/UpgradeNotice.jsx";
 
 const BACKUP_FILE = "retirement-scenarios.json";
@@ -50,6 +50,7 @@ function App() {
   const [showWizard, setShowWizard] = useState(() => initial.isNew);
   const [wizardSeen, setWizardSeen] = useState(() => readFlag(WIZARD_KEY) === "1");
   const [showAssumptions, setShowAssumptions] = useState(false); // C7
+  const [renaming, setRenaming] = useState(false);   // 좁은 화면의 머리글에서 이름을 고치는 중
   const [revision, setRevision] = useState(0);   // 값을 한꺼번에 바꿨을 때 입력칸에 남은 글을 지우게 한다
   const [wrongFields, setWrongFields] = useState({});   // 잘못 넣은 채 둔 칸
   const onLeftWrong = useCallback((key, field) => setWrongFields(prev => { const { [key]: _, ...rest } = prev; return field ? { ...rest, [key]: field } : rest; }), []);
@@ -111,6 +112,10 @@ function App() {
     if (!trimmed || trimmed === scenarios.find(s => s.id === id)?.name) return;
     edited(id);
     setScenarios(prev => prev.map(s => s.id === id ? { ...s, name: trimmed } : s));
+  };
+  const endRenaming = (name, byKey) => {
+    flushSync(() => { renameScenario(active.id, name); setRenaming(false); });
+    if (byKey) focusOn("[data-plan-current]");
   };
   // 비교할 퇴직 나이는 +5, −5, +10 순으로 제안한다
   const nextRetireAge = (() => {
@@ -375,11 +380,12 @@ function App() {
                 onClick={openWizard}
                 className={`text-sm px-2 sm:px-3 rounded-lg font-medium transition-all bg-slate-900 text-white hover:bg-slate-700 shadow-sm ${!wizardSeen ? "ring-2 ring-amber-300 ring-offset-2 animate-pulse motion-reduce:animate-none" : ""}`}
               >🪄 빠른 설정</button>
-              <MoreMenu onExport={exportJSON} onImport={importJSON} onAssumptions={() => setShowAssumptions(true)} />
+              <MoreMenu onExport={exportJSON} onImport={importJSON} onAssumptions={() => setShowAssumptions(true)} onRename={() => setRenaming(true)} />
             </div>
           </div>
           <div className={`flex items-center gap-1 ${isStacked ? "mt-0.5 pb-1" : "mt-1 -mb-px"}`}>
-            <PlanSwitch narrow={isStacked} plans={scenarios} activeId={active.id} rateOf={rateOf} onOpen={openPlan} onRemove={removeScenario} />
+            {renaming ? <NameInput name={active.name} onDone={endRenaming} className="flex-1 min-w-0 h-11 border border-field rounded-md px-2.5" />
+              : <PlanSwitch narrow={isStacked} plans={scenarios} activeId={active.id} rateOf={rateOf} onOpen={openPlan} onRemove={removeScenario} />}
             <CompareMenu input={i} scenarios={scenarios} nextRetireAge={nextRetireAge} hasGroup={scenarios.some(fromGroup) && !scenarios.every(fromGroup)}
               onAddRetirement={addRetirementPlan} onCopy={copyPlan} onPreset={applyPreset} onClearPreset={clearPreset} />
           </div>
