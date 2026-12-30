@@ -29,8 +29,9 @@ function useModalBehavior(onClose) {
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow=previousOverflow;
-      // 창을 연 단추가 그사이 없어졌으면(예시 값을 바꾼 뒤의 '내 값 넣기') 결론으로 간다
-      (opener !== document.body && document.contains(opener) ? opener : document.querySelector("[data-headline]"))?.focus();
+      // 창을 연 단추가 그사이 없어졌거나(예시 값을 바꾼 뒤의 '내 값 넣기') 가려졌으면 결론으로 간다
+      opener.focus();
+      if (document.activeElement === document.body) document.querySelector("[data-headline]")?.focus();
     };
   }, []);
   return closeRef;

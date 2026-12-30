@@ -120,7 +120,7 @@ test('hidden invalid wizard fields do not block other steps or household choices
 test('field and section resets restore default provenance',async({page})=>{
  await page.goto('/retirement-simulator/');await inputPanel(page);
  const age=page.locator('[data-field-key="retireAge"]');await age.fill('63');await age.press('Enter');await expect.poll(async()=>(await stored(page)).scenarios[0].input._sources.retireAge).toBe('user');
- await page.getByRole('button',{name:'퇴직 나이 기본값 복원',exact:true}).click();await expect.poll(async()=>(await stored(page)).scenarios[0].input._sources.retireAge).toBeUndefined();await expect(age).toHaveValue(String(KR_DEFAULTS.retireAge));
+ await page.getByRole('button',{name:'퇴직 나이 기본값 복원',exact:true}).click();await expect.poll(async()=>(await stored(page)).scenarios[0].input._sources.retireAge).toBeUndefined();await expect(age).toHaveValue(String(KR_DEFAULTS.retireAge));await expect(age).not.toBeFocused();   // a tap opens no keyboard on a phone
  const assets=await openMore(page,'가진 돈');
  const savings=page.locator('[data-field-key="savingsBalance"]');await savings.fill('1234');await savings.press('Enter');await assets.getByRole('button',{name:'가진 돈 모두 기본값으로',exact:true}).click();
  await expect(savings).toHaveValue(String(KR_DEFAULTS.savingsBalance));await expect.poll(async()=>(await stored(page)).scenarios[0].input._sources.savingsBalance).toBeUndefined();
@@ -720,6 +720,10 @@ test('explanations open by pressing the question mark, without any hover text',a
  const bar=page.locator('[data-bottom-bar]'),limit=await bar.count()?(await bar.boundingBox()).y:page.viewportSize().height;
  await expect.poll(async()=>{const b=await note.boundingBox();return b.y+b.height<=limit;}).toBe(true);
  await page.keyboard.press('Escape');await expect(note).toHaveCount(0);await expect(help).toBeFocused();
+ // It goes away when the keyboard moves on, so it never covers the next place, and it stays inside a window that is turned.
+ await page.keyboard.press('Enter');await expect(note).toBeVisible();await page.keyboard.press('Tab');await expect(note).toHaveCount(0);
+ await page.setViewportSize({width:768,height:1024});await page.getByRole('button',{name:'옅은 띠 설명',exact:true}).click();await expect(note).toBeVisible();
+ await page.setViewportSize({width:1024,height:768});await expect(note).toBeVisible();await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBe(0);
  expect(await page.locator('[title]').count()).toBe(0);
 });
 test('no text is smaller than 13px and plan names are dark, with the colour only as a dot',async({page})=>{
@@ -773,9 +777,14 @@ test('a key that removes its own button leaves the focus where the work was',asy
  await press(dialog.getByRole('button',{name:'다음'}));await expect(dialog).toHaveAccessibleName(/3\/3/);await press(dialog.getByRole('button',{name:'계획에 반영'}));
  await expect(dialog).toHaveCount(0);await expect(headline).toBeFocused();await expect(headline).toBeInViewport({ratio:1});   // the button that opened it is gone
  await press(page.locator('[data-example]').getByRole('button',{name:'맞는 값이에요'}));await expect(page.locator('[data-example]')).toHaveCount(0);await expect(headline).toBeFocused();
- await inputPanel(page);const reset=page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'});await press(reset);
+ await inputPanel(page);const age=page.locator('[data-field-key="retireAge"]');await age.fill('63');await age.press('Enter');await press(page.getByRole('button',{name:'퇴직 나이 기본값 복원',exact:true}));
+ await expect(age).toHaveValue(String(KR_DEFAULTS.retireAge));await expect(age).toBeFocused();
+ const reset=page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'});await press(reset);
  await press(undo(page));await expect(notice(page)).toContainText('되돌렸습니다');await expect(reset).toBeFocused();
  await press(notice(page).getByRole('button',{name:'알림 닫기'}));await expect(notice(page)).toHaveCount(0);await expect(reset).toBeFocused();
+ // When the place it came from is folded away by then, the name of the plan takes the focus.
+ const money=await openMore(page,'가진 돈');await press(money.getByRole('button',{name:'가진 돈 모두 기본값으로'}));await expect(notice(page)).toContainText('모두 기본값으로 바꿨습니다');await press(money.locator('summary').first());
+ await press(notice(page).getByRole('button',{name:'알림 닫기'}));await expect(notice(page)).toHaveCount(0);await expect(page.locator('[data-plan-current]')).toBeFocused();
 });
 test('checking a longer life leaves the focus at the result and the older of the two as entered',async({page})=>{
  await seed(page,{currentAge:80,retireAge:60,selfLifeExpectancy:87,spouseCurrentAge:91,spouseRetireAge:60,spouseLifeExpectancy:95});

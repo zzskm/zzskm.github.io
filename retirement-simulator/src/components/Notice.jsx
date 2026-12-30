@@ -15,12 +15,13 @@ export function Notice({ notice, onClose }) {
     const at = document.activeElement;
     if (notice && at !== document.body && !box.current.contains(at)) before.current = at;
   }, [notice]);
-  // 알림의 단추는 누르면 알림과 함께 없어진다. 키보드로 눌렀으면(detail 0) 알림이 뜰 때 있던 곳으로 돌려보낸다
+  // 알림의 단추는 누르면 알림과 함께 없어진다. 키보드로 눌렀으면(detail 0) 알림이 뜰 때 있던 곳으로 돌려보낸다.
+  // 그곳이 없어졌거나 접힌 곳에 가려 초점을 받지 못하면 지금 계획의 이름으로 간다
   const press = run => e => {
     flushSync(run);
     if (e.detail > 0 || document.activeElement !== document.body) return;
-    const at = before.current;
-    (at?.isConnected && at.getClientRects().length ? at : document.querySelector("[data-plan-current]"))?.focus();
+    before.current?.focus();
+    if (document.activeElement === document.body) document.querySelector("[data-plan-current]")?.focus();
   };
   useEffect(() => {
     if (!notice || notice.error || notice.stays || held) return;

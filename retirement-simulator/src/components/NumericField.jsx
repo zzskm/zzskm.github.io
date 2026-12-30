@@ -22,7 +22,7 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
     onLeftWrong(validityKey, { label, used: withUnit(value, unit) });
     return () => onLeftWrong(validityKey, null);
   }, [error, value, onLeftWrong]);
-  const cancelled = useRef(false);
+  const cancelled = useRef(false), box = useRef(null);
   const hardMax = Math.max(max, typedMax ?? max);
   useEffect(() => { if (!focused && !error) setDraft(String((value ?? 0) / scale)); }, [value, scale, focused, error]);
   // 기본값으로 바꾸거나 되돌리면 잘못 넣고 남겨 둔 글도 지운다
@@ -42,13 +42,15 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
   // 되돌리기와 슬라이더는 직접 고친 값에만 보인다
   const edited = !!context.onReset && context.input?._sources?.[fieldKey] === 'user';
   const conversion = focused && parsed.valid ? parsed.value : value;
+  // 단추가 없어지므로 초점을 칸으로 옮긴다. 손으로 눌렀을 때는 두어, 휴대폰에서 글자판이 뜨지 않는다
+  const reset = e => { context.onReset(fieldKey); if (e.detail === 0) box.current.focus(); };
   return <div className="mb-3 numeric-field min-w-0">
     <div className="flex justify-between gap-2 items-center mb-1">
       <label htmlFor={id} className="text-sm text-slate-700">{label}</label>
       {aside}
     </div>
     <div className="flex gap-2 items-center">
-      <input id={id} data-field-key={validityKey} type="text" inputMode={isInteger ? 'numeric' : 'decimal'} value={draft}
+      <input ref={box} id={id} data-field-key={validityKey} type="text" inputMode={isInteger ? 'numeric' : 'decimal'} value={draft}
         aria-invalid={!!(error || externalError)} aria-describedby={`${id}-help`} autoComplete="off"
         onFocus={() => { setFocused(true); cancelled.current = false; }}
         onChange={e => { setDraft(e.target.value); setError(''); context.onValidityChange?.(fieldKey ?? label, !parseNumericDraft(e.target.value, {value,min,max:hardMax,scale,integer:isInteger}).valid); }} onBlur={commit}
@@ -64,7 +66,7 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
     </div>
     {edited && <div className="relative -mt-2 text-sm text-slate-600">
       <details><summary className="w-fit min-h-[44px] flex items-center underline decoration-dotted">슬라이더</summary><input type="range" min={Math.min(min, value)} max={Math.max(max, value)} step={step} value={value} aria-label={`${label} 빠른 조정`} onChange={e => { setError(''); onChange(Number(e.target.value)); }} className="block w-full" /></details>
-      <button type="button" aria-label={`${label} 기본값 복원`} onClick={() => context.onReset(fieldKey)} className="absolute right-0 top-0 px-2 -mr-2 underline decoration-dotted">↺ 기본값</button>
+      <button type="button" aria-label={`${label} 기본값 복원`} onClick={reset} className="absolute right-0 top-0 px-2 -mr-2 underline decoration-dotted">↺ 기본값</button>
     </div>}
   </div>;
 }
