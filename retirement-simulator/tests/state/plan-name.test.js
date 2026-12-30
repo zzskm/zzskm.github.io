@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { followName, reworkName, withInput } from '../../src/state/planName.js';
+import { followName, planWord, reworkName, withInput } from '../../src/state/planName.js';
 import { applyInputPatch } from '../../src/state/inputUpdates.js';
 import { normalizeInput } from '../../src/state/migration.js';
 import { KR_DEFAULTS } from '../../src/model/defaults.js';
@@ -24,6 +24,10 @@ test('names stay when nothing in them changed or when the user wrote them', () =
   assert.equal(rename('65세까지 월 20만원', { savingsBalance: 1 }), '65세까지 월 20만원');
   for (const name of ['내 계획', '65세까지 월 20만원 복사', '재취업 65세까지 월 20만원', '퇴직 60세 복사'])
     assert.equal(rename(name, { retireAge: 55, postRetireSideIncome: 150 }), name);
+});
+test('messages name a plan without saying plan twice', () => {
+  assert.equal(planWord('퇴직 60세'), '‘퇴직 60세’ 계획');
+  assert.equal(planWord('우리 집 계획'), '‘우리 집 계획’');
 });
 test('retirement-age names follow only the retirement age', () => {
   assert.equal(rename('퇴직 60세', { retireAge: 63 }), '퇴직 63세');

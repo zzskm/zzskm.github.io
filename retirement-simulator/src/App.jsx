@@ -13,6 +13,7 @@ import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { InputPanel } from "./features/inputs/InputPanel.jsx";
 import { MoreMenu } from "./components/MoreMenu.jsx";
+import { Notice } from "./components/Notice.jsx";
 import { TERMS } from "./insights/terms.js";
 import { fmt만원, fmt월만원 } from "./utils/formatting.js";
 import { useDebugMode, useIsMobile } from "./components/hooks.js";
@@ -28,9 +29,11 @@ import { SetupWizard } from "./features/wizard/SetupWizard.jsx";
 import { normalizeInput } from "./state/migration.js";
 import { AGES_UPDATED_NOTICE, currentMonth, withBalanceMonth } from "./state/planYear.js";
 import { LS_KEY, uid, makeScenario, withPlanColors, loadInitial, saveScenarios, VERSION_KEY, WIZARD_KEY, readFlag, writeFlag } from "./state/scenarioStore.js";
-import { retireName, withInput } from "./state/planName.js";
+import { planWord, retireName, withInput } from "./state/planName.js";
 import { ScenarioNameEditor } from "./features/comparison/ScenarioNameEditor.jsx";
 import { UpgradeNotice } from "./features/upgrade/UpgradeNotice.jsx";
+
+const fromGroup = plan => !!plan.origin?.startsWith("preset:");   // '한 번에 여러 개 비교'로 만든 계획
 
 function App() {
   const [initial] = useState(() => loadInitial());
@@ -40,17 +43,22 @@ function App() {
   const [showWizard, setShowWizard] = useState(() => initial.isNew);
   const [wizardSeen, setWizardSeen] = useState(() => readFlag(WIZARD_KEY) === "1");
   const [showAssumptions, setShowAssumptions] = useState(false); // C7
-  const [activePresetId, setActivePresetId] = useState(null);
-  const [resetArmed, setResetArmed] = useState(false);
+  const [revision, setRevision] = useState(0);   // 값을 한꺼번에 바꿨을 때 입력칸에 남은 글을 지우게 한다
   const debugMode = useDebugMode(); // C9
   const [mobileView, setMobileView] = useState("results"); // "results" | "inputs"
   const isMobile = useIsMobile(640);     // 차트 높이 등
   const isStacked = useIsMobile(1024);   // 입력/결과가 세로로 쌓이는 구간 → 탭 전환
-  const [toast, setToast] = useState(() => {
+  const [notice, setNotice] = useState(() => {
     let message = initial.warning;
     if (!message && initial.wasLegacyMigrated) message = "개인연금이 투자성 자산에 통합되었습니다. 자산 항목을 다시 확인해주세요.";
-    return [initial.agesUpdated && AGES_UPDATED_NOTICE, message].filter(Boolean).join(" ") || null;
+    const text = [initial.agesUpdated && AGES_UPDATED_NOTICE, message].filter(Boolean).join(" ");
+    return text ? { text, stays: !!initial.agesUpdated } : null;   // 나이 안내는 한 번만 뜨므로 직접 닫을 때까지 둔다
   });
+  const say = (text, options) => setNotice({ text, ...options });
+  // 되돌리기는 이 화면에서만 기억한다. 저장 형식은 그대로다.
+  // endsOn: 이 계획(또는 "any")을 더 고치면 되돌릴 때 그 변경까지 잃으므로 되돌리기를 거둔다
+  const sayUndoable = (text, undo, endsOn) => say(text, { undo: true, endsOn, action: { label: "되돌리기", run: () => { undo(); setRevision(n => n + 1); say("되돌렸습니다."); } } });
+  const edited = id => setNotice(n => n?.endsOn && (n.endsOn === "any" || n.endsOn === id) ? null : n);
 
   // 예전 모델로 저장한 계획이 있으면 이전·새 결과를 닫을 때까지 보여준다. 새로 시작한 사람에게는 보이지 않는다
   const [upgradePlans, setUpgradePlans] = useState(() =>
@@ -58,25 +66,25 @@ function App() {
   const closeUpgrade = () => { writeFlag(VERSION_KEY, ASSUMPTIONS.version); setUpgradePlans(null); };
   useEffect(() => { if (initial.isNew) writeFlag(VERSION_KEY, ASSUMPTIONS.version); }, []);
 
+  // Ctrl+Z: 글자를 고치는 중이면 브라우저의 되돌리기를 따른다
   useEffect(() => {
-    if (!toast || toast.includes(AGES_UPDATED_NOTICE)) return;   // 한 번만 뜨므로 직접 닫을 때까지 둔다
-    const t = setTimeout(() => setToast(null), Math.max(6000, toast.length * 130));
-    return () => clearTimeout(t);
-  }, [toast]);
+    if (!notice?.undo || showWizard || showAssumptions) return;
+    const onKey = e => {
+      if (e.code !== "KeyZ" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.target.closest?.("input, select, textarea")) return;
+      e.preventDefault();
+      notice.action.run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [notice, showWizard, showAssumptions]);
 
-  // 리셋 버튼: 첫 클릭은 확인 단계, 3초 안에 다시 누르면 실행
   useEffect(() => {
-    if (!resetArmed) return;
-    const t = setTimeout(() => setResetArmed(false), 3000);
-    return () => clearTimeout(t);
-  }, [resetArmed]);
-
-  useEffect(() => {
-    if (!storageBlocked && !saveScenarios(scenarios, activeId)) setToast("설정을 저장하지 못했습니다. ⋯ 메뉴에서 JSON 백업을 내려받아 보관해주세요.");
+    if (!storageBlocked && !saveScenarios(scenarios, activeId)) say("설정을 저장하지 못했습니다. ⋯ 메뉴에서 JSON 백업을 내려받아 보관해주세요.", { error: true });
   }, [scenarios, activeId, storageBlocked]);
 
   const active = scenarios.find(s => s.id === activeId) || scenarios[0];
   const setInputField = (k) => (v) => {
+    edited(active.id);
     setScenarios(prev => prev.map(s => {
       if (s.id !== active.id) return s;
       const newInput = normalizeInput({ ...s.input, ...withBalanceMonth(s.input, { [k]: v }), _sources: { ...s.input._sources, [k]: "user" } });
@@ -84,13 +92,15 @@ function App() {
     }));
   };
   const setInputPatch = (patch, options) => {
+    edited(active.id);
     setScenarios(prev => prev.map(s =>
       s.id === active.id ? withInput(s, applyInputPatch(s.input, patch, options)) : s
     ));
   };
   const renameScenario = (id, name) => {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed || trimmed === scenarios.find(s => s.id === id)?.name) return;
+    edited(id);
     setScenarios(prev => prev.map(s => s.id === id ? { ...s, name: trimmed } : s));
   };
   // 비교할 퇴직 나이는 +5, −5, +10 순으로 제안한다
@@ -110,36 +120,45 @@ function App() {
 
   const removeScenario = (id) => {
     if (scenarios.length <= 1) return;
-    const next = scenarios.filter(s => s.id !== id);
+    const at = scenarios.findIndex(s => s.id === id), gone = scenarios[at], next = scenarios.filter(s => s.id !== id);
     setScenarios(next);
-    // 프리셋 시나리오가 모두 사라지면 프리셋 상태 초기화
-    if (!next.some(s => s.origin?.startsWith("preset:"))) setActivePresetId(null);
     if (activeId === id) setActiveId(next[0].id);
+    sayUndoable(`${planWord(gone.name)}을 지웠습니다.`, () => {
+      setScenarios(prev => prev.some(s => s.id === id) ? prev : withPlanColors([...prev.slice(0, at), gone, ...prev.slice(at)]));
+      if (activeId === id) setActiveId(id);
+    });
   };
 
+  // 계획 하나의 값을 덮어쓴 일을 되돌린다. 이름도 값을 따라 바뀌므로 통째로 되살린다
+  const restorePlan = plan => () => setScenarios(prev => prev.map(s => s.id === plan.id ? plan : s));
   const resetActive = () => {
-    if (!resetArmed) { setResetArmed(true); return; }
-    setResetArmed(false);
-    setScenarios(prev => prev.map(s => s.id === activeId ? withInput(s, normalizeInput({ ...KR_DEFAULTS, balanceMonth: currentMonth() })) : s));
+    setScenarios(prev => prev.map(s => s.id === active.id ? withInput(s, normalizeInput({ ...KR_DEFAULTS, balanceMonth: currentMonth() })) : s));
+    setRevision(n => n + 1);
+    sayUndoable(`${planWord(active.name)}을 처음 값으로 바꿨습니다.`, restorePlan(active), active.id);
   };
 
+  const restoreAll = () => { setScenarios(scenarios); setActiveId(active.id); };
   const applyPreset = (preset) => {
-    // 기존 프리셋 시나리오 제거 (origin이 "preset:"으로 시작하는 것들)
-    const manual = scenarios.filter(s => !s.origin || !s.origin.startsWith("preset:"));
-    const baseInput = active.input;
-    const generated = preset.generate(baseInput);
-    // 총 시나리오 수를 SCENARIO_COLORS 수(4) 이하로 제한
-    const maxNew = Math.max(0, SCENARIO_COLORS.length - manual.length);
-    const trimmed = generated.slice(0, maxNew);
-    if (trimmed.length === 0) return;
-    const newScenarios = trimmed.map(g => ({ ...makeScenario(g.suffix, { ...baseInput, ...g.patch }), color: null, origin: `preset:${preset.id}` }));
+    // 앞서 만든 묶음은 새 묶음으로 바꾼다. 직접 만든 계획이 하나도 없으면 지금 보는 계획을 남긴다
+    const own = scenarios.filter(s => !fromGroup(s)), manual = own.length ? own : [{ ...active, origin: undefined }];
+    const generated = preset.generate(active.input), made = generated.slice(0, Math.max(0, SCENARIO_COLORS.length - manual.length));
+    if (made.length === 0) return;
+    const newScenarios = made.map(g => ({ ...makeScenario(g.suffix, { ...active.input, ...g.patch }), color: null, origin: `preset:${preset.id}` }));
     setScenarios(withPlanColors([...manual, ...newScenarios]));
-    setActivePresetId(preset.id);
+    if (!manual.some(s => s.id === active.id)) setActiveId(manual[0].id);
+    const replaced = scenarios.length - manual.length;
+    sayUndoable([
+      made.length < generated.length ? `계획은 ${SCENARIO_COLORS.length}개까지라 ‘${preset.label}’ ${generated.length}개 중 ${made.length}개만 만들었습니다.` : `‘${preset.label}’ 계획 ${made.length}개를 만들었습니다.`,
+      replaced > 0 && `앞서 만든 묶음 비교 ${replaced}개는 지웠습니다.`,
+    ].filter(Boolean).join(" "), restoreAll, "any");
   };
 
   const clearPreset = () => {
-    setScenarios(prev => prev.filter(s => !s.origin || !s.origin.startsWith("preset:")));
-    setActivePresetId(null);
+    const next = scenarios.filter(s => !fromGroup(s));
+    if (!next.length) return;
+    setScenarios(next);
+    if (!next.some(s => s.id === active.id)) setActiveId(next[0].id);
+    sayUndoable(`묶음 비교 계획 ${scenarios.length - next.length}개를 지웠습니다.`, restoreAll, "any");
   };
 
   const applyInsightAsNewScenario = (ins) => {
@@ -154,6 +173,9 @@ function App() {
     setScenarios(prev => prev.map(s => s.id === active.id
       ? withInput(s, normalizeInput(result))
       : s));
+    setRevision(n => n + 1);
+    // 처음 온 사람에게는 되돌릴 자기 값이 없다
+    if (wizardSeen) sayUndoable(`${planWord(active.name)}에 빠른 설정 값을 넣었습니다.`, restorePlan(active), active.id);
     closeWizard();
   };
 
@@ -260,12 +282,17 @@ function App() {
   const resetFields = fields => {
     const patch = Object.fromEntries(fields.map(k=>[k,k === "projectionStress" ? false : KR_DEFAULTS[k]]));
     setInputPatch(patch, { source: "default" });
+    setRevision(n => n + 1);
+  };
+  const resetSection = title => {
+    resetFields(SECTION_FIELDS[title] ?? []);
+    sayUndoable(`‘${title}’ 값을 모두 기본값으로 바꿨습니다.`, restorePlan(active), active.id);
   };
   const exportJSON = () => {
     try {
       const url=URL.createObjectURL(new Blob([serializeBackup(scenarios,activeId)],{type:'application/json'}));
       const a=document.createElement('a'); a.href=url; a.download='retirement-scenarios.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
-    } catch (error) { setToast(`백업 실패: ${error.message}`); }
+    } catch (error) { say(`백업 실패: ${error.message}`, { error: true }); }
   };
   const importJSON = async event => {
     const file=event.target.files?.[0]; event.target.value=''; if(!file) return;
@@ -275,12 +302,12 @@ function App() {
       // Import appends instead of replacing the current plans.
       const additions=restored.scenarios.map(s=>({...s,id:uid(),color:null}));
       setScenarios(prev=>withPlanColors([...prev,...additions])); setActiveId(additions[0].id); setStorageBlocked(false);
-      setToast(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.olderModel?' 예전 계산 방식으로 만든 백업이라 결과가 달라질 수 있습니다.':''}${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`);
-    } catch(error) { setToast(`가져오기 실패: ${error.message}`); }
+      say(`백업을 비교 시나리오로 추가했습니다. 기존 설정은 유지됩니다.${restored.olderModel?' 예전 계산 방식으로 만든 백업이라 결과가 달라질 수 있습니다.':''}${restored.agesUpdated?` ${AGES_UPDATED_NOTICE}`:''}`, { stays: restored.agesUpdated });
+    } catch(error) { say(`가져오기 실패: ${error.message}`, { error: true }); }
   };
 
   return (
-    <FieldContext.Provider value={{input:i,errors:fieldErrors,onReset:k=>resetFields([k]),onResetSection:title=>resetFields(SECTION_FIELDS[title]??[])}}>
+    <FieldContext.Provider value={{input:i,errors:fieldErrors,revision,onReset:k=>resetFields([k]),onResetSection:resetSection}}>
     <div className="min-h-screen">
       {showWizard && (
         <SetupWizard
@@ -330,7 +357,7 @@ function App() {
                 </div>
               ))}
             </div>
-            <CompareMenu input={i} scenarios={scenarios} nextRetireAge={nextRetireAge} activePresetId={activePresetId}
+            <CompareMenu input={i} scenarios={scenarios} nextRetireAge={nextRetireAge} hasGroup={scenarios.some(fromGroup) && !scenarios.every(fromGroup)}
               onAddRetirement={addRetirementPlan} onCopy={copyPlan} onPreset={applyPreset} onClearPreset={clearPreset} />
           </div>
         </div>
@@ -352,8 +379,8 @@ function App() {
             <p className="mt-4 text-[13px] leading-snug text-slate-600">처음 들어 있는 값은 중위 수준의 예시입니다. <button type="button" className="in-text underline" onClick={() => setShowAssumptions(true)}>출처 보기</button></p>
             <button
               onClick={resetActive}
-              className={`w-full mt-2 px-3 py-2 text-[13px] rounded-md border transition-colors ${resetArmed ? "border-red-300 bg-red-50 text-red-700 font-medium" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
-            >{resetArmed ? "정말 되돌릴까요? 한 번 더 누르면 바뀝니다" : "이 계획을 처음 값으로 되돌리기"}</button>
+              className="w-full mt-2 px-3 py-2 text-[13px] rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+            >이 계획을 처음 값으로 되돌리기</button>
           </div>
         </aside>
 
@@ -364,16 +391,6 @@ function App() {
           aria-labelledby={isStacked ? "results-tab" : undefined}
           className={`lg:col-span-8 xl:col-span-9 space-y-4 min-w-0 break-keep ${isStacked && mobileView !== "results" ? "hidden" : ""}`}
         >
-
-          {/* 마이그레이션 토스트 */}
-          {toast && (
-            <div className="flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-[13px] text-blue-900" role="status" aria-live="polite">
-              <span className="shrink-0 font-bold">ℹ</span>
-              <span className="flex-1">{toast}</span>
-              <button onClick={() => setToast(null)} aria-label="알림 닫기" className="text-blue-800 hover:text-blue-950 text-base leading-none shrink-0 w-11 -my-3 -mr-3">×</button>
-            </div>
-          )}
-
           {upgradePlans && <UpgradeNotice plans={upgradePlans} onClose={closeUpgrade} />}
 
           {/* C9: 검증 경고 배너 */}
@@ -438,24 +455,27 @@ function App() {
         </section>
       </main>
 
-      {/* 입력과 결과가 세로로 쌓이는 화면(<1024px): 엄지가 닿는 아래쪽에서 바꾸고, 입력하면서 결과를 바로 본다 */}
-      {isStacked && (
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-4 pt-1.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar
-          style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
-          {mobileView === "inputs" && (
-            <p className={`pb-1.5 text-center text-sm text-slate-700 ${mcStale ? "opacity-60" : ""}`}>
-              <b className="text-slate-900">{statusText(activeResult)}</b> · {mcResult ? <>성공확률 <span className="num">{mcResult.successRate}%</span> ({livingStandard(i, activeResult)?.level === "below" ? "최소 생활비 미만" : mcVerdict(mcResult.successRate).text})</> : "성공확률 계산 중…"}
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 max-w-md mx-auto" role="tablist" aria-label="화면 전환" onKeyDown={moveTab}>
-            {[["results", "결과"], ["inputs", "입력"]].map(([view, label]) => (
-              <button key={view} id={`${view}-tab`} type="button" role="tab" aria-selected={mobileView === view} aria-controls={`${view}-panel`} tabIndex={mobileView === view ? 0 : -1}
-                onClick={() => switchMobileView(view)}
-                className={`rounded-md text-sm ${mobileView === view ? "bg-white shadow text-slate-900 font-semibold" : "text-slate-700"}`}>{label}</button>
-            ))}
+      <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none">
+        <Notice notice={notice} onClose={() => setNotice(null)} />
+        {/* 입력과 결과가 세로로 쌓이는 화면(<1024px): 엄지가 닿는 아래쪽에서 바꾸고, 입력하면서 결과를 바로 본다 */}
+        {isStacked && (
+          <div className="pointer-events-auto bg-white border-t border-slate-200 px-4 pt-1.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar
+            style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
+            {mobileView === "inputs" && (
+              <p className={`pb-1.5 text-center text-sm text-slate-700 ${mcStale ? "opacity-60" : ""}`}>
+                <b className="text-slate-900">{statusText(activeResult)}</b> · {mcResult ? <>성공확률 <span className="num">{mcResult.successRate}%</span> ({livingStandard(i, activeResult)?.level === "below" ? "최소 생활비 미만" : mcVerdict(mcResult.successRate).text})</> : "성공확률 계산 중…"}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 max-w-md mx-auto" role="tablist" aria-label="화면 전환" onKeyDown={moveTab}>
+              {[["results", "결과"], ["inputs", "입력"]].map(([view, label]) => (
+                <button key={view} id={`${view}-tab`} type="button" role="tab" aria-selected={mobileView === view} aria-controls={`${view}-panel`} tabIndex={mobileView === view ? 0 : -1}
+                  onClick={() => switchMobileView(view)}
+                  className={`rounded-md text-sm ${mobileView === view ? "bg-white shadow text-slate-900 font-semibold" : "text-slate-700"}`}>{label}</button>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
     </FieldContext.Provider>
   );

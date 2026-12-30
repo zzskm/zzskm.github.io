@@ -17,6 +17,8 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
   const cancelled = useRef(false);
   const hardMax = Math.max(max, typedMax ?? max);
   useEffect(() => { if (!focused && !error) setDraft(String((value ?? 0) / scale)); }, [value, scale, focused, error]);
+  // 기본값으로 바꾸거나 되돌리면 잘못 넣고 남겨 둔 글도 지운다
+  useEffect(() => { setError(''); setDraft(String((value ?? 0) / scale)); }, [context.revision]);
   const isInteger = integer || ['세', '년'].includes(unit);
   const parsed = parseNumericDraft(draft, { value, min, max: hardMax, scale, integer: isInteger });
   const commit = () => {

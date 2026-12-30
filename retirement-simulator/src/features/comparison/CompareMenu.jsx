@@ -7,7 +7,7 @@ import { availableExplorePresets } from "./presets.js";
 const MENU_WIDTH = 288;
 
 // 탭 옆의 +. 여기와 '조정해 보기'에서만 비교 계획을 만든다
-export function CompareMenu({ input, scenarios, nextRetireAge, activePresetId, onAddRetirement, onCopy, onPreset, onClearPreset }) {
+export function CompareMenu({ input, scenarios, nextRetireAge, hasGroup, onAddRetirement, onCopy, onPreset, onClearPreset }) {
   const { open, left, root, trigger, toggle, run } = usePopover(MENU_WIDTH);
   const limit = SCENARIO_COLORS.length;
   const full = scenarios.length >= limit;
@@ -29,7 +29,7 @@ export function CompareMenu({ input, scenarios, nextRetireAge, activePresetId, o
               {p.label}<span className="block text-[13px] text-slate-600">{p.description}</span>
             </button>
           ))}
-          {activePresetId && <button type="button" className={item} onClick={run(onClearPreset)}>묶음 비교 지우기</button>}
+          {hasGroup && <button type="button" className={item} onClick={run(onClearPreset)}>묶음 비교 지우기</button>}
         </div>
       )}
     </div>

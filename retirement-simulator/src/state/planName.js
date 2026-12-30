@@ -18,4 +18,7 @@ export function followName(name, before, after) {
   return reworkName({ retireAge: rework[1] || retireMoved ? after.retireAge : null, end, income });
 }
 
+// 알림에서 계획을 부르는 말. 이름이 '계획'으로 끝나도 겹치지 않고, 뒤에는 늘 '을'이 붙는다
+export const planWord = name => /계획$/.test(name) ? `‘${name}’` : `‘${name}’ 계획`;
+
 export const withInput = (plan, input) => ({ ...plan, name: followName(plan.name, plan.input, input), input });

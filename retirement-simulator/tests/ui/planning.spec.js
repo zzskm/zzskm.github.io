@@ -377,6 +377,35 @@ test('the comparison menu closes with Escape, stops at four plans and can undo a
  await menu.getByRole('button',{name:'묶음 비교 지우기'}).click();await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2);
 });
 
+const notice=page=>page.locator('[data-notice]'),undo=page=>notice(page).getByRole('button',{name:'되돌리기',exact:true});
+test('a removed plan comes back whole, at its old place and in view',async({page})=>{
+ await seed(page,{},{retireAge:63,savingsBalance:4321},{retireAge:65});await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();
+ await expect.poll(async()=>(await stored(page)).activeId).toBe('p1');const before=await stored(page);
+ for(const bring of [()=>undo(page).click(),()=>page.keyboard.press('Control+z')]){
+  await page.getByRole('button',{name:'계획 1 시나리오 삭제'}).click();await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.id)).toEqual(['p0','p2']);
+  await expect(notice(page)).toContainText('‘계획 1’ 계획을 지웠습니다.');await expect(notice(page)).toBeInViewport({ratio:1});
+  await bring();await expect.poll(async()=>await stored(page)).toEqual(before);await expect(undo(page)).toHaveCount(0);
+ }
+});
+test('starting over can be undone with its name, until the plan is changed again',async({page})=>{
+ await seed(page,{retireAge:63,savingsBalance:4321});await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('retirement-sim-v5'));s.scenarios[0].name='퇴직 63세';localStorage.setItem('retirement-sim-v5',JSON.stringify(s));});await page.reload();await inputPanel(page);
+ const before=await stored(page),reset=page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'}),retire=page.locator('[data-field-key="retireAge"]'),values=async()=>{const {name,input}=(await stored(page)).scenarios[0];return [name,input.retireAge,input.savingsBalance];};
+ await retire.fill('999');await retire.press('Enter');await expect(retire).toHaveValue('999');   // a wrong value left in the field goes too
+ await reset.click();await expect.poll(values).toEqual(['퇴직 60세',60,KR_DEFAULTS.savingsBalance]);await expect(retire).toHaveValue('60');await expect(notice(page)).toBeInViewport({ratio:1});
+ await undo(page).click();await expect.poll(async()=>await stored(page)).toEqual(before);await expect(retire).toHaveValue('63');
+ await reset.click();await expect(undo(page)).toBeVisible();await retire.fill('61');await retire.press('Enter');await expect.poll(values).toEqual(['퇴직 61세',61,KR_DEFAULTS.savingsBalance]);await expect(undo(page)).toHaveCount(0);
+});
+test('a group that replaces another says so and can be undone, and values set by the quick setup too',async({page})=>{
+ await page.goto('/retirement-simulator/');await resultsPanel(page);const names=async()=>(await stored(page)).scenarios.map(s=>s.name);
+ await compareWith(page,/은퇴 시점 비교/);await expect.poll(names).toEqual(['기본 계획','퇴직 57세','퇴직 63세','퇴직 65세']);await expect(notice(page)).toContainText('계획 3개를 만들었습니다.');
+ await compareWith(page,/^생활비 비교/);await expect.poll(names).toHaveLength(3);await expect(notice(page)).toContainText('앞서 만든 묶음 비교 3개는 지웠습니다.');
+ await undo(page).click();await expect.poll(names).toEqual(['기본 계획','퇴직 57세','퇴직 63세','퇴직 65세']);
+ await page.reload();await compareWith(page,'묶음 비교 지우기');await expect.poll(names).toEqual(['기본 계획']);await undo(page).click();await expect.poll(names).toHaveLength(4);
+ const dialog=await openWizard(page),retire=dialog.getByLabel('퇴직 나이',{exact:true});await retire.fill('66');await retire.press('Enter');
+ for(let n=0;n<2;n++)await dialog.getByRole('button',{name:'다음',exact:true}).click();await dialog.getByRole('button',{name:'계획에 반영'}).click();
+ const age=async()=>(await stored(page)).scenarios[0].input.retireAge;await expect.poll(age).toBe(66);await undo(page).click();await expect.poll(age).toBe(60);
+});
+
 test('people with plans from the older model see the change once, new people never do',async({page})=>{
  // Added after beforeEach, so it runs last and makes the visit look like one from the previous version.
  await page.addInitScript(()=>{if(!sessionStorage.getItem('older')){sessionStorage.setItem('older','1');localStorage.setItem('retirement-sim-assumptions-version','kr-v6-2026-10');}else localStorage.setItem('retirement-sim-assumptions-version',sessionStorage.getItem('seen')??'kr-v6-2026-10');});
@@ -442,7 +471,7 @@ test('unchanged balances can be confirmed for this month, and a reset plan start
  await page.goto('/retirement-simulator/');await inputPanel(page);
  const note=page.locator('#inputs-panel [data-balance-month]');
  await note.getByRole('button',{name:'7월 금액으로 바꾸기'}).click();await expect(note).toContainText('올해는 남은 6개월 치만');
- const reset=page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'});await reset.click();await page.getByRole('button',{name:/한 번 더 누르면/}).click();
+ await page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'}).click();
  await expect.poll(async()=>{const i=(await stored(page)).scenarios[0].input;return [i.balanceMonth,i.savingsBalance];}).toEqual([7,KR_DEFAULTS.savingsBalance]);
 });
 test('a new plan and a household example start in this month',async({browser,baseURL})=>{
