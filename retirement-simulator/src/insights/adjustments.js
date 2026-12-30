@@ -36,6 +36,20 @@ function badCases(input, targets) {
  ].filter(item=>changes(input,item.patch));
 }
 
+const LEAD={
+ relax:'여유가 있어 이런 선택도 할 수 있습니다.',
+ improve:'효과가 큰 순서입니다.',
+ 'improve-weak':'한 가지만으로는 부족합니다. 여러 조정을 함께 적용해 보세요.',
+};
+// The line above the suggestions says what the cards below it are. It speaks of room to spare only when there is some: not to a
+// plan that spends too little, where the first step can cost all of the success, nor when the input makes the result look better
+// than it is (doubtful). The step up to the least living cost is no improvement of the rate, so it is announced on its own.
+export function adjustmentLead(mode, items, doubtful=false) {
+ const least=items.some(item=>item.group==='least'),helps=items.some(item=>!['least','check'].includes(item.group));
+ if(mode==='relax')return doubtful?'입력을 고치면 조정안도 달라집니다.':least?'최소 생활비까지 늘려도 되는지 확인해 보세요.':helps?LEAD.relax:'나쁜 경우에도 버티는지 확인해 보세요.';
+ return (helps?LEAD[mode]:'한두 가지를 바꿔서는 나아지지 않습니다.')+(least?' 최소 생활비까지 늘리는 경우도 넣었습니다.':'');
+}
+
 // What the change does to the result, in the same words as the conclusion.
 export function adjustmentOutcome(item, mode) {
  if(item.group==='check')return [{label:'결과',to:ageText(item.checked)}];

@@ -22,4 +22,4 @@ export function exampleSections(input) {
 // 돈도 나이도 넣지 않았으면 내 결과가 아니라 예시 가구의 결과다
 export const isExampleHousehold = input => !owned(input, 'currentAge') && exampleSections(input).length === Object.keys(MONEY).length;
 export const exampleKeys = titles => titles.flatMap(title => MONEY[title].keys);
-export const householdText = i => `${i.currentAge}세 ${i.spouseEnabled ? '부부' : '1인 가구'}${i.children.length ? `, 자녀 ${i.children.length}명` : ''}`;
+export const householdText = i => `${i.currentAge}세${i.spouseEnabled ? ' 부부' : i.children.length ? '' : ' 1인 가구'}${i.children.length ? `, 자녀 ${i.children.length}명` : ''}`;

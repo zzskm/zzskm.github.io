@@ -26,6 +26,14 @@ test('a suggestion says in a short line the values it leads to',()=>{
   }
  }
 });
+test('a suggestion never names a stage that the person does not have',()=>{
+ const why=(patch,mode)=>buildCandidates(normalizeInput({...KR_DEFAULTS,spouseEnabled:false,children:[],...patch}),mode).filter(c=>c.group==='spending').map(c=>c.why);
+ for(const patch of [{currentAge:76,retireAge:62,retirementLivingCost:260},{retireAge:66,selfPensionStartAge:65}]){   // the pension is already paid, or starts before work ends
+  assert.equal(why(patch,'improve').length,4);for(const text of why(patch,'improve'))assert.match(text,/^월 [\d,]+만원으로 줄입니다\.$/);
+  assert.equal(why(patch,'relax').length,3);for(const text of why(patch,'relax'))assert.match(text,/^월 [\d,]+만원에서 [\d,]+만원으로 늘립니다\.$/);
+ }
+ for(const text of why({},'improve'))assert.match(text,/^연금 받기 전 월 [\d,]+만원, 받는 동안 [\d,]+만원으로 줄입니다\.$/);
+});
 test('target candidates match deterministic calculation and risk cashflows',()=>{
  const i=normalizeInput(KR_DEFAULTS),r=calculateScenario(i),targets=exploreTargets(i),risk=analyzeRisk(i,r);
  assert.equal(risk.bridgeShortfall,r.bridgeShortfall);assert.equal(targets.longevity.endAge,r.simEndAge+5);

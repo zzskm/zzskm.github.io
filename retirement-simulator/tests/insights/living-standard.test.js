@@ -7,7 +7,7 @@ import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { leastLivingCost, livingStandard, livingStandardText } from '../../src/insights/livingStandard.js';
 import { buildConclusion, concerns, mcVerdict } from '../../src/insights/conclusion.js';
 import { findInsights } from '../../src/insights/recommendations.js';
-import { adjustmentOutcome, pickAdjustments } from '../../src/insights/adjustments.js';
+import { adjustmentLead, adjustmentOutcome, pickAdjustments } from '../../src/insights/adjustments.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[],...patch});
 const levelOf=patch=>{const input=plan(patch);return livingStandard(input,calculateScenario(input));};
@@ -56,6 +56,20 @@ test('a plan below the least is offered that step in every situation, with what 
   const rows=adjustmentOutcome(step,insights.mode);assert.deepEqual(rows.slice(0,2),[{label:'노후 생활 수준',to:livingStandardText(livingStandard(made,calculateScenario(made))).title},{label:'성공확률',from:`${step.baseRate}%`,to:`${step.newRate}%`}]);
  }
  const fine=plan(costs(200));assert.ok(findInsights(fine,runMonteCarlo(fine).successRate).items.every(i=>i.group!=='least'));
+});
+test('spending too little is never announced as room to spare',()=>{
+ const lead=patch=>{const input=plan(patch),insights=findInsights(input,runMonteCarlo(input).successRate),items=pickAdjustments(input,insights,null);return [insights.mode,items.find(i=>i.group==='least'),adjustmentLead(insights.mode,items)];};
+ // Every case holds on 80만원 a month, and hardly any on the least living cost.
+ const [mode,step,text]=lead({currentAge:60,retireAge:60,spouseEnabled:false,hasMortgage:false,mortgageBalance:0,savingsBalance:20000,investmentBalance:0,...costs(80)});
+ assert.equal(mode,'relax');assert.equal(step.baseRate,100);assert.ok(step.newRate<75);assert.equal(text,'최소 생활비까지 늘려도 되는지 확인해 보세요.');
+ // Among improvements it is the one that costs success, so the line names it.
+ const [other,last,words]=lead({...costs(120),savingsBalance:0,retireAge:50});assert.equal(other,'improve');assert.ok(last.newRate<last.baseRate);assert.equal(words,'효과가 큰 순서입니다. 최소 생활비까지 늘리는 경우도 넣었습니다.');
+ assert.equal(lead({...costs(250),savingsBalance:90000})[2],'여유가 있어 이런 선택도 할 수 있습니다.');
+ assert.equal(adjustmentLead('relax',[{group:'retirement'}],true),'입력을 고치면 조정안도 달라집니다.');   // a result that looks better than it is promises nothing
+ // Without a card that helps, no line says that there is one.
+ assert.equal(adjustmentLead('relax',[{group:'check'}]),'나쁜 경우에도 버티는지 확인해 보세요.');
+ assert.equal(adjustmentLead('improve-weak',[{group:'check'}]),'한두 가지를 바꿔서는 나아지지 않습니다.');
+ assert.equal(adjustmentLead('improve-weak',[{group:'least'},{group:'check'}]),'한두 가지를 바꿔서는 나아지지 않습니다. 최소 생활비까지 늘리는 경우도 넣었습니다.');
 });
 test('the amount spent is explained as a sum, and too little has one name',()=>{
  const input=plan({...costs(120),savingsBalance:50000}),r=calculateScenario(input),s=livingStandard(input,r),text=livingStandardText(s);

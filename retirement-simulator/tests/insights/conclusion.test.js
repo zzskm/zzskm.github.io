@@ -8,6 +8,7 @@ import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { computeAnalysis } from '../../src/features/analysis/computeAnalysis.js';
 import { buildConclusion, chanceHelp, chanceScope, horizonText, monthlyGap, retiredText, statusText } from '../../src/insights/conclusion.js';
 import { livingStandard } from '../../src/insights/livingStandard.js';
+import { TERMS } from '../../src/insights/terms.js';
 import { pickAdjustments, adjustmentOutcome } from '../../src/insights/adjustments.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[{id:'c',birthYear:CURRENT_YEAR-8}],...patch});
@@ -36,6 +37,9 @@ test('the rate says what is varied, and the rest is behind the ?',()=>{
  assert.match(chanceScope(input,100),/100%라도 미래를 보장하지는 않습니다\.$/);   // the one rate that looks like a promise
  assert.match(chanceHelp(mc),new RegExp(`수명, 물가, 소득, 간병은 넣은 값대로 고정.*미래를 보장하는 숫자는 아닙니다.*보통 ${mc.medianDepletionAge}세부터`));
  for(const none of [null,{successRate:100,medianDepletionAge:null}])assert.doesNotMatch(chanceHelp(none),/세부터/);
+});
+test('the help about a fixed return names every way in which the home is used',()=>{
+ for(const way of ['집 축소','주택연금','월세로 옮기기'])assert.ok(TERMS.fixed.includes(way),way);
 });
 test('the last age is explained when the headline names it and it is not the age entered',()=>{
  const at=patch=>{const input=plan(patch);return horizonText(input,calculateScenario(input));};

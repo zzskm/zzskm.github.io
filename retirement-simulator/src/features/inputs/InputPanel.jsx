@@ -104,9 +104,9 @@ export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
 
     <Section title="물가와 시장 충격" more={`물가 ${percent(input.inflationRate)}`} details={<>
       <Num k="inflationRate" label="물가 상승률" {...f} />
-      <Choice label="퇴직 직후 시장 충격" value={input.stressTest} options={Object.entries(STRESS_PRESETS).map(([key, p]) => [key, p.label])} onChange={onChange("stressTest")} />
+      <Choice label={retired ? "지금부터 시장 충격" : "퇴직 직후 시장 충격"} value={input.stressTest} options={Object.entries(STRESS_PRESETS).map(([key, p]) => [key, p.label])} onChange={onChange("stressTest")} />
       {input.stressTest !== "none" && <>
-        <Note>{STRESS_PRESETS[input.stressTest]?.desc}</Note>
+        <Note>{STRESS_PRESETS[input.stressTest]?.desc.replace("퇴직 직후", retired ? "지금부터" : "퇴직 직후")}</Note>
         <Toggle label="모든 결과에 충격 반영" value={input.projectionStress === true} onChange={onChange("projectionStress")} hint="끄면 자산 그래프에서 겹쳐 보기만 합니다." />
       </>}
       {custom("scenarioBandSpread") && <Num k="scenarioBandSpread" label="그래프 띠의 수익률 폭" {...f} hint={`기본값은 ±${KR_DEFAULTS.scenarioBandSpread}%p입니다.`} />}

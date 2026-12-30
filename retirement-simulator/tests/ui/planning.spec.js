@@ -260,7 +260,7 @@ test('numbers that contradict each other give no result and lead to the field to
 test('a loan nobody repays is never shown as fine and leads to the payment',async({page})=>{
  await seed(page,{retireAge:65,monthlyMortgagePayment:0},{retireAge:65});
  const box=page.getByRole('region',{name:'결론'}),check=page.getByRole('list',{name:'확인할 입력'}),pay=page.locator('[data-field-key="monthlyMortgagePayment"]');
- await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);await expect(box).not.toHaveClass(/emerald/);await expect(check).toContainText('실제보다 좋게');
+ await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);await expect(box).not.toHaveClass(/emerald/);await expect(check).toContainText('실제보다 좋게');await expect(page.getByRole('region',{name:'조정해 보기'})).toContainText('입력을 고치면 조정안도 달라집니다.');
  await expect(page.getByRole('list',{name:'계획 비교'}).getByRole('listitem').first()).toContainText('입력 확인 필요');
  await check.getByRole('button',{name:'매달 갚는 돈 고치기'}).click();await expect(pay).toBeFocused();await expect(section(page,'집과 대출').getByRole('alert')).toContainText('0원');
  await pay.fill('80');await pay.press('Enter');await resultsPanel(page);await expect(check).toHaveCount(0);await expect(box).toHaveClass(/bg-emerald-50/);
@@ -324,7 +324,7 @@ test('an already retired plan shows current assets and no advice about the retir
  await expect(page.locator('[data-headline]')).toContainText('지금부터 매달');
  await openDetails(page);await expect(page.getByText('현재 금융자산',{exact:true})).toBeVisible();
  await expect(page.getByText('퇴직 시 금융자산',{exact:true})).toHaveCount(0);
- await expect(page.getByText(/^지금부터 시장 충격/)).toBeVisible();
+ await expect(page.locator('[data-result-details]').getByText(/^지금부터 시장 충격/)).toBeVisible();
  await expect(page.getByText('퇴직 나이',{exact:true}).and(page.locator('#results-panel *'))).toHaveCount(0);
  await expect(page.locator('[data-adjustment]').getByText(/퇴직 \d년/)).toHaveCount(0);
  await page.getByRole('button',{name:'+ 비교',exact:true}).click();
@@ -333,6 +333,7 @@ test('an already retired plan shows current assets and no advice about the retir
  await expect(page.getByRole('button',{name:/^퇴직 \d+세 계획$/})).toHaveCount(0);await page.keyboard.press('Escape');
  await inputPanel(page);
  await expect(page.locator('[data-field-key="retireAge"]')).toHaveValue('58'); // a changed field has a mark in its label
+ await expect((await openMore(page,'물가와 시장 충격')).getByRole('combobox',{name:'지금부터 시장 충격'})).toBeVisible();
  await expect(page.getByText('이미 은퇴한 계획으로 계산합니다.',{exact:false}).first()).toBeVisible();
 });
 
@@ -474,6 +475,12 @@ test('every line of the asset chart has a name in view, and no name is covered',
  const age=(await page.getByRole('region',{name:'결론'}).getByRole('heading').first().textContent()).match(/(\d+)세부터/)[1];await expect(graph.getByText(`${age}세부터 부족`)).toBeVisible();
  await expect(graph.getByRole('img',{name:'자산 흐름 차트'})).toHaveAccessibleDescription(/55세 퇴직 [\d.,]+.*\d+세 집 팔고 월세로 이사.*92세 −/);
 });
+test('the asset chart says how long a gap lasts, and its text is about the open plan alone',async({page})=>{
+ const gap={currentAge:55,retireAge:60,spouseEnabled:false,children:[],hasMortgage:false,mortgageBalance:0,savingsBalance:4000,investmentBalance:6000,bridgeLivingCost:300,retirementLivingCost:120,selfNpInputMode:'manual',selfNpManualMonthly:250};
+ await seed(page,gap,{});const status=statusText(runScenarioBand(normalizeInput({...KR_DEFAULTS,...gap})).mid);expect(status).toMatch(/^\d+~\d+세 부족$/);
+ const graph=page.getByRole('region',{name:'자산 그래프'});await expect(graph.locator('svg').getByText(status,{exact:true})).toBeVisible();await expect(graph).not.toContainText('세부터 부족');
+ await expect(page.locator('#asset-chart-text')).toHaveText(/금융자산: 55세 /);   // the other plan starts at 40
+});
 test('the asset chart explains only the lines it draws, and each can be seen',async({page})=>{
  await seed(page,{},{retireAge:63});const graph=page.getByRole('region',{name:'자산 그래프'}),key=graph.getByRole('list',{name:'자산 그래프 선 안내'}).getByRole('listitem');
  await expect(key).toHaveText(['계획 0','계획 1','집 포함 순자산',/^옅은 띠 수익률 ±2%p/,'0 아래 = 돈이 모자람',/^시장 충격/]);await expect(graph.locator('.recharts-legend-wrapper')).toHaveCount(0);
@@ -512,7 +519,7 @@ test('a plan that lasts by living below the least people need is not shown as fi
  await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);
  await expect(level).toHaveAttribute('data-living-standard','below');await expect(level).toContainText(/부부 최소 217만원보다 \d+만원 적습니다/);
  await expect(box.locator('[data-headline]')).toContainText('생활비가 최소 생활비보다 적습니다');await expect(box).toHaveClass(/bg-amber-50/);await expect(box.locator('[data-fact="chance"]')).toContainText(/\d+% · 높은 편/);await expect(level).toContainText('최소 생활비보다 적음');
- const step=page.locator('[data-adjustment]').first();await expect(step).toContainText('최소 생활비까지 늘리기');await expect(step).toContainText(/노후 생활 수준\s*최소와 적정 사이/);await expect(step).toContainText(/성공확률\s*\d+% → \d+%/);
+ const step=page.locator('[data-adjustment]').first(),changes=page.getByRole('region',{name:'조정해 보기'});await expect(changes).toContainText('최소 생활비까지 늘려도 되는지 확인해 보세요.');await expect(changes).not.toContainText('여유가 있어');await expect(step).toContainText('최소 생활비까지 늘리기');await expect(step).toContainText(/노후 생활 수준\s*최소와 적정 사이/);await expect(step).toContainText(/성공확률\s*\d+% → \d+%/);
  await step.getByRole('button').click();await expect.poll(async()=>(await stored(page)).scenarios.at(-1).name).toMatch(/^노후 생활비 월 \d+만원$/);await expect(level).toHaveAttribute('data-living-standard','between');await notice(page).getByRole('button',{name:'원래 계획으로'}).click();await expect(level).toHaveAttribute('data-living-standard','below');
  await pickPlan(page,1);
  await expect(level).toHaveAttribute('data-living-standard','comfortable');await expect(box).toHaveClass(/bg-emerald-50/);

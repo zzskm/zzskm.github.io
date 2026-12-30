@@ -3,7 +3,7 @@ import { hasSideWork, homePlan, homePlanPatch, isAlreadyRetired, retirementStart
 import { calculateScenario } from '../model/cashflow.js';
 // why: one short line with what the label does not say, mostly the values before and after.
 export function buildCandidates(input, mode='improve') {
- const out=[],retireStart=retirementStartAge(input);
+ const out=[],retireStart=retirementStartAge(input),bridge=retireStart<input.selfPensionStartAge;   // bridge: some years without work and pension
  const add=(key,label,why,patch,burden,group)=>{
   const applied=normalizeInput({...input,...patch});
   const exact=Object.fromEntries(Object.keys(patch).filter(k=>applied[k]!==input[k]).map(k=>[k,applied[k]]));
@@ -13,14 +13,14 @@ export function buildCandidates(input, mode='improve') {
   for(const n of [1,2,3])if(input.retireAge-n>input.currentAge)add(`earlier${n}`,`퇴직 ${n}년 앞당기기`,`${input.retireAge}세에서 ${input.retireAge-n}세로 앞당깁니다.`,{retireAge:input.retireAge-n},n,'retirement');
   for(const p of [.05,.1,.15]){
    const n=Math.max(1,Math.round(input.retirementLivingCost*p));
-   if(input.retirementLivingCost+n<=3000)add(`spend${n}`,`노후 월 생활비 ${n}만원 늘리기`,`연금 받는 동안 월 ${input.retirementLivingCost.toLocaleString()}만원에서 ${(input.retirementLivingCost+n).toLocaleString()}만원으로 늘립니다.`,{retirementLivingCost:input.retirementLivingCost+n},1,'spending');
+   if(input.retirementLivingCost+n<=3000)add(`spend${n}`,`노후 월 생활비 ${n}만원 늘리기`,`${bridge?'연금 받는 동안 ':''}월 ${input.retirementLivingCost.toLocaleString()}만원에서 ${(input.retirementLivingCost+n).toLocaleString()}만원으로 늘립니다.`,{retirementLivingCost:input.retirementLivingCost+n},1,'spending');
   }
   return out;
  }
  if(!isAlreadyRetired(input)&&input.selfCurrentSalary>0)for(const n of [1,2,3,5])if(input.retireAge+n<=Math.min(75,input.selfLifeExpectancy-1))add(`later${n}`,`퇴직 ${n}년 늦추기`,`${input.retireAge}세에서 ${input.retireAge+n}세로 늦춥니다.`,{retireAge:input.retireAge+n},n,'retirement');
  for(const p of [.05,.1,.15,.2]){
   const b=Math.max(50,Math.round(input.bridgeLivingCost*(1-p))),r=Math.max(50,Math.round(input.retirementLivingCost*(1-p)));
-  if(b<=input.bridgeLivingCost&&r<=input.retirementLivingCost)add(`cut${p}`,`퇴직 후 생활비 약 ${Math.round(p*100)}% 줄이기`,b===r?`월 ${b.toLocaleString()}만원으로 줄입니다.`:`연금 받기 전 월 ${b.toLocaleString()}만원, 받는 동안 ${r.toLocaleString()}만원으로 줄입니다.`,{bridgeLivingCost:b,retirementLivingCost:r},Math.ceil(p*20),'spending');
+  if(b<=input.bridgeLivingCost&&r<=input.retirementLivingCost)add(`cut${p}`,`퇴직 후 생활비 약 ${Math.round(p*100)}% 줄이기`,!bridge||b===r?`월 ${r.toLocaleString()}만원으로 줄입니다.`:`연금 받기 전 월 ${b.toLocaleString()}만원, 받는 동안 ${r.toLocaleString()}만원으로 줄입니다.`,{bridgeLivingCost:b,retirementLivingCost:r},Math.ceil(p*20),'spending');
  }
  if(retireStart<sideWorkEndAge(input))for(const n of [25,50,100])if(input.postRetireSideIncome+n<=2000)add(`side${n}`,`퇴직 후 ${sideWorkEndAge(input)}세까지 월 ${n}만원 ${hasSideWork(input)?'더 ':''}벌기`,'세금을 뺀 금액입니다.',{postRetireSideIncome:input.postRetireSideIncome+n},Math.ceil(n/25),'bridge');
  if(!isAlreadyRetired(input)&&input.selfCurrentSalary>0)for(const p of [.05,.1,.15]){

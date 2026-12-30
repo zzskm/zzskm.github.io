@@ -1,13 +1,8 @@
 import React, { useMemo } from "react";
-import { pickAdjustments, adjustmentOutcome } from "../../insights/adjustments.js";
+import { pickAdjustments, adjustmentLead, adjustmentOutcome } from "../../insights/adjustments.js";
+import { looksTooGood } from "../../insights/inputProblems.js";
 import { SCENARIO_COLORS } from "../../model/defaults.js";
 import { BusyBadge, useKeptHeight } from "../../components/Busy.jsx";
-
-const LEAD = {
-  relax: "여유가 있어 이런 선택도 할 수 있습니다.",
-  improve: "효과가 큰 순서입니다.",
-  "improve-weak": "한 가지만으로는 부족합니다. 여러 조정을 함께 적용해 보세요.",
-};
 
 // busy: 새 조정안을 찾는 동안. 앞선 조정안이 있으면 흐리게 남기되 누를 수는 없다
 export function Adjustments({ input, insights, targets, busy, failed, canCompare, onCompare }) {
@@ -18,7 +13,7 @@ export function Adjustments({ input, insights, targets, busy, failed, canCompare
       {busy && insights && <BusyBadge />}
       <div className="flex items-baseline gap-x-2 flex-wrap mb-3">
         <h2 className="text-base font-semibold">조정해 보기</h2>
-        {insights && <p className="text-sm text-slate-600">{LEAD[insights.mode]}</p>}
+        {insights && <p className="text-sm text-slate-600">{adjustmentLead(insights.mode, items, looksTooGood(input))}</p>}
       </div>
       {!insights ? (
         <p className="text-sm text-slate-600 min-h-[21rem] md:min-h-[13.5rem]" role="status">{failed ? "조정안을 계산하지 못했습니다." : "조정안을 계산하는 중입니다…"}</p>

@@ -30,4 +30,5 @@ export function inputProblems(input) {
 }
 // 잘못 넣은 채 둔 칸(칸마다 { label, used }). 결과는 맞지만 화면에 보이는 값으로 계산한 것이 아니다
 export const leftWrong=fields=>Object.entries(fields).map(([field,{label,used}])=>({key:`left:${field}`,kind:'left',field,label,text:`‘${label}’ 칸의 값이 잘못됐습니다. 아래 결과는 ${used}일 때입니다.`}));
-export const cannotCalculate=input=>inputProblems(input).some(p=>p.kind==='stop');
+const has=kind=>input=>inputProblems(input).some(p=>p.kind===kind);
+export const cannotCalculate=has('stop'),looksTooGood=has('doubt');

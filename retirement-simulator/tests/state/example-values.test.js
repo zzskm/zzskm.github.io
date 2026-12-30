@@ -18,6 +18,7 @@ test('nothing entered: the starting values and every household example are an ex
   }
   assert.equal(householdText(start), '40세 부부, 자녀 1명');
   assert.equal(householdText(createHouseholdPresetInput('solo')), '40세 1인 가구');
+  assert.equal(householdText({ ...start, spouseEnabled: false }), '40세, 자녀 1명');   // with a child nobody lives alone
 });
 test('plans made to compare with the example are still an example', () => {
   for (const p of EXPLORE_PRESETS.filter(p => p.id !== 'savings')) for (const { patch } of p.generate(start)) assert.ok(isExampleHousehold(normalizeInput({ ...start, ...patch })), p.id);

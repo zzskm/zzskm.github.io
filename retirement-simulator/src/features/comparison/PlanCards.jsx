@@ -1,6 +1,6 @@
 import React from "react";
 import { mcVerdict, statusText } from "../../insights/conclusion.js";
-import { inputProblems } from "../../insights/inputProblems.js";
+import { looksTooGood } from "../../insights/inputProblems.js";
 import { livingStandard, livingStandardText } from "../../insights/livingStandard.js";
 import { fmt만원 } from "../../utils/formatting.js";
 
@@ -31,7 +31,7 @@ export function PlanCards({ plans, bandsById, rateOf, activeId, onActivate }) {
 
 function Numbers({ input, result, rate, busy, fix }) {
   if (fix) return <span className="block text-sm font-semibold text-amber-800">입력을 고쳐야 결과가 나옵니다</span>;
-  const living = livingStandard(input, result), doubtful = inputProblems(input).some(p => p.kind === "doubt");
+  const living = livingStandard(input, result), doubtful = looksTooGood(input);
   return <>
     <span className="block text-sm font-semibold text-slate-900">성공확률 {rate === undefined ? "계산 중…" : rate === null ? "모름"
       : <span className={`num text-base ${doubtful ? "" : TONE[mcVerdict(rate).tone]} ${busy ? "opacity-50" : ""}`}>{rate}%</span>}</span>

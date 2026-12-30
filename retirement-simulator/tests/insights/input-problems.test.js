@@ -7,6 +7,7 @@ import { SECTION_FIELDS } from '../../src/state/sections.js';
 import { HOUSEHOLD_PRESETS, createHouseholdPresetInput } from '../../src/features/comparison/householdPresets.js';
 import { cannotCalculate, inputProblems, leftWrong } from '../../src/insights/inputProblems.js';
 import { withUnit } from '../../src/utils/formatting.js';
+import { parseNumericDraft } from '../../src/utils/units.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,...patch});
 const CASES=[
@@ -22,7 +23,8 @@ const CASES=[
  [{investmentReturnRate:2.5},'note','investmentReturnRate',/물가 상승률\(2\.5%\)보다 높지 않아/],
 ];
 test('a wrong value left in a field says which value the result is for',()=>{
- assert.deepEqual([[60,'세'],[2000,'만원'],[12345,'만원'],[200,'만원/월'],[6.5,'%'],[1.5,'×'],[0.6,'']].map(([v,unit])=>withUnit(v,unit)),['60세','2,000만원','12,345만원','월 200만원','6.5%','1.5배','0.6']);
+ assert.deepEqual([[60,'세'],[2000,'만원'],[12345,'만원'],[200,'만원/월'],[6.5,'%'],[1.5,'×'],[0.6,''],[2018,'년']].map(([v,unit])=>withUnit(v,unit)),['60세','2,000만원','12,345만원','월 200만원','6.5%','1.5배','0.6','2018년']);
+ const range=(max,unit)=>parseNumericDraft('99999',{min:1900,max,unit}).error;assert.equal(range(2026,'년'),'1900~2026 사이로 넣어 주세요.');assert.equal(range(3000,'만원'),'1,900~3,000 사이로 넣어 주세요.');   // a year has no comma
  const [age,pay]=leftWrong({retireAge:{label:'퇴직 나이',used:'60세'},'본인 소득':{label:'본인 소득',used:'3,600만원'}});
  assert.deepEqual([age.field,age.label,age.text],['retireAge','퇴직 나이','‘퇴직 나이’ 칸의 값이 잘못됐습니다. 아래 결과는 60세일 때입니다.']);
  assert.equal(pay.field,'본인 소득');assert.deepEqual(leftWrong({}),[]);

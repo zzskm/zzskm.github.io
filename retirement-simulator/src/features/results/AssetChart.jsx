@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceArea, ReferenceLine, ReferenceDot } from "recharts";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
 import { fmt만원, fmt축 } from "../../utils/formatting.js";
+import { firstShortText } from "../../insights/shortfall.js";
 import { TERMS } from "../../insights/terms.js";
 import { Help } from "../../components/Help.jsx";
 import { FLAG_ROW, chartFlags, placeFlags } from "./chartFlags.js";
@@ -57,7 +58,8 @@ export function AssetChart({ scenarios, bandsById, active, isMobile }) {
   // 집도 보증금도 없으면 순자산은 금융자산과 같은 선이다
   const worth = result.yearlyAssetFlow.some(y => y.netWorth !== y.financialAssets) && (input.housingMode === "own" ? "집 포함 순자산" : "보증금 포함 순자산");
   const at = age => result.yearlyAssetFlow.find(y => y.age === age)?.financialAssets;
-  const spoken = [`${firstAge}세 ${fmt만원(own[0])}`, ...events.filter(e => e.flag && e.age > firstAge && e.age < result.simEndAge).map(e => `${e.age}세 ${e.label} ${fmt만원(at(e.age))}`), `${result.simEndAge}세 ${fmt만원(own.at(-1))}`].join(", ");
+  const ownFirst = result.yearlyAssetFlow[0].age;   // 비교 계획은 더 어린 나이에서 시작할 수 있다
+  const spoken = [`${ownFirst}세 ${fmt만원(own[0])}`, ...events.filter(e => e.flag && e.age > ownFirst && e.age < result.simEndAge).map(e => `${e.age}세 ${e.label} ${fmt만원(at(e.age))}`), `${result.simEndAge}세 ${fmt만원(own.at(-1))}`].join(", ");
   return (
     <section aria-label="자산 그래프" className="bg-white rounded-xl border border-slate-200 p-4">
       <h2 className="text-base font-semibold">자산 흐름{scenarios.length > 1 && <span className="ml-2 text-[13px] font-normal text-slate-600">계획마다 금융자산입니다. 집은 뺐습니다.</span>}</h2>
@@ -129,7 +131,7 @@ export function AssetChart({ scenarios, bandsById, active, isMobile }) {
               const age = bandsById.get(s.id).mid.depletionAge, late = age > firstAge + (lastAge - firstAge) * 0.6;
               return age && (
                 <ReferenceDot key={`dep-${s.id}`} x={age} y={0} r={s.id === active.id ? 6 : 4} fill={s.id === active.id ? SHORT : s.color} stroke="#fff" strokeWidth={2}
-                  label={s.id === active.id ? ({ viewBox: b }) => <text x={b.x + b.width / 2 + (late ? -9 : 9)} y={b.y + b.height / 2 + (late ? 18 : -9)} textAnchor={late ? "end" : "start"} fontWeight={600} fill="#7f1d1d" {...halo}>{age}세부터 부족</text> : undefined} />
+                  label={s.id === active.id ? ({ viewBox: b }) => <text x={b.x + b.width / 2 + (late ? -9 : 9)} y={b.y + b.height / 2 + (late ? 18 : -9)} textAnchor={late ? "end" : "start"} fontWeight={600} fill="#7f1d1d" {...halo}>{firstShortText(result)}</text> : undefined} />
               );
             })}
           </ComposedChart>

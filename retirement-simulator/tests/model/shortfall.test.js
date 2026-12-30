@@ -7,7 +7,7 @@ import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { retirementReadinessInvestmentTarget } from '../../src/insights/targets.js';
 import { buildConclusion } from '../../src/insights/conclusion.js';
-import { maxShortfall, shortfallKind, shortfallRanges } from '../../src/insights/shortfall.js';
+import { firstShortText, maxShortfall, shortfallKind, shortfallRanges } from '../../src/insights/shortfall.js';
 import { adjustmentOutcome } from '../../src/insights/adjustments.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[{id:'c',birthYear:CURRENT_YEAR-8}],...patch});
@@ -71,6 +71,8 @@ test('texts separate a recovered gap from one that lasts',()=>{
  assert.deepEqual(told([end]),['89세부터 돈이 모자랍니다 · 노후에 매달 약 30만원 부족','최대 1.2억원 부족',cut]);
  assert.deepEqual(told([single,end]),['64세, 89~92세에 돈이 모자랍니다 · 노후에 매달 약 30만원 부족','최대 1.2억원 부족',`중간에 회복하지만 다시 모자랍니다. ${cut}`]);
  assert.equal(shortfallRanges(make([gap,end])),'57~69세, 89~92세');assert.equal(maxShortfall(make([])),0);
+ // The dot in the chart says "from" only where the gap lasts.
+ assert.deepEqual([[gap],[single],[end],[single,end]].map(p=>firstShortText(make(p))),['57~69세 부족','64세 부족','89세부터 부족','64세 부족']);
 });
 test('diagnosis and suggestions use the first shortfall',()=>{
  const input=once(),r=calculateScenario(input);

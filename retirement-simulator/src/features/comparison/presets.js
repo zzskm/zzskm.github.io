@@ -25,12 +25,13 @@ const EXPLORE_PRESETS = [
   },
   {
     id: "stress", label: "시장 충격 비교",
-    description: "퇴직 직후 시장이 나빠지면?",
+    description: "퇴직 직후 시장이 나빠지면?", whenRetired: "지금부터 시장이 나빠지면?",
     generate: () => ["mild", "severe", "2008"].map(stressTest => ({ patch: { stressTest, projectionStress: true } }))
   },
 ];
 
-// 이미 은퇴했으면 퇴직 시점과 일하는 동안의 저축은 비교할 것이 없다
-const availableExplorePresets = (input) => EXPLORE_PRESETS.filter(p => !p.workingOnly || !isAlreadyRetired(input));
+// 이미 은퇴했으면 퇴직 시점과 일하는 동안의 저축은 비교할 것이 없고, 시장 충격은 지금부터 온다고 본다
+const availableExplorePresets = (input) => !isAlreadyRetired(input) ? EXPLORE_PRESETS
+  : EXPLORE_PRESETS.filter(p => !p.workingOnly).map(p => p.whenRetired ? { ...p, description: p.whenRetired } : p);
 
 export { EXPLORE_PRESETS, availableExplorePresets };
