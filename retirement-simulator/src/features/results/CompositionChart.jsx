@@ -5,14 +5,14 @@ import { ChartKey } from "./ChartKey.jsx";
 
 const LOAN = "대출 (−)";
 // 금융자산은 파랑, 부동산은 초록 계열에서 진하기로 나누고, 대출만 빨강이다. 쌓이는 순서로 이웃한 색이 색각 이상에서도 구분되는지 확인했다
-const COLOR = { "저축성 자산": "#1757ac", "투자성 자산": "#519ced", "주택": "#3fbf9b", "보증금": "#008571", [LOAN]: "#dc2626" };
-const GROUPS = [["금융자산", ["저축성 자산", "투자성 자산"]], ["부동산", ["주택", "보증금"]], ["빚", [LOAN]]];
+const COLOR = { "예금·현금": "#1757ac", "투자·퇴직연금": "#519ced", "주택": "#3fbf9b", "보증금": "#008571", [LOAN]: "#dc2626" };
+const GROUPS = [["금융자산", ["예금·현금", "투자·퇴직연금"]], ["부동산", ["주택", "보증금"]], ["빚", [LOAN]]];
 
 export function CompositionChart({ result, isMobile }) {
   const data = result.yearlyAssetFlow.map(y => ({
     age: y.age,
-    "저축성 자산": Math.max(0, y.financialSavings),
-    "투자성 자산": Math.max(0, y.financialInvestments),
+    "예금·현금": Math.max(0, y.financialSavings),
+    "투자·퇴직연금": Math.max(0, y.financialInvestments),
     "주택": Math.max(0, y.houseValue),
     "보증금": Math.max(0, y.deposit),
     [LOAN]: -Math.max(0, y.mortgage) - y.homePensionLoan,
@@ -37,8 +37,8 @@ export function CompositionChart({ result, isMobile }) {
                 </div>
               );
             }} />
-            <Area isAnimationActive={false} type="monotone" dataKey="저축성 자산" stackId="b" stroke="#fff" strokeWidth={1.5} fill={COLOR["저축성 자산"]} fillOpacity={1} />
-            <Area isAnimationActive={false} type="monotone" dataKey="투자성 자산" stackId="b" stroke="#fff" strokeWidth={1.5} fill={COLOR["투자성 자산"]} fillOpacity={1} />
+            <Area isAnimationActive={false} type="monotone" dataKey="예금·현금" stackId="b" stroke="#fff" strokeWidth={1.5} fill={COLOR["예금·현금"]} fillOpacity={1} />
+            <Area isAnimationActive={false} type="monotone" dataKey="투자·퇴직연금" stackId="b" stroke="#fff" strokeWidth={1.5} fill={COLOR["투자·퇴직연금"]} fillOpacity={1} />
             <Area isAnimationActive={false} type="monotone" dataKey="주택" stackId="b" stroke="#fff" strokeWidth={1.5} fill={COLOR["주택"]} fillOpacity={1} />
             <Area isAnimationActive={false} type="monotone" dataKey="보증금" stackId="b" stroke="#fff" strokeWidth={1.5} fill={COLOR["보증금"]} fillOpacity={1} />
             <ReferenceLine y={0} stroke="#475569" />

@@ -38,8 +38,13 @@ export function planEvents(input, result) {
   const before=years[n-1];
   if(!before)return;
   if(before.mortgage>0&&y.mortgage===0&&!result.downsizeEvents.some(e=>e.age===y.age&&(e.label!=='주택 다운사이징'||e.repaid>0&&e.loanLeft===0)))add(y.age,'대출 다 갚음');
-  if(!(before.careMonthly>0)&&y.careMonthly>0)add(y.age,'간병비 시작');
  });
+ // 간병비는 한 사람마다 마지막 몇 해에 든다. 이미 들고 있으면 '시작'이 아니다
+ if(input.careEnabled&&input.careMonthlyCost>0&&input.careYears>0){
+  const start=life=>life-input.careYears+1,self=start(input.selfLifeExpectancy),spouse=start(input.spouseLifeExpectancy);
+  if(self>input.currentAge)add(self,input.spouseEnabled?'본인 간병비 시작':'간병비 시작');
+  if(input.spouseEnabled&&spouse>input.spouseCurrentAge)add(input.currentAge+spouse-input.spouseCurrentAge,'배우자 간병비 시작');
+ }
  return events.sort((a,b)=>a.age-b.age);
 }
 

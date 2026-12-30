@@ -8,6 +8,7 @@ import { FieldContext } from "../../components/NumericField.jsx";
 import { Section, Toggle } from "../../components/Section.jsx";
 import { HomePlanFields, homePlanSummary } from "../../components/HomePlanFields.jsx";
 import { LateLifeCutField, CareFields } from "../../components/LaterLifeFields.jsx";
+import { about } from "../../utils/formatting.js";
 import { Num, Note, Choice, FamilyFields, IncomeFields, PensionFields, SideWorkFields, SpendingFields, AssetFields, HousingFields } from "./CoreFields.jsx";
 
 const medicalScaleText = ASSUMPTIONS.lifeCycle.medicalMonthlyByAge.filter(r => r.amount > 0).map(r => `${r.fromAge}세 ${r.amount}만원`).join(" · ");
@@ -122,7 +123,7 @@ function PensionTiming({ person, input, onChange }) {
       hint={`법으로 정한 나이는 ${legal}세입니다. ${input[start] === legal ? "일찍 받으면 줄고 늦게 받으면 늡니다." : `이 나이에 받으면 ${pensionClaimFactor(input[start], legal).toFixed(2)}배입니다.`}`} />
     {input[`${person}NpInputMode`] !== "manual" && <>
       <Toggle label={`${who}가입기간 자동 계산`} value={input[auto]} onChange={onChange(auto)}
-        hint={`보통 사람 기준으로 ${autoNpYears(retireAge)}년으로 봅니다. 25세부터 ${Math.min(retireAge, ASSUMPTIONS.krPolicy.npMandatoryUntilAge)}세 전까지의 약 70%입니다.`} />
+        hint={`보통 사람 기준으로 ${autoNpYears(retireAge)}년으로 봅니다. 25세부터 ${Math.min(retireAge, ASSUMPTIONS.krPolicy.npMandatoryUntilAge)}세 전까지의 ${about(ASSUMPTIONS.krPolicy.npCoverageRatio)}입니다.`} />
       {!input[auto] && <Num k={`${person}NpYears`} label={`${who}국민연금 가입기간`} {...f} />}
     </>}
   </>;

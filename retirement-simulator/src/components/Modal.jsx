@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from "react";
 import { ASSUMPTIONS } from "../model/assumptions.js";
 import { KR_DEFAULTS } from "../model/defaults.js";
+import { STRESS_PRESETS } from "../model/scenarios.js";
 import { DefaultReference } from "./DefaultReference.jsx";
+import { about } from "../utils/formatting.js";
 
 function useModalBehavior(onClose) {
   const closeRef = useRef(null);
@@ -71,7 +73,7 @@ function AssumptionsModal({ onClose }) {
                 <Row label="성공확률" value={`${a.monteCarlo.runs.toLocaleString()}회 모의`} note="수익률이 해마다 오르내릴 때 끝까지 한 해도 부족하지 않은 비율입니다. 그래서 수익률이 일정하면 부족이 없는 계획도 100%가 아닐 수 있습니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정하고, 집은 집 축소나 주택연금을 골랐을 때만 씁니다." />
                 <Row label="노후 생활 수준" value={`부부 최소 ${Math.round(a.lifeCycle.livingStandard.couple.least)}만 · 적정 ${Math.round(a.lifeCycle.livingStandard.couple.comfortable)}만원`} note={`혼자면 최소 ${Math.round(a.lifeCycle.livingStandard.single.least)}만원, 적정 ${Math.round(a.lifeCycle.livingStandard.single.comfortable)}만원입니다. 50세 이상에게 물은 노후 생활비이고(국민연금연구원, 2024년 조사) 공식 빈곤선은 아닙니다. 퇴직 후 생활비, 관리비, 의료비, 건강보험료를 더해 가장 빠듯한 해와 비교합니다. 월세, 대출, 자녀, 간병에 쓰는 돈은 뺍니다.`} />
                 <Row label="퇴직 후 일하기" value="필요한 월 소득" note="성공확률 70·80·90% 중 아직 넘지 못한 목표마다, 정한 나이가 되기 전까지 벌어야 하는 가장 적은 금액을 10만원 단위로 찾습니다. 월 500만원까지 찾습니다. 본 결과와 같은 방법으로 계산해서 그 금액으로 만든 계획의 성공확률과 같습니다." />
-                <Row label="연령대별 월평균" value="구간 평균" note="퇴직, 국민연금 시작, 생활비를 줄이는 나이, 마지막 간병 기간에서 구간을 나눕니다. 월 투자 적립은 지출이 아니라 옮겨 담는 돈이라 뺐습니다." />
+                <Row label="연령대별 월 수입·지출" value="구간 평균" note="퇴직, 국민연금 시작, 생활비를 줄이는 나이, 마지막 간병 기간에서 구간을 나눕니다. 월 투자 적립은 지출이 아니라 옮겨 담는 돈이라 뺐습니다." />
             </dl>
           </div>
           {/* 국민연금 */}
@@ -82,7 +84,7 @@ function AssumptionsModal({ onClose }) {
                 <Row label="A값 (평균 월소득)" value={`${p.pensionAValueMonthly}만원/월`} note={`2026년 A값 3,193,511원. 연금을 받기 시작할 때까지 물가보다 연 ${p.npRealWageGrowth * 100}% 더 오른다고 봅니다. 받는 동안은 물가만큼만 오릅니다.`} />
                 <Row label="기준소득월액 상·하한" value={`${p.npMaxBaseMonthly}만원 / ${p.npMinBaseMonthly}만원`} note="2026.7~2027.6 적용. 세전 월소득이 이 범위로 제한됩니다." />
                 <Row label="조기/연기 수령" value="−6% · +7.2% /년" note="법정 개시연령 대비 조기 최대 −30%, 연기 최대 +36%. 시뮬레이션에 반영." />
-                <Row label="최대 가입연수" value={`${p.maxNpYears}년`} note={`자동 계산은 ${p.contributionStartAge}세부터 퇴직까지의 약 ${Math.round(p.npCoverageRatio * 100)}%로 봅니다. 60세까지 일하면 24년으로, 1985년생의 평균 가입기간(24.3년, 제5차 재정계산)에 맞췄습니다. ${p.npMandatoryUntilAge}세부터는 일해도 세지 않습니다. 사람마다 다르니 공단의 예상연금 금액을 직접 넣는 것이 좋습니다. 소득이 0이면 자동 추정 연금은 0.`} />
+                <Row label="최대 가입연수" value={`${p.maxNpYears}년`} note={`자동 계산은 ${p.contributionStartAge}세부터 퇴직까지의 ${about(p.npCoverageRatio)}로 봅니다. 60세까지 일하면 24년으로, 1985년생의 평균 가입기간(24.3년, 제5차 재정계산)에 맞췄습니다. ${p.npMandatoryUntilAge}세부터는 일해도 세지 않습니다. 사람마다 다르니 공단의 예상연금 금액을 직접 넣는 것이 좋습니다. 소득이 0이면 자동 추정 연금은 0.`} />
                 <Row label="보험료 인상" value="9.5% → 2033년 13%" note="법에 정해진 일정입니다. 직장인은 절반을 냅니다. 인상분만큼 근로소득을 줄이고, 60세부터는 보험료를 빼지 않습니다." />
                 <Row label="연금소득세" value={`${p.pensionTaxRate * 100}%`} note="노령연금 수령액에 적용(실효세율보다 높은 보수적 가정). 유족·기초연금은 비과세." />
                 <Row label="유족연금" value={`사망자 NP × ${p.survivorPensionRatio * 100}%`} note="본인 노령연금과 중복 시 '본인+유족 30%' vs '유족 100%' 중 큰 쪽 선택. 개시 나이 무관." />
@@ -107,8 +109,8 @@ function AssumptionsModal({ onClose }) {
             <dl>
                 <Row label="세후 소득 환산" value="2026 근로소득세 + 4대보험" note={`근로소득공제 구간표·세액공제 반영, 근로자 4대보험 약 9.7%(국민연금 ${a.taxModel.socialInsurance.np * 100}%·건보 ${a.taxModel.socialInsurance.hi * 100}%·장기요양·고용 0.9%). 본인 1인 기준이며 부양가족·연말정산 공제는 제외한 보수적 추정.`} />
                 <Row label="남는 돈" value={`투자로 월 ${KR_DEFAULTS.monthlyAddSaving}만원`} note="일하는 동안 남는 돈은 모두 모으고, 그중 이만큼을 투자로, 나머지를 예금으로 보냅니다. 가구 예시와 예전 계획은 금액이 다를 수 있으며, 그때는 가진 돈의 세부 설정에 나옵니다." />
-                <Row label="DC 연간 적립" value="세전 연봉 ÷ 12" note="퇴직급여로 DC를 고른 경우(기본). 매년 세전 월급만큼 투자성 자산에 적립. 회사 매칭·수수료 미반영." />
-                <Row label="퇴직금 세율" value="6.6%" note="퇴직급여로 퇴직금을 고른 경우. DC 적립과 함께 더하지 않음. 퇴직 시점 세전 월급 × (지금까지 근속연수 + 퇴직까지 남은 햇수) 기준. 분리과세 단순 적용, 저축성 버킷에 입금." />
+                <Row label="DC 연간 적립" value="세전 연봉 ÷ 12" note="퇴직급여로 DC를 고른 경우(기본). 매년 세전 월급만큼 투자·퇴직연금에 더합니다. 회사가 더 넣어 주는 돈과 수수료는 넣지 않았습니다." />
+                <Row label="퇴직금 세율" value="6.6%" note="퇴직급여로 퇴직금을 고른 경우. DC 적립과 함께 더하지 않음. 퇴직 시점 세전 월급 × (지금까지 근속연수 + 퇴직까지 남은 햇수) 기준. 세금은 이 비율로 단순하게 떼고 나머지를 예금에 넣습니다." />
                 <Row label="관리비·월세" value={`물가 +${(a.housingInflation.maintenanceRealAnnual * 100).toFixed(1)}%p · 물가와 같게`} note="2005~2025년에 공동주택관리비는 물가보다 연 2.1%p, 전기·가스는 0.3%p 더 올랐고 월세는 덜 올랐습니다 (소비자물가지수)." />
                 <Row label="전세 보증금" value="2년마다 집값만큼 인상" note="입력한 집값 상승률만큼 보증금을 올리고, 더 낸 돈을 지출로 잡습니다." />
                 <Row label="주택연금" value={`대출 연 ${(a.homePension.loanGrowthRate * 100).toFixed(2)}%`} note="2026년 6월 월지급금 일람표(종신·정액형)를 씁니다. 받는 금액은 고정이라 물가만큼 가치가 줄어듭니다. 공시가격은 시세의 69%로 봅니다. 월지급금은 소득으로 보지 않습니다. 기초연금은 받은 돈을 빚으로 빼 주고, 건강보험료는 집을 재산에 그대로 넣습니다." />
@@ -123,10 +125,10 @@ function AssumptionsModal({ onClose }) {
           <div>
             <H3>시장 충격 · 몬테카를로</H3>
             <dl>
-                <Row label="몬테카를로" value={`${a.monteCarlo.runs.toLocaleString()}회 · 로그정규`} note="입력 수익률을 연복리(중앙값)로 보고 매년 수익률을 무작위 추출(표준편차=변동성, 고정 시드, 투자성 자산만). 그래서 '중간 시나리오'가 몬테카를로의 중앙 경로와 같습니다. 성공확률 = 수명까지 한 해도 자금이 부족하지 않은 비율." />
-                <Row label="경미 (Mild)" value="−5%p, 3년" note="퇴직 직후 3년간 수익률 -5%p. 2001년 닷컴 버블 수준." />
-                <Row label="중간 (Severe)" value="−10%p, 5년" note="퇴직 직후 5년간 수익률 -10%p. 2008년 금융위기 장기 침체 수준." />
-                <Row label="2008 스타일" value="−30% → +10% 2년" note="첫해 -30%p 폭락, 이후 2년 +10%p 반등, 이후 정상. 최악의 순서 리스크." />
+                <Row label="몬테카를로" value={`${a.monteCarlo.runs.toLocaleString()}회 · 로그정규`} note="입력 수익률을 연복리(중앙값)로 보고 매년 수익률을 무작위 추출(표준편차=변동성, 고정 시드, 투자·퇴직연금만). 그래서 수익률이 일정한 결과가 몬테카를로의 한가운데 경로와 같습니다. 성공확률 = 수명까지 한 해도 자금이 부족하지 않은 비율." />
+                <Row label="경미" value="−5%p, 3년" note={STRESS_PRESETS.mild.desc} />
+                <Row label="중간" value="−10%p, 5년" note={STRESS_PRESETS.severe.desc} />
+                <Row label="2008" value="−30%p → +10%p 2년" note={STRESS_PRESETS["2008"].desc} />
             </dl>
           </div>
           {/* 한계 */}

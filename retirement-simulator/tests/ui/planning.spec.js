@@ -92,7 +92,7 @@ test('a suggestion creates a comparison and stays within the mobile viewport',as
 });
 test('the shock comparison creates a plan whose primary result applies the shock',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);
- await compareWith(page,/위기 대응 비교/);
+ await compareWith(page,/시장 충격 비교/);
  await expect.poll(async()=>(await stored(page)).scenarios.map(s=>[s.input.stressTest,!!s.input.projectionStress])).toEqual([['severe',false],['mild',true],['severe',true],['2008',true]]);
  await page.getByRole('list',{name:'계획 비교'}).getByRole('button',{name:/시장 충격 중간/}).click();
  expect((await stored(page)).scenarios[0].input.projectionStress).not.toBe(true);
@@ -296,8 +296,8 @@ test('an already retired plan shows current assets and no advice about the retir
  await expect(page.getByText('퇴직 나이',{exact:true}).and(page.locator('#results-panel *'))).toHaveCount(0);
  await expect(page.locator('[data-adjustment]').getByText(/퇴직 \d년/)).toHaveCount(0);
  await page.getByRole('button',{name:'+ 비교',exact:true}).click();
- await expect(page.getByText('생활비 비교',{exact:false}).first()).toBeVisible();
- await expect(page.getByText('은퇴 시점 비교',{exact:false})).toHaveCount(0);
+ await expect(page.getByText('노후 생활비 비교',{exact:false}).first()).toBeVisible();
+ await expect(page.getByText('퇴직 나이 비교',{exact:false})).toHaveCount(0);
  await expect(page.getByRole('button',{name:/^퇴직 \d+세 계획$/})).toHaveCount(0);await page.keyboard.press('Escape');
  await inputPanel(page);
  await expect(page.locator('[data-field-key="retireAge"]')).toHaveValue('58'); // a changed field has a mark in its label
@@ -375,7 +375,7 @@ test('the details hold a cash flow chart with at most seven groups and its numbe
  await page.goto('/retirement-simulator/');await resultsPanel(page);await expect(page.getByRole('img',{name:'월 현금흐름 차트'})).toHaveCount(0);
  await openDetails(page);const legend=page.getByRole('list',{name:'월 현금흐름 색 안내'}).getByRole('listitem');
  await expect(legend).toHaveText(['수입 (+)근로연금','지출 (−)생활주거·대출의료·건보자녀','차이(수입−지출)']);
- await expect(page.getByRole('list',{name:'자산 구성 색 안내'}).getByRole('listitem')).toHaveText(['금융자산저축성 자산투자성 자산','부동산주택','빚대출 (−)']);
+ await expect(page.getByRole('list',{name:'자산 구성 색 안내'}).getByRole('listitem')).toHaveText(['금융자산예금·현금투자·퇴직연금','부동산주택','빚대출 (−)']);
  await expect(page.getByRole('list',{name:'연령대별 월 수입·지출 항목'}).getByRole('listitem')).toHaveCount(5);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
 });
@@ -402,7 +402,7 @@ test('the comparison menu closes with Escape, stops at four plans and can undo a
  const plus=page.getByRole('button',{name:'+ 비교',exact:true}),menu=page.getByRole('group',{name:'비교 계획 만들기'});
  await plus.click();await expect(menu).toBeInViewport({ratio:1});await page.keyboard.press('Escape');await expect(menu).toHaveCount(0);await expect(plus).toBeFocused();
  await compareWith(page,'퇴직 65세 계획');await expect.poll(async()=>(await stored(page)).scenarios.map(s=>s.input.retireAge)).toEqual([60,65]);
- await compareWith(page,/위기 대응 비교/);await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(4);
+ await compareWith(page,/시장 충격 비교/);await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(4);
  await plus.click();await expect(menu).toContainText('4개까지 비교할 수 있습니다');await expect(menu.getByRole('button',{name:'지금 계획 복사해서 고치기'})).toBeDisabled();
  await expect(page.locator('[data-adjustment]').getByRole('button')).toHaveCount(0);
  await menu.getByRole('button',{name:'묶음 비교 지우기'}).click();await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(2);
@@ -428,8 +428,8 @@ test('starting over can be undone with its name, until the plan is changed again
 });
 test('a group that replaces another says so and can be undone, and values set by the quick setup too',async({page})=>{
  await page.goto('/retirement-simulator/');await resultsPanel(page);const names=async()=>(await stored(page)).scenarios.map(s=>s.name);
- await compareWith(page,/은퇴 시점 비교/);await expect.poll(names).toEqual(['기본 계획','퇴직 57세','퇴직 63세','퇴직 65세']);await expect(notice(page)).toContainText('계획 3개를 만들었습니다.');
- await compareWith(page,/^생활비 비교/);await expect.poll(names).toHaveLength(3);await expect(notice(page)).toContainText('앞서 만든 묶음 비교 3개는 지웠습니다.');
+ await compareWith(page,/퇴직 나이 비교/);await expect.poll(names).toEqual(['기본 계획','퇴직 57세','퇴직 63세','퇴직 65세']);await expect(notice(page)).toContainText('계획 3개를 만들었습니다.');
+ await compareWith(page,/^노후 생활비 비교/);await expect.poll(names).toHaveLength(3);await expect(notice(page)).toContainText('앞서 만든 묶음 비교 3개는 지웠습니다.');
  await undo(page).click();await expect.poll(names).toEqual(['기본 계획','퇴직 57세','퇴직 63세','퇴직 65세']);
  await page.reload();await compareWith(page,'묶음 비교 지우기');await expect.poll(names).toEqual(['기본 계획']);await undo(page).click();await expect.poll(names).toHaveLength(4);
  const dialog=await openWizard(page),retire=dialog.getByLabel('퇴직 나이',{exact:true});await retire.fill('66');await retire.press('Enter');
@@ -656,7 +656,7 @@ test('opening another plan shows its own numbers at once and never those of the 
 test('an amount in the work card makes a plan with exactly the rate it shows',async({page})=>{
  await seed(page,{postRetireWorkUntilAge:70});
  const card=page.getByRole('region',{name:'퇴직 후 일하기'}),early=card.locator('[data-rework="55"]');
- await expect(card.locator('[data-rework]')).toHaveCount(2);await expect(early).toContainText('본인만 일찍 퇴직하는 경우입니다');
+ await expect(card.locator('[data-rework]')).toHaveCount(2);await expect(early).toContainText('배우자는 계획대로 일한다고 봅니다');
  await expect(early.getByRole('columnheader')).toHaveText(['목표','65세까지 일하면','70세까지 일하면']);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  for(const b of await card.getByRole('button').all())expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);

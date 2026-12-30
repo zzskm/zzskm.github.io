@@ -14,6 +14,6 @@ export const FIELD_NAMES = {
   savingsBalance: "예금·현금", investmentBalance: "투자·퇴직연금", investmentReturnRate: "투자 수익률", savingsReturnRate: "예금 수익률", returnVolatility: "투자 수익률이 흔들리는 폭", monthlyAddSaving: "남는 돈 중 투자로 보내는 금액",
   housingMode: "주거 형태", housePrice: "집값 (시세)", hasMortgage: "주택 대출 있음", mortgageBalance: "대출 잔액", monthlyMortgagePayment: "매달 갚는 돈 (원리금)", mortgageRate: "대출 금리",
   deposit: "보증금", monthlyRent: "월세", housingMaintenance: "월 관리비", houseInflationRate: "집값 상승률", allowAutoHousingConversion: "돈이 모자라면 월세로 옮기기",
-  downsizeEnabled: "집 축소", downsizeAge: "매각 나이", downsizeRatio: "매각 후 보유비율", downsizeCostRate: "이사 비용", homePensionEnabled: "주택연금", homePensionAge: "주택연금 시작 나이",
+  downsizeEnabled: "집 축소", downsizeAge: "집 줄이는 나이", downsizeRatio: "옮길 집의 값 (지금 집값 대비)", downsizeCostRate: "이사 비용", homePensionEnabled: "주택연금", homePensionAge: "주택연금 시작 나이",
   inflationRate: "물가 상승률", stressTest: "퇴직 직후 시장 충격", projectionStress: "모든 결과에 충격 반영", scenarioBandSpread: "그래프 띠의 수익률 폭",
 };

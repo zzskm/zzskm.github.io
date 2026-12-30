@@ -3,7 +3,7 @@ import { STRESS_PRESETS } from "../../model/scenarios.js";
 import { homePlan, isAlreadyRetired, movesToRent, retirementStartAge } from "../../model/effectiveInput.js";
 import { npYearsFor } from "../../model/pension.js";
 import { analyzeRisk } from "../../insights/analyzer.js";
-import { fmt만원, fmt월만원 } from "../../utils/formatting.js";
+import { fmt그대로, fmt만원, fmt월만원 } from "../../utils/formatting.js";
 import { CashflowChart } from "./CashflowChart.jsx";
 import { CompositionChart } from "./CompositionChart.jsx";
 
@@ -33,7 +33,7 @@ function numberRows(input, result, mc) {
     ["퇴직 후 연금 받기 전", `${result.bridgeYears}년`, result.bridgeYears ? `${start}~${input.selfPensionStartAge}세 · 모아 둔 돈에서 ${fmt만원(result.bridgeShortfall)} 꺼내 씁니다` : null],
     ["본인 국민연금", fmt월만원(result.selfNpMonthly), `${input.selfPensionStartAge}세부터${input.selfNpInputMode === "manual" ? "" : ` · 가입 ${npYearsFor(input)}년`}`],
     input.spouseEnabled && ["배우자 국민연금", fmt월만원(result.spouseNpMonthly), `배우자 ${input.spousePensionStartAge}세부터`],
-    risk.worstAge !== null && ["적자가 가장 큰 해", `월 ${risk.worstMonthly.toLocaleString()}만원`, `${risk.worstAge}세`],
+    risk.worstAge !== null && ["적자가 가장 큰 해", `월 ${fmt그대로(risk.worstMonthly)}`, `${risk.worstAge}세`],
     mc && [`${result.simEndAge}세 금융자산 범위`, `${fmt만원(mc.p10Final)} ~ ${fmt만원(mc.p90Final)}`, `나쁜 쪽·좋은 쪽 10%씩 뺀 범위 · 가운데 ${fmt만원(mc.p50Final)}${mc.p10Final < 0 ? " · 음수는 부족액" : ""}`],
   ];
 }

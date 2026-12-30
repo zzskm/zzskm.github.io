@@ -1,7 +1,8 @@
 // 금액은 모두 만원 단위로 저장한다. 1억원부터는 억원으로 줄여 쓴다.
+// 음수에는 하이픈이 아니라 빼기 기호를 쓴다
+const signed = (n, text) => (n < 0 ? "−" : "") + text(Math.abs(n));
 function short(v) {
-  const n = Math.round(v) || 0;   // -0도 0으로
-  return Math.abs(n) >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")}억` : `${n.toLocaleString()}만`;
+  return signed(Math.round(v) || 0, n => n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, "")}억` : `${n.toLocaleString()}만`);   // -0도 0으로
 }
 const missing = v => v == null || isNaN(v);
 // 글과 표: 2.5억원, 350만원
@@ -10,4 +11,9 @@ function fmt월만원(v) { return missing(v) ? "—" : `월 ${short(v)}원`; }
 // 그래프 축처럼 좁은 곳: 2.5억, 350만
 function fmt축(v) { return missing(v) ? "—" : Math.round(v) === 0 ? "0" : short(v); }
 
-export { fmt만원, fmt월만원, fmt축 };
+// 줄이지 않은 만원: −1,234만원
+const fmt그대로 = v => `${signed(Math.round(v) || 0, n => n.toLocaleString())}만원`;
+// 어림잡아 10% 단위로: 약 70%
+const about = ratio => `약 ${Math.round(ratio * 10) * 10}%`;
+
+export { fmt만원, fmt월만원, fmt축, fmt그대로, about };

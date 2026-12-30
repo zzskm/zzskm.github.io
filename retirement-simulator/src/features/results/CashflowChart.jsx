@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from "recharts";
 import { ChartKey } from "./ChartKey.jsx";
 import { INCOME, EXPENSE, groupMonthlyFlow, ageBands } from "./monthlyFlow.js";
+import { fmt그대로 } from "../../utils/formatting.js";
 
 // 수입은 선명한 찬 색, 지출은 채도를 낮춘 따뜻한 색이라 위아래 묶음이 바로 갈린다. 수입끼리, 지출끼리는 색각 이상에서도 구분되는지 확인했다. 수입은 0 위, 지출은 0 아래에 놓인다
 const COLOR = { work: "#0b5cff", pension: "#00a878", other: "#9333ea", living: "#dcb974", housing: "#c07a64", medical: "#dbabbf", children: "#96794a" };
@@ -35,7 +36,7 @@ export function CashflowChart({ input, result, isMobile }) {
                   {[...income, ...expense].filter(([k]) => row[k] !== 0).map(([k, name]) => (
                     <div key={k} className="flex items-center gap-2"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm" style={{ background: COLOR[k] }} />{name}<span className="num ml-auto pl-3">{EXPENSE.some(([e]) => e === k) ? "−" : "+"}{row[k].toLocaleString()}만원</span></div>
                   ))}
-                  <div className="flex justify-between gap-3 border-t border-slate-100 mt-1 pt-1 font-semibold"><span>차이</span><span className="num">{row.net.toLocaleString()}만원</span></div>
+                  <div className="flex justify-between gap-3 border-t border-slate-100 mt-1 pt-1 font-semibold"><span>차이</span><span className="num">{fmt그대로(row.net)}</span></div>
                 </div>
               );
             }} />

@@ -256,8 +256,8 @@ function App() {
       배우자연금월: fmt월만원(activeResult.spouseNpMonthly),
       스트레스테스트: i.stressTest,
       주거모드: i.housingMode,
-      "종료_저축성": fmt만원(bEnd.savings) + (bTotal > 0 ? ` (${Math.round(bEnd.savings/bTotal*100)}%)` : ""),
-      "종료_투자성": fmt만원(bEnd.investments) + (bTotal > 0 ? ` (${Math.round(bEnd.investments/bTotal*100)}%)` : ""),
+      "종료_예금": fmt만원(bEnd.savings) + (bTotal > 0 ? ` (${Math.round(bEnd.savings/bTotal*100)}%)` : ""),
+      "종료_투자": fmt만원(bEnd.investments) + (bTotal > 0 ? ` (${Math.round(bEnd.investments/bTotal*100)}%)` : ""),
       "종료_순자산": fmt만원(lastY.netWorth ?? 0),
       "종료_금융자산": fmt만원(lastY.financialAssets ?? 0),
       "퇴직시_관리비월": fmt월만원(retireY.maintMonthly ?? 0),
@@ -487,8 +487,8 @@ function App() {
                 <p><b className="text-slate-800">주거 전환</b>: 집 축소를 고르면 집을 줄인 뒤 금융자산이 바닥날 때 집을 팔고 보증금과 월세로 옮긴다고 봅니다. 그대로 살기에서는 집과 대출의 세부 설정에서 켰을 때만 옮깁니다. 실제 거주 계획과 다를 수 있습니다.</p>
                 <p><b className="text-slate-800">주택연금</b>: 살던 집을 담보로 매달 받는 돈입니다. 집과 대출의 세부 설정에서 고릅니다. 받은 돈과 이자는 빚으로 쌓이고 마지막에 집값으로 갚습니다.</p>
                 <p><b className="text-slate-800">연금 받기 전</b>: 퇴직한 뒤 국민연금이 나올 때까지의 기간.</p>
-                <p><b className="text-slate-800">시장 충격</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(-5%p, 3년) / 중간(-10%p, 5년) / 2008(-30%→반등) 중 고르고, 자산 그래프에서 겹쳐 봅니다.</p>
-                <p><b className="text-slate-800">인출 순서</b>: 부족한 돈은 저축성 자산에서 먼저 꺼내고, 모자라면 투자성 자산에서 꺼냅니다.</p>
+                <p><b className="text-slate-800">시장 충격</b>: 퇴직 직후 시장이 나빠지면 같은 평균 수익률이어도 자산이 더 빨리 줄어드는 위험. 경미(−5%p, 3년) / 중간(−10%p, 5년) / 2008(−30%p, 회복) 중 고르고, 자산 그래프에서 겹쳐 봅니다.</p>
+                <p><b className="text-slate-800">인출 순서</b>: 부족한 돈은 예금·현금에서 먼저 꺼내고, 모자라면 투자·퇴직연금에서 꺼냅니다.</p>
                 <p><b className="text-slate-800">본인·배우자 최대 수명</b> 기준으로 계산합니다. 디버그: URL에 ?debug=1 추가 시 상세 로그.</p>
               </div>
             </details>

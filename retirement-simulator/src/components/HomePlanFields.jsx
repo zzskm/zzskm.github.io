@@ -17,8 +17,8 @@ export function HomePlanFields({input,result,onChange,onPatch}) {
     className={`flex-1 px-1 py-2 rounded-lg border text-[13px] font-medium transition-colors ${plan===mode?'border-slate-800 bg-slate-900 text-white':'border-slate-200 text-slate-600 hover:border-slate-300'}`}>{label}</button>)}
   </div>
   {plan==='downsize'&&<>
-   <NumericField label="매각 나이" value={input.downsizeAge} min={retirementStartAge(input)} max={input.selfLifeExpectancy-1} step={1} unit="세" fieldKey="downsizeAge" onChange={onChange('downsizeAge')} />
-   <NumericField label="매각 후 보유비율" value={input.downsizeRatio} {...UI_RANGES.downsizeRatio} fieldKey="downsizeRatio" onChange={onChange('downsizeRatio')} format={v=>`${Math.round(v*100)}%`} hint="0.6이면 집값의 60%짜리 집으로 옮기고 40%를 현금으로 만듭니다." />
+   <NumericField label="집 줄이는 나이" value={input.downsizeAge} min={retirementStartAge(input)} max={input.selfLifeExpectancy-1} step={1} unit="세" fieldKey="downsizeAge" onChange={onChange('downsizeAge')} />
+   <NumericField label="옮길 집의 값 (지금 집값 대비)" value={input.downsizeRatio} {...UI_RANGES.downsizeRatio} fieldKey="downsizeRatio" onChange={onChange('downsizeRatio')} format={v=>`${Math.round(v*100)}%`} hint="0.6이면 지금 집값의 60%짜리 집으로 옮기고 40%를 현금으로 만듭니다." />
    <NumericField label="이사 비용 (파는 집값 대비)" value={input.downsizeCostRate} {...UI_RANGES.downsizeCostRate} fieldKey="downsizeCostRate" onChange={onChange('downsizeCostRate')} hint="중개보수, 취득세, 이사·등기비를 합친 추정입니다." />
    <DownsizeResult input={input} result={result}/>
   </>}
@@ -31,7 +31,7 @@ export function HomePlanFields({input,result,onChange,onPatch}) {
 
 function DownsizeResult({input,result}) {
  const e=result.downsizeEvents.find(d=>d.label==='주택 다운사이징');
- if(!e)return <p role="status" className="text-[13px] text-amber-800 mb-3">계획 기간 안에 집을 줄이지 않습니다. 매각 나이를 확인해 주세요.</p>;
+ if(!e)return <p role="status" className="text-[13px] text-amber-800 mb-3">계획 기간 안에 집을 줄이지 않습니다. 집 줄이는 나이를 확인해 주세요.</p>;
  const left=e.loanLeft>=0.5,move=result.downsizeEvents.find(d=>d.toRent),rent=ASSUMPTIONS.assetRules;
  return <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 mb-3 text-[13px] text-slate-700 space-y-1">
   <p>{e.age}세에 집값 차액 <b>{fmt만원(e.liquidated)}</b>이 생깁니다 (오늘 가치).</p>

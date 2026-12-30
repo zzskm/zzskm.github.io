@@ -18,7 +18,7 @@ test('no two of up to four plans share a colour', () => {
   assert.deepEqual(withPlanColors([...kept, { color: null }]).map(s => s.color), [a, c, SCENARIO_COLORS[1]]);
 });
 test('amounts use one style: 억원 from one 억, 만원 below', () => {
-  assert.deepEqual([25000, 30000, 9999.6, 9999, 350.4, 0, -0.2, -31000].map(fmt만원), ['2.5억원', '3억원', '1억원', '9,999만원', '350만원', '0만원', '0만원', '-3.1억원']);
+  assert.deepEqual([25000, 30000, 9999.6, 9999, 350.4, 0, -0.2, -31000].map(fmt만원), ['2.5억원', '3억원', '1억원', '9,999만원', '350만원', '0만원', '0만원', '−3.1억원']);
   assert.equal(fmt만원(null), '—'); assert.equal(fmt월만원(97.2), '월 97만원');
   assert.deepEqual([0, 5000, 20000].map(fmt축), ['0', '5,000만', '2억']);
 });

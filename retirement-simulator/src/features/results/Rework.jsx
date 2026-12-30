@@ -37,7 +37,7 @@ function Case({ c, spouseWorks, busy, canCompare, onCompare }) {
   return (
     <div data-rework={c.retireAge}>
       <h3 className="text-sm font-semibold text-slate-900">{title} <span className="font-normal text-slate-600">· {c.early ? "" : "지금 "}성공확률 <span className="num">{c.rate}%</span></span></h3>
-      {c.early && <p className="text-[13px] text-slate-600">본인만 일찍 퇴직하는 경우입니다.{spouseWorks && " 배우자는 계획대로 일합니다."}</p>}
+      {c.early && spouseWorks && <p className="text-[13px] text-slate-600">배우자는 계획대로 일한다고 봅니다.</p>}
       {c.rows.length === 0 ? <p className="mt-1 text-sm text-slate-800">이미 성공확률 {REWORK_GOALS.at(-1)}% 이상이라 더 찾을 목표가 없습니다.</p>
         : hopeless ? <p className="mt-1 text-sm text-slate-800">월 {REWORK_MAX}만원을 벌어도 성공확률이 {c.rows[0].goal}%가 되지 않습니다. 재취업만으로는 어렵습니다.</p>
         : <table className="mt-1 w-full text-sm text-slate-900" aria-label={`${title} 필요한 월 소득`}>
