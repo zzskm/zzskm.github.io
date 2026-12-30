@@ -63,6 +63,7 @@ test('the amount spent is explained as a sum, and too little has one name',()=>{
  assert.equal(living+others,total);assert.equal(total,s.monthly);assert.equal(least-total,short);assert.match(text.sentence,/생활비 120만 \+ 관리비·의료비·건강보험료 \d+만/);
  assert.deepEqual([text.title,text.short,concerns(input,r)],['최소 생활비보다 적음','최소 생활비보다 적음',['최소 생활비보다 적음']]);
  for(const rate of [90,95,100])assert.equal(mcVerdict(rate).text,'높은 편');   // the rate says nothing about living well
+ for(const n of [100,200,400]){const other=plan(costs(n));assert.match(livingStandardText(livingStandard(other,calculateScenario(other))).sentence,/^가장 빠듯한 \d+세에 월 [\d,]+만원을 씁니다\(/);}   // the year is never named without saying why
  const enough=plan({...costs(250),savingsBalance:90000});assert.deepEqual(concerns(enough,calculateScenario(enough)),[]);
  const short2=plan({...costs(120),savingsBalance:0,investmentBalance:0,retireAge:45}),r2=calculateScenario(short2);assert.ok(r2.depletionAge>45);assert.deepEqual(concerns(short2,r2),[`${r2.depletionAge}세부터 부족`]);
 });

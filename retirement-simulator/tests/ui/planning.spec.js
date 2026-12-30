@@ -336,6 +336,13 @@ test('the headline says what the colour says: at risk, little room, likely to la
   await expect(headline).toContainText(words);await expect(box).toHaveClass(colour);
  }
 });
+test('the conclusion gives three facts, and says no age twice',async({page})=>{
+ const patch={retireAge:55,downsizeEnabled:true,homePensionEnabled:false,downsizeAge:65},i=normalizeInput({...KR_DEFAULTS,...patch}),r=runScenarioBand(i).mid;
+ await seed(page,patch);const box=page.getByRole('region',{name:'결론'}),facts=box.locator('[data-fact]');
+ await expect(facts).toHaveCount(3);for(const [n,text] of [/^성공확률.*\d+% · 위험/s,/^수익률이 일정하면.*최대 .+원 부족.*없어집니다/s,/^노후 생활 수준.*가장 빠듯한 55세에 월 \d+만원/s].entries())await expect(facts.nth(n)).toHaveText(text);
+ // Only the first short age, the example household, the move to a rented home and the tightest year. It was six ages before.
+ const ages=(await box.innerText()).match(/\d+세/g);expect(ages).toEqual([r.depletionAge,i.currentAge,r.downsizeEvents.find(e=>e.toRent).age,livingStandard(i,r).age].map(n=>`${n}세`));expect(new Set(ages).size).toBe(4);
+});
 test('every compared plan shows its own success rate, living standard and shortage, without opening it',async({page})=>{
  await seed(page,{},{retireAge:63},{retireAge:55},{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000});
  const cards=page.getByRole('list',{name:'계획 비교'}).getByRole('listitem'),plans=(await stored(page)).scenarios.map(({input})=>{
@@ -394,7 +401,7 @@ test('a plan that lasts by living below the least people need is not shown as fi
  const box=page.getByRole('region',{name:'결론'}),level=box.locator('[data-living-standard]');
  await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);
  await expect(level).toHaveAttribute('data-living-standard','below');await expect(level).toContainText(/부부 최소 217만원보다 \d+만원 적습니다/);
- await expect(box.locator('[data-headline]')).toContainText('생활비가 최소 생활비보다 적습니다');await expect(box).toHaveClass(/bg-amber-50/);await expect(box).toContainText(/성공확률 \d+% · 높은 편/);await expect(level).toContainText('최소 생활비보다 적음');
+ await expect(box.locator('[data-headline]')).toContainText('생활비가 최소 생활비보다 적습니다');await expect(box).toHaveClass(/bg-amber-50/);await expect(box.locator('[data-fact="chance"]')).toContainText(/\d+% · 높은 편/);await expect(level).toContainText('최소 생활비보다 적음');
  const step=page.locator('[data-adjustment]').first();await expect(step).toContainText('최소 생활비까지 늘리기');await expect(step).toContainText(/노후 생활 수준\s*최소와 적정 사이/);await expect(step).toContainText(/성공확률\s*\d+% → \d+%/);
  await step.getByRole('button').click();await expect.poll(async()=>(await stored(page)).scenarios.at(-1).name).toMatch(/^노후 생활비 월 \d+만원$/);await expect(level).toHaveAttribute('data-living-standard','between');await notice(page).getByRole('button',{name:'원래 계획으로'}).click();await expect(level).toHaveAttribute('data-living-standard','below');
  await pickPlan(page,1);
@@ -726,6 +733,7 @@ test('a plan made from the work card is renamed when its values change, and a na
 });
 test('the success rate says what it leaves out',async({page})=>{
  await seed(page,{},{homePensionEnabled:true});const scope=page.locator('[data-chance-scope]');
- await expect(scope).toHaveText('투자 수익률만 흔든 값입니다. 수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다. 집은 쓰지 않은 결과입니다.');
+ await expect(scope).toHaveText('투자 수익률만 해마다 바꿔 보고 끝까지 버틴 비율입니다. 집은 쓰지 않았습니다.');
+ await page.getByRole('button',{name:'성공확률 설명',exact:true}).click();await expect(page.getByRole('note')).toContainText('수명, 물가, 소득, 간병은 넣은 값대로 고정했습니다.');await page.keyboard.press('Escape');
  await pickPlan(page,1);await expect(scope).toBeVisible();await expect(scope).not.toContainText('집은');
 });

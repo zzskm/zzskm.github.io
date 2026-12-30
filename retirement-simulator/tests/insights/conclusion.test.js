@@ -6,7 +6,8 @@ import { normalizeInput } from '../../src/state/migration.js';
 import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { computeAnalysis } from '../../src/features/analysis/computeAnalysis.js';
-import { buildConclusion, chanceSentence, monthlyGap, statusText } from '../../src/insights/conclusion.js';
+import { buildConclusion, chanceHelp, chanceScope, horizonText, monthlyGap, statusText } from '../../src/insights/conclusion.js';
+import { livingStandard } from '../../src/insights/livingStandard.js';
 import { pickAdjustments, adjustmentOutcome } from '../../src/insights/adjustments.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[{id:'c',birthYear:CURRENT_YEAR-8}],...patch});
@@ -23,19 +24,35 @@ test('nothing missing at a fixed return: the headline and the colour both follow
   [[0,57,74],'red',`${end}세 전에 돈이 모자랄 위험이 큽니다`],
   [[75,89],'amber',`${end}세까지 버틸 수 있지만 여유가 적습니다`],
   [[90,100],'emerald',`${end}세까지 버틸 가능성이 높습니다`],
- ])for(const rate of rates){assert.deepEqual([at(rate).tone,at(rate).headline],[tone,headline]);assert.match(at(rate).details[0],/^수익률이 일정하면 \d+세에 금융자산 .+이 남습니다/);}
+ ])for(const rate of rates){assert.deepEqual([at(rate).tone,at(rate).headline],[tone,headline]);assert.match(at(rate).fixed.title,/원 남음$/);assert.doesNotMatch(at(rate).fixed.text,/\d+세/);}   // the headline has the age already
 });
 test('without a success rate nothing looks fine: the headline names its condition and has no colour',()=>{
  const input=plan({}),r=calculateScenario(input),c=conclude(input);
  assert.equal(c.headline,`수익률이 일정하면 ${r.simEndAge}세까지 버팁니다`);assert.equal(c.tone,null);
- const mc=runMonteCarlo(input);assert.ok(mc.successRate<100);
- assert.match(chanceSentence(r,mc),new RegExp(`100번 중 ${mc.successRate}번꼴로 끝까지 버텼습니다\\. 보장이 아닙니다`));
+});
+test('the rate says what is varied, and the rest is behind the ?',()=>{
+ const input=plan({}),mc=runMonteCarlo(input);assert.ok(mc.successRate<100);
+ for(const rate of [null,0,57,99]){assert.match(chanceScope(input,rate),/^투자 수익률만 해마다 바꿔 보고 끝까지 버틴 비율입니다\./);assert.doesNotMatch(chanceScope(input,rate),/보장/);}
+ assert.match(chanceScope(input,100),/100%라도 미래를 보장하지는 않습니다\.$/);   // the one rate that looks like a promise
+ assert.match(chanceHelp(mc),new RegExp(`수명, 물가, 소득, 간병은 넣은 값대로 고정.*미래를 보장하는 숫자는 아닙니다.*보통 ${mc.medianDepletionAge}세부터`));
+ for(const none of [null,{successRate:100,medianDepletionAge:null}])assert.doesNotMatch(chanceHelp(none),/세부터/);
+});
+test('the last age is explained when the headline names it and it is not the age entered',()=>{
+ const at=patch=>{const input=plan(patch);return horizonText(input,calculateScenario(input));};
+ assert.equal(at({}),'배우자가 90세가 되는 92세까지 본 결과입니다.');
+ for(const patch of [{spouseCurrentAge:45},{spouseEnabled:false},rent])assert.equal(at(patch),null);
 });
 test('runs out for good: the first short age and the monthly amount',()=>{
  const input=plan(rent),r=calculateScenario(input),c=conclude(input);
  assert.equal(c.kind,'lasting');
  assert.equal(c.headline,`${r.depletionAge}세부터 돈이 모자랍니다 · 노후에 매달 약 ${c.gap}만원 부족`);
  assert.equal(statusText(r),`${r.depletionAge}세부터 부족`);
+ assert.match(c.fixed.title,/^최대 .+원 부족$/);
+ // The cut that would mend it is named, with a warning when it would leave less than people need.
+ for(const patch of [rent,{retireAge:57}]){
+  const i=plan(patch),{gap,fixed}=conclude(i),cut={...i,bridgeLivingCost:i.bridgeLivingCost-gap,retirementLivingCost:i.retirementLivingCost-gap},below=livingStandard(cut,calculateScenario(cut)).level==='below';
+  assert.equal(below,patch===rent);assert.equal(fixed.text,`퇴직 후 생활비를 매달 ${gap}만원 줄이면 부족이 없어집니다.${below?' 다만 그러면 최소 생활비보다 적게 쓰게 됩니다.':''}`);
+ }
  // However good the odds, a plan that runs short at a fixed return is never green, and bad odds make it red.
  for(const rate of [null,40,80,100])assert.notEqual(buildConclusion(input,r,rate).tone,'emerald');
  assert.equal(buildConclusion(input,r,40).tone,'red');
@@ -44,11 +61,11 @@ test('short for a while: the years are named and the plan is not called safe',()
  const input=plan(once),r=calculateScenario(input),c=conclude(input);
  assert.equal(c.kind,'temporary');
  assert.equal(c.headline,`64세에 돈이 모자랍니다 · 노후에 매달 약 ${c.gap}만원 부족`);
- assert.match(c.details.join(' '),/이후에는 회복합니다/);assert.equal(statusText(r),'64세 부족');
+ assert.match(c.fixed.text,/^그 뒤에는 회복합니다\. 퇴직 후 생활비를/);assert.equal(statusText(r),'64세 부족');
 });
 test('already retired: the amount counts from now',()=>{
  const c=conclude(plan(retired));
- assert.match(c.headline,/^63세부터 돈이 모자랍니다 · 지금부터 매달 약 \d+만원 부족$/);assert.match(c.details.join(' '),/^63세부터 .*지금부터 생활비를/);
+ assert.match(c.headline,/^63세부터 돈이 모자랍니다 · 지금부터 매달 약 \d+만원 부족$/);assert.match(c.fixed.text,/^지금부터 생활비를/);
 });
 test('market shock: both outcomes say the shock is included',()=>{
  assert.match(conclude(plan({projectionStress:true})).headline,/^시장 충격이 오면 \d+세부터 돈이 모자랍니다 · 노후에 매달 약 \d+만원 부족$/);
@@ -59,11 +76,11 @@ test('market shock: both outcomes say the shock is included',()=>{
 });
 test('money that runs out before retirement gets no monthly amount',()=>{
  const input=plan({savingsBalance:0,investmentBalance:0,workingLivingCost:450}),c=conclude(input);
- assert.equal(c.gap,null);assert.equal(c.headline,'올해부터 돈이 모자랍니다 · 퇴직 전부터 부족');assert.match(c.details.join(' '),/퇴직한 뒤의 생활비를 줄여도/);
+ assert.equal(c.gap,null);assert.equal(c.headline,'올해부터 돈이 모자랍니다 · 퇴직 전부터 부족');assert.match(c.fixed.text,/^퇴직한 뒤의 생활비를 줄여도/);
 });
 test('a gap that no living cost can close gets no monthly amount',()=>{
  const c=conclude(plan({...retired,...rent,monthlyRent:400}));
- assert.equal(c.kind,'lasting');assert.equal(c.gap,null);assert.doesNotMatch(c.headline,/매달/);assert.match(c.details.join(' '),/생활비를 줄이는 것만으로는/);
+ assert.equal(c.kind,'lasting');assert.equal(c.gap,null);assert.doesNotMatch(c.headline,/매달/);assert.match(c.fixed.text,/^생활비를 줄이는 것만으로는/);
 });
 test('the monthly amount is the smallest cut that leaves no short year',()=>{
  for(const patch of [rent,once,retired,{projectionStress:true},{retirementLivingCost:300}]){

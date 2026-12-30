@@ -45,6 +45,7 @@ export function planEvents(input, result) {
   if(self>input.currentAge)add(self,input.spouseEnabled?'본인 간병비 시작':'간병비 시작');
   if(input.spouseEnabled&&spouse>input.spouseCurrentAge)add(input.currentAge+spouse-input.spouseCurrentAge,'배우자 간병비 시작');
  }
+ if(end>input.selfLifeExpectancy)add(end,`계획의 끝 (배우자 ${input.spouseLifeExpectancy}세)`);
  return events.sort((a,b)=>a.age-b.age);
 }
 

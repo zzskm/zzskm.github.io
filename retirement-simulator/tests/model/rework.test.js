@@ -94,8 +94,8 @@ test('goals already passed are left out and impossible ones have no amount',()=>
  const [none]=findRework(poor,runMonteCarlo(poor).successRate);
  assert.ok(none.rows.length>0&&none.rows.every(r=>r.options.every(o=>o.income===null&&!o.patch)));
 });
-test('the success rate says what it holds fixed and whether the home was used',()=>{
- assert.match(chanceScope(plan({})),/투자 수익률만 흔든 값.*수명, 물가, 소득, 간병.*집은 쓰지 않은/);
+test('the success rate says what it varies and whether the home was used',()=>{
+ assert.match(chanceScope(plan({})),/^투자 수익률만 해마다 바꿔 보고.*집은 쓰지 않았습니다\.$/);
  for(const patch of [{homePensionEnabled:true},{downsizeEnabled:true},{allowAutoHousingConversion:true},{housingMode:'jeonse',deposit:20000}])assert.doesNotMatch(chanceScope(plan(patch)),/집은/);
  for(const patch of [{downsizeEnabled:true},{allowAutoHousingConversion:true}])assert.match(chanceScope(plan(patch)),/월세로 옮긴다고/);
  for(const rate of [100,95,94,90])assert.doesNotMatch(mcVerdict(rate).text,/안정|안전|확실/);

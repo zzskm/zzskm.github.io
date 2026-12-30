@@ -7,7 +7,7 @@ import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
 import { retirementReadinessInvestmentTarget } from '../../src/insights/targets.js';
 import { buildConclusion } from '../../src/insights/conclusion.js';
-import { shortfallKind, shortfallRanges, shortfallSentences } from '../../src/insights/shortfall.js';
+import { maxShortfall, shortfallKind, shortfallRanges } from '../../src/insights/shortfall.js';
 import { adjustmentOutcome } from '../../src/insights/adjustments.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[{id:'c',birthYear:CURRENT_YEAR-8}],...patch});
@@ -64,16 +64,17 @@ test('a gap that reaches the end of the plan is reported as lasting',()=>{
 test('texts separate a recovered gap from one that lasts',()=>{
  const make=shortfallPeriods=>({simEndAge:92,depletionAge:shortfallPeriods[0]?.startAge??null,shortfallPeriods,yearlyAssetFlow:[]});
  const gap={startAge:57,endAge:69,maxShortfall:31478,recovers:true},single={startAge:64,endAge:64,maxShortfall:2170,recovers:true},end={startAge:89,endAge:92,maxShortfall:12389,recovers:false};
- assert.deepEqual(shortfallSentences(make([gap])),['57~69세에 자금이 부족합니다(최대 3.1억원). 이후에는 회복합니다.']);
- assert.deepEqual(shortfallSentences(make([single])),['64세에 자금이 부족합니다(최대 2,170만원). 이후에는 회복합니다.']);
- assert.deepEqual(shortfallSentences(make([end])),['89세부터 계획이 끝나는 92세까지 자금이 부족합니다(최대 1.2억원).']);
- assert.equal(shortfallSentences(make([gap,end])).length,2);
- assert.deepEqual(shortfallSentences(make([])),[]);
- assert.equal(shortfallRanges(make([gap,end])),'57~69세, 89~92세');
+ // The headline names the years; the line below it says how much is missing at most and whether it comes back.
+ const told=periods=>{const c=buildConclusion(normalizeInput(KR_DEFAULTS),{...make(periods),downsizeEvents:[]},null,30);return [c.headline,c.fixed.title,c.fixed.text];},cut='퇴직 후 생활비를 매달 30만원 줄이면 부족이 없어집니다.';
+ assert.deepEqual(told([gap]),['57~69세에 돈이 모자랍니다 · 퇴직 전부터 부족','최대 3.1억원 부족','그 뒤에는 회복합니다. 퇴직한 뒤의 생활비를 줄여도 해결되지 않습니다. 지금의 지출과 저축을 먼저 조정해 주세요.']);
+ assert.deepEqual(told([single]),['64세에 돈이 모자랍니다 · 노후에 매달 약 30만원 부족','최대 2,170만원 부족',`그 뒤에는 회복합니다. ${cut}`]);
+ assert.deepEqual(told([end]),['89세부터 돈이 모자랍니다 · 노후에 매달 약 30만원 부족','최대 1.2억원 부족',cut]);
+ assert.deepEqual(told([single,end]),['64세, 89~92세에 돈이 모자랍니다 · 노후에 매달 약 30만원 부족','최대 1.2억원 부족',`중간에 회복하지만 다시 모자랍니다. ${cut}`]);
+ assert.equal(shortfallRanges(make([gap,end])),'57~69세, 89~92세');assert.equal(maxShortfall(make([])),0);
 });
 test('diagnosis and suggestions use the first shortfall',()=>{
  const input=once(),r=calculateScenario(input);
- assert.match(buildConclusion(input,r).details.join(' '),/부족합니다.*회복합니다/);
+ assert.match(buildConclusion(input,r).fixed.text,/회복합니다/);
  assert.match(buildConclusion(twice(),calculateScenario(twice())).headline,/57~69세, \d+~92세에 돈이 모자랍니다/);
  assert.deepEqual(adjustmentOutcome({depletionFrom:57,depletionTo:null},'improve-weak'),[{label:'처음 부족',from:'57세',to:'없음'}]);
 });

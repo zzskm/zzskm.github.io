@@ -38,5 +38,5 @@ export function livingStandardText(s) {
  const sum=living>0&&others.length?`(생활비 ${n(living)}만 + ${others.join('·')} ${n(s.monthly-living)}만)`:'';
  return {title:LEVEL[s.level],short:s.level==='below'?LEVEL.below:`생활비 ${LEVEL[s.level]}`,sentence:s.level==='below'
   ?`가장 빠듯한 ${s.age}세에 월 ${n(s.monthly)}만원을 씁니다${sum}. ${who} 최소 ${n(s.least)}만원보다 ${n(s.least-s.monthly)}만원 적습니다.`
-  :`${s.age}세 월 ${n(s.monthly)}만원 · ${who} 최소 ${n(s.least)}만, 적정 ${n(s.comfortable)}만`};
+  :`가장 빠듯한 ${s.age}세에 월 ${n(s.monthly)}만원을 씁니다(${who} 최소 ${n(s.least)}만, 적정 ${n(s.comfortable)}만).`};
 }

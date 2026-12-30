@@ -48,5 +48,5 @@ test('a home that pays a home pension is not sold',()=>{
 test('the move is named in the events and in the conclusion',()=>{
  const input=plan({}),r=run({});
  assert.ok(planEvents(input,r).some(e=>e.age===79&&e.label==='집 팔고 월세로 이사'));
- assert.ok(buildConclusion(input,r).details.some(s=>s==='79세에 돈이 바닥나 집을 팔고 월세로 옮긴 결과입니다.'));
+ assert.match(buildConclusion(input,r).fixed.text,/(^| )79세에 돈이 바닥나 집을 팔고 월세로 옮긴 결과입니다\.$/);
 });
