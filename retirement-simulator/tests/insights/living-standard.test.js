@@ -4,9 +4,10 @@ import { KR_DEFAULTS } from '../../src/model/defaults.js';
 import { normalizeInput } from '../../src/state/migration.js';
 import { calculateScenario } from '../../src/model/cashflow.js';
 import { runMonteCarlo } from '../../src/model/monteCarlo.js';
-import { livingStandard, livingStandardText } from '../../src/insights/livingStandard.js';
-import { buildConclusion } from '../../src/insights/conclusion.js';
+import { leastLivingCost, livingStandard, livingStandardText } from '../../src/insights/livingStandard.js';
+import { buildConclusion, concerns, mcVerdict } from '../../src/insights/conclusion.js';
 import { findInsights } from '../../src/insights/recommendations.js';
+import { adjustmentOutcome, pickAdjustments } from '../../src/insights/adjustments.js';
 
 const plan=patch=>normalizeInput({...KR_DEFAULTS,children:[],...patch});
 const levelOf=patch=>{const input=plan(patch);return livingStandard(input,calculateScenario(input));};
@@ -35,5 +36,33 @@ test('suggestions never cut spending below the least, nor offer to stop work soo
  const tight=plan({...costs(150),retireAge:53}),items=findInsights(tight,runMonteCarlo(tight).successRate).items;
  for(const i of items){const input=normalizeInput({...tight,...i.patch});if('retirementLivingCost' in i.patch)assert.notEqual(livingStandard(input,calculateScenario(input)).level,'below',i.label);}
  const poor=plan({...costs(100),savingsBalance:50000}),relaxed=findInsights(poor,runMonteCarlo(poor).successRate);
- assert.equal(relaxed.mode,'relax');assert.ok(relaxed.items.length>0&&relaxed.items.every(i=>i.group==='spending'));
+ assert.equal(relaxed.mode,'relax');assert.ok(relaxed.items.length>0&&relaxed.items.every(i=>['spending','least'].includes(i.group)));
+ // Spending more is offered only when it is enough: 5 to 15% more of 100 stays below the least.
+ for(const i of relaxed.items){const input=normalizeInput({...poor,...i.patch});assert.notEqual(livingStandard(input,calculateScenario(input)).level,'below',i.label);}
+});
+test('the step up to the least living cost is the smallest one that is enough in every year',()=>{
+ for(const patch of [costs(120),{...costs(120),retireAge:50},{bridgeLivingCost:300,retirementLivingCost:120},{bridgeLivingCost:120,retirementLivingCost:300},{...costs(60),spouseEnabled:false},{...costs(150),retireAge:53},{...costs(120),currentAge:67,retireAge:60}]){
+  const input=plan(patch),{amount,patch:raise}=leastLivingCost(input),at=n=>levelOf({...patch,...Object.fromEntries(Object.keys(raise).map(k=>[k,n]))}).level;
+  assert.ok(Object.values(raise).every(v=>v===amount));assert.notEqual(at(amount),'below');assert.equal(at(amount-1),'below');
+  for(const k of Object.keys(costs(0)))assert.equal(k in raise,input[k]<amount);   // a stage that already spends more is left alone
+ }
+ assert.equal(leastLivingCost(plan(costs(200))),null);
+});
+test('a plan below the least is offered that step in every situation, with what it does to both measures',()=>{
+ for(const [patch,mode,place] of [[{...costs(120),savingsBalance:50000},'relax',0],[{...costs(120),savingsBalance:0,retireAge:50},'improve',2]]){
+  const input=plan(patch),insights=findInsights(input,runMonteCarlo(input).successRate),items=pickAdjustments(input,insights,null),step=items[place];
+  assert.equal(insights.mode,mode);assert.equal(step.group,'least');assert.equal(items.filter(i=>['least','spending'].includes(i.group)).length,1);
+  const made=normalizeInput({...input,...step.patch});assert.equal(step.newRate,runMonteCarlo(made).successRate);
+  const rows=adjustmentOutcome(step,insights.mode);assert.deepEqual(rows.slice(0,2),[{label:'노후 생활 수준',to:livingStandardText(livingStandard(made,calculateScenario(made))).title},{label:'성공확률',from:`${step.baseRate}%`,to:`${step.newRate}%`}]);
+ }
+ const fine=plan(costs(200));assert.ok(findInsights(fine,runMonteCarlo(fine).successRate).items.every(i=>i.group!=='least'));
+});
+test('the amount spent is explained as a sum, and too little has one name',()=>{
+ const input=plan({...costs(120),savingsBalance:50000}),r=calculateScenario(input),s=livingStandard(input,r),text=livingStandardText(s);
+ const [total,living,others,least,short]=text.sentence.match(/\d[\d,]*(?=만)/g).map(n=>Number(n.replace(',','')));
+ assert.equal(living+others,total);assert.equal(total,s.monthly);assert.equal(least-total,short);assert.match(text.sentence,/생활비 120만 \+ 관리비·의료비·건강보험료 \d+만/);
+ assert.deepEqual([text.title,text.short,concerns(input,r)],['최소 생활비보다 적음','최소 생활비보다 적음',['최소 생활비보다 적음']]);
+ for(const rate of [90,95,100])assert.equal(mcVerdict(rate).text,'높은 편');   // the rate says nothing about living well
+ const enough=plan({...costs(250),savingsBalance:90000});assert.deepEqual(concerns(enough,calculateScenario(enough)),[]);
+ const short2=plan({...costs(120),savingsBalance:0,investmentBalance:0,retireAge:45}),r2=calculateScenario(short2);assert.ok(r2.depletionAge>45);assert.deepEqual(concerns(short2,r2),[`${r2.depletionAge}세부터 부족`]);
 });

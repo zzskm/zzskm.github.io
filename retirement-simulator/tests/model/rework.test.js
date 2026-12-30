@@ -100,5 +100,6 @@ test('the success rate says what it holds fixed and whether the home was used',(
  for(const patch of [{downsizeEnabled:true},{allowAutoHousingConversion:true}])assert.match(chanceScope(plan(patch)),/월세로 옮긴다고/);
  for(const rate of [100,95,94,90])assert.doesNotMatch(mcVerdict(rate).text,/안정|안전|확실/);
  assert.deepEqual([95,90,75,74].map(r=>mcVerdict(r).tone),['emerald','emerald','amber','red']);
- assert.notEqual(mcVerdict(95).text,mcVerdict(94).text);assert.notEqual(mcVerdict(75).text,mcVerdict(74).text);
+ // One word per colour, so the words and the colour always say the same.
+ assert.deepEqual([100,95,94,90,89,75,74,0].map(r=>mcVerdict(r).text),['높은 편','높은 편','높은 편','높은 편','경계','경계','위험','위험']);
 });

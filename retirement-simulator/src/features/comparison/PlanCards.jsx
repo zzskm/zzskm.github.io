@@ -36,7 +36,7 @@ function Numbers({ input, result, rate, busy, fix }) {
     <span className="block text-sm font-semibold text-slate-900">성공확률 {rate === undefined ? "계산 중…" : rate === null ? "모름"
       : <span className={`num text-base ${doubtful ? "" : TONE[mcVerdict(rate).tone]} ${busy ? "opacity-50" : ""}`}>{rate}%</span>}</span>
     <span className="block num">{result.depletionAge ? statusText(result) : `${result.simEndAge}세에 ${fmt만원(result.assetBucketsAtEnd.totalFinancial)} 남음`}</span>
-    {living && <span className={`block ${living.level === "below" ? "text-amber-800 font-semibold" : ""}`}>생활비 {livingStandardText(living).title}</span>}
+    {living && <span className={`block ${living.level === "below" ? "text-amber-800 font-semibold" : ""}`}>{livingStandardText(living).short}</span>}
     {doubtful && <span className="block text-amber-800 font-semibold">입력 확인 필요</span>}
   </>;
 }

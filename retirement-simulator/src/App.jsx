@@ -10,9 +10,8 @@ import { flushSync } from "react-dom";
 import { ASSUMPTIONS } from "./model/assumptions.js";
 import { KR_DEFAULTS, SCENARIO_COLORS } from "./model/defaults.js";
 import { npYearsFor } from "./model/pension.js";
-import { mcVerdict, statusText } from "./insights/conclusion.js";
+import { concerns, mcVerdict } from "./insights/conclusion.js";
 import { cannotCalculate, inputProblems } from "./insights/inputProblems.js";
-import { livingStandard } from "./insights/livingStandard.js";
 import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { PlanCards } from "./features/comparison/PlanCards.jsx";
@@ -509,7 +508,7 @@ function App() {
             )}
             {mobileView === "inputs" && !blocked && (
               <p className={`pb-1.5 text-center text-sm text-slate-700 ${mc.busy ? "opacity-60" : ""}`}>
-                <b className="text-slate-900">{statusText(shown.result)}</b> · {mc.value ? <>성공확률 <span className="num">{mc.value.successRate}%</span> ({livingStandard(shown.input, shown.result)?.level === "below" ? "최소 생활비 미만" : mcVerdict(mc.value.successRate).text})</> : mc.busy ? "성공확률 계산 중…" : "성공확률을 계산하지 못했습니다"}
+                <b className="text-slate-900">성공확률 {mc.value ? <><span className="num">{mc.value.successRate}%</span> · {mcVerdict(mc.value.successRate).text}</> : mc.busy ? "계산 중…" : "모름"}</b>{concerns(shown.input, shown.result).map(text => ` · ${text}`)}
               </p>
             )}
             <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 max-w-md mx-auto" role="tablist" aria-label="화면 전환" onKeyDown={moveTab}>

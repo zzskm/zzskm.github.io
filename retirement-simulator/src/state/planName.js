@@ -18,6 +18,7 @@ const NAMES = [
   [['retireAge'], i => retireName(i.retireAge)],
   [['postRetireSideIncome', 'postRetireWorkUntilAge'], i => reworkName({ end: sideWorkEndAge(i), income: i.postRetireSideIncome })],
   [['retirementLivingCost'], i => `노후 ${cost(i.retirementLivingCost)}`],
+  [['bridgeLivingCost'], i => `연금 전 ${cost(i.bridgeLivingCost)}`],
   [['workingLivingCost'], i => `지금 ${cost(i.workingLivingCost)}`],
   [['spouseRetireAge'], i => `배우자 퇴직 ${i.spouseRetireAge}세`],
   [['downsizeEnabled', 'downsizeAge', 'downsizeRatio', 'homePensionEnabled', 'homePensionAge'], home],
@@ -26,8 +27,10 @@ const NAMES = [
 
 // 바꾼 값으로 계획 이름을 짓는다. '퇴직 5년 늦추기'가 아니라 '퇴직 65세'여야 다른 계획과 나란히 놓아도 뜻이 통한다
 export function changedName(input, patch, other) {
-  const after = { ...input, ...patch };
-  return NAMES.filter(([keys]) => keys.some(k => k in patch && patch[k] !== input[k])).map(([, name]) => name(after)).join(JOIN) || other;
+  const after = { ...input, ...patch }, changed = Object.keys(patch).filter(k => patch[k] !== input[k]);
+  // 퇴직 후 생활비는 두 시기를 함께 바꾸는 일이 많다. 그때는 연금 받는 동안의 금액 하나로 부른다
+  const named = changed.includes('retirementLivingCost') ? changed.filter(k => k !== 'bridgeLivingCost') : changed;
+  return NAMES.filter(([keys]) => keys.some(k => named.includes(k))).map(([, name]) => name(after)).join(JOIN) || other;
 }
 
 function followPart(name, before, after) {

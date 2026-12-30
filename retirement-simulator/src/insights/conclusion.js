@@ -1,7 +1,7 @@
 import { calculateScenario } from '../model/cashflow.js';
 import { homePlan, isAlreadyRetired, movesToRent } from '../model/effectiveInput.js';
 import { fmt만원 } from '../utils/formatting.js';
-import { livingStandard } from './livingStandard.js';
+import { livingStandard, livingStandardText } from './livingStandard.js';
 import { shortfallKind, shortfallRanges, shortfallSentences, shortYears } from './shortfall.js';
 
 // How much is missing per month in retirement: the smallest cut in the monthly living cost after
@@ -22,10 +22,9 @@ export function shortBeforeRetirement(input, result) {
  return !isAlreadyRetired(input)&&result.depletionAge!==null&&result.depletionAge<input.retireAge;
 }
 
-// The words describe room in this calculation. They must not sound like a promise about the future.
+// The words are about the rate alone. They must not sound like a promise, nor say anything about how well one lives.
 export function mcVerdict(rate) {
- if(rate>=95)return {text:'여유 있는 편',tone:'emerald'};
- if(rate>=90)return {text:'괜찮은 편',tone:'emerald'};
+ if(rate>=90)return {text:'높은 편',tone:'emerald'};
  if(rate>=75)return {text:'경계',tone:'amber'};
  return {text:'위험',tone:'red'};
 }
@@ -35,6 +34,13 @@ export function statusText(result) {
  const kind=shortfallKind(result);
  if(kind==='none')return '부족 없음';
  return kind==='lasting'?`${result.depletionAge}세부터 부족`:`${shortfallRanges(result)} 부족`;
+}
+
+// What is wrong besides the success rate, for the one line under the inputs. Nothing wrong says nothing.
+export function concerns(input, result) {
+ if(result.depletionAge!==null)return [statusText(result)];
+ const living=livingStandard(input,result);
+ return living?.level==='below'?[livingStandardText(living).short]:[];
 }
 
 const RANK=['emerald','amber','red'];

@@ -1,13 +1,20 @@
 import { isAlreadyRetired } from '../model/effectiveInput.js';
+import { livingLevelName } from './livingStandard.js';
 
-const kindOf=group=>group==='housing'||group==='homePension'?'home':group;
+const kindOf=group=>group==='housing'||group==='homePension'?'home':group==='least'?'spending':group;
 const ageText=age=>age===null?'부족 없음':`${age}세부터 부족`;
 const changes=(input,patch)=>patch&&Object.keys(patch).some(k=>patch[k]!==input[k]);
 
 // Up to three things to try, most effective first and never two of the same kind.
 // The pair of the two best changes joins only when no single change is enough.
 // A plan with little to improve is filled up with two bad cases worth checking.
+// The step up to the least living cost always gets a place: first when there is room to spare, otherwise last, because it costs success.
 export function pickAdjustments(input, insights, targets, limit=3) {
+ const least=insights.items.find(item=>item.group==='least');
+ if(least){
+  const others=pickAdjustments(input,{...insights,items:insights.items.filter(item=>kindOf(item.group)!=='spending')},null,limit-1);
+  return [...(insights.mode==='relax'?[least,...others]:[...others,least]),...badCases(input,targets)].slice(0,limit);
+ }
  const picked=[],kinds=new Set();
  const singles=[];
  for(const item of insights.items){
@@ -33,7 +40,8 @@ function badCases(input, targets) {
 export function adjustmentOutcome(item, mode) {
  if(item.group==='check')return [{label:'결과',to:ageText(item.checked)}];
  const rows=[];
- if(mode!=='improve-weak')rows.push({label:'성공확률',from:`${item.baseRate}%`,to:`${item.newRate}%`});
+ if(item.group==='least')rows.push({label:'노후 생활 수준',to:livingLevelName(item.levelTo)});
+ if(mode!=='improve-weak'||item.group==='least')rows.push({label:'성공확률',from:`${item.baseRate}%`,to:`${item.newRate}%`});
  if(item.depletionFrom!==item.depletionTo)rows.push({label:'처음 부족',from:item.depletionFrom===null?'없음':`${item.depletionFrom}세`,to:item.depletionTo===null?'없음':`${item.depletionTo}세`});
  else if(item.shortYearsFrom!==item.shortYearsTo)rows.push({label:'부족한 해',from:`${item.shortYearsFrom}년`,to:`${item.shortYearsTo}년`});
  else if(item.shortfallDelta>0&&mode==='improve-weak')rows.push({label:'마지막 부족액',to:`약 ${Math.round(item.shortfallDelta).toLocaleString()}만원 감소`});

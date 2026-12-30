@@ -44,7 +44,7 @@ export function Conclusion({ input, result, mc, busy, doubtful, example, example
       <p className="mt-1 text-sm text-slate-800">{c.details.join(" ")}{c.gap > 0 && <> <Help term="매달 부족액">{TERMS.gap}</Help></>}</p>
       <div className={`mt-3 pt-3 border-t border-slate-300/60 ${mc || !busy ? "" : "min-h-[8.75rem] sm:min-h-[5.5rem]"}`} role="status">
         {mc ? <>
-          <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {living?.level === "below" && chance.tone === "emerald" ? "버티지만 생활이 빠듯함" : chance.text} <Help term="성공확률">{TERMS.chance}</Help></p>
+          <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {chance.text} <Help term="성공확률">{TERMS.chance}</Help></p>
           <p className="text-sm text-slate-700">{chanceSentence(result, mc)}</p>
           <p className="text-[13px] text-slate-600" data-chance-scope>{chanceScope(input)}</p>
         </> : <p className="text-sm text-slate-600">{busy ? "성공확률 계산 중…" : "성공확률을 계산하지 못했습니다."}</p>}

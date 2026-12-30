@@ -3,7 +3,7 @@ import { calculateScenario } from '../model/cashflow.js';
 import { runMonteCarlo } from '../model/monteCarlo.js';
 import { normalizeInput } from '../state/migration.js';
 import { buildCandidates } from './candidates.js';
-import { livingStandard } from './livingStandard.js';
+import { leastLivingCost, livingStandard } from './livingStandard.js';
 import { shortYears } from './shortfall.js';
 // Same number of runs as the main result, so a suggestion shows the rate its comparison plan will have.
 export const INSIGHT_MC_RUNS=ASSUMPTIONS.monteCarlo.runs;
@@ -17,8 +17,9 @@ export function findInsights(input,baseSuccessRate) {
   const patched=normalizeInput({...input,...c.patch}),det=calculateScenario(patched);
   return {...c,det,score:(det.readinessRatio-baseDet.readinessRatio)*10000+Math.max(-1000000,Math.min(1000000,final(det)-final(baseDet)))-c.burden*100,patched};
  }).filter(c=>{
-  // Lasting longer by living below the least people need is no improvement, and a plan already there has no room to stop work sooner.
-  if(mode==='relax')return !(poor&&c.group==='retirement');
+  // Lasting longer by living below the least people need is no improvement, a plan already there has no room to stop work sooner,
+  // and spending a little more is no answer while it is still too little.
+  if(mode==='relax'&&poor&&c.group==='retirement')return false;
   return c.group!=='spending'||livingStandard(c.patched,c.det)?.level!=='below';
  });
  // Shortlist across adjustment types so expensive MC work stays bounded.
@@ -34,7 +35,7 @@ export function findInsights(input,baseSuccessRate) {
   finalists.push({key:`${a.key}+${b.key}`,label:`${a.label} + ${b.label}`,why:'두 조정을 함께 적용한 결과입니다.',patch,burden:a.burden+b.burden,group:'combined',det:calculateScenario(normalizeInput({...input,...patch}))});
   }
  }
- const results=finalists.map(c=>{
+ const measure=c=>{
   const mc=runMonteCarlo(normalizeInput({...input,...c.patch}),ASSUMPTIONS,{runs:INSIGHT_MC_RUNS});
   const p=baseSuccessRate/100,q=mc.successRate/100;
   const uncertainty=Math.max(2,Math.ceil(1.96*Math.sqrt((p*(1-p)+q*(1-q))/INSIGHT_MC_RUNS)*100));
@@ -47,13 +48,25 @@ export function findInsights(input,baseSuccessRate) {
    bridgeReduction:baseDet.bridgeShortfall-c.det.bridgeShortfall,
    worstCashflowChange:Math.min(...c.det.yearlyAssetFlow.map(y=>y.cashflowMonthly))-Math.min(...baseDet.yearlyAssetFlow.map(y=>y.cashflowMonthly)),
   };
- });
+ };
+ const results=finalists.map(measure);
+ // A plan that spends less than the least people need is always offered the step up to it, whatever that does to the success rate.
+ const least=poor?leastCandidate(input):null,extra=least?[{...measure(least),levelTo:livingStandard(normalizeInput({...input,...least.patch}),least.det).level}]:[];
  if(mode==='relax'){
   // Candidates come in growing steps, so the last one that holds in each group is the largest.
   const largest=new Map(results.filter(c=>c.newRate>=85&&(c.depletionTo===null||c.depletionFrom!==null)).map(c=>[c.group,c]));
-  return {mode,items:[...largest.values()],tested:detCandidates.length};
+  return {mode,items:[...extra,...largest.values()],tested:detCandidates.length};
  }
  const improved=results.filter(r=>r.delta>r.uncertainty).sort((a,b)=>b.delta-a.delta||a.burden-b.burden);
- if(improved.length)return {mode,items:improved,tested:detCandidates.length};
- return {mode:'improve-weak',items:results.filter(r=>r.readinessDelta>=1||r.shortfallDelta>0).sort((a,b)=>b.readinessDelta-a.readinessDelta||b.shortfallDelta-a.shortfallDelta),tested:detCandidates.length};
+ if(improved.length)return {mode,items:[...improved,...extra],tested:detCandidates.length};
+ return {mode:'improve-weak',items:[...results.filter(r=>r.readinessDelta>=1||r.shortfallDelta>0).sort((a,b)=>b.readinessDelta-a.readinessDelta||b.shortfallDelta-a.shortfallDelta),...extra],tested:detCandidates.length};
+}
+function leastCandidate(input) {
+ const found=leastLivingCost(input);
+ if(!found)return null;
+ const keys=Object.keys(found.patch),from=[...new Set(keys.map(k=>input[k]))],n=v=>`${v.toLocaleString()}만원`;
+ const when=keys.length===2?'퇴직 후':keys[0]==='bridgeLivingCost'?'연금 받기 전':'연금 받는 동안';
+ return {key:'least',group:'least',label:'최소 생활비까지 늘리기',burden:0,patch:found.patch,
+  why:`${when} 월 생활비를 ${from.length===1?`${n(from[0])}에서 `:''}${n(found.amount)}으로 늘립니다. 가장 빠듯한 해에도 최소 생활비를 쓸 수 있습니다.`,
+  det:calculateScenario(normalizeInput({...input,...found.patch}))};
 }

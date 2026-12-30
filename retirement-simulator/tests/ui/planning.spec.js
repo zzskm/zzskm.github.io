@@ -341,7 +341,7 @@ test('every compared plan shows its own success rate, living standard and shorta
  expect(new Set(plans.map(p=>p.rate)).size).toBeGreaterThan(2);expect(plans[2].short).toBeTruthy();expect(plans[3].living.level).toBe('below');
  await expect(page.locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
  for(const [n,p] of plans.entries()){
-  await expect(cards.nth(n)).toContainText(`성공확률 ${p.rate}%`);await expect(cards.nth(n)).toContainText(`생활비 ${livingStandardText(p.living).title}`);await expect(cards.nth(n)).toContainText(p.short||/세에 .+ 남음/);
+  await expect(cards.nth(n)).toContainText(`성공확률 ${p.rate}%`);await expect(cards.nth(n)).toContainText(livingStandardText(p.living).short);await expect(cards.nth(n)).toContainText(p.short||/세에 .+ 남음/);
  }
  await cards.nth(1).getByRole('button').click();await expect(page.locator('[data-success-rate]')).toHaveText(`${plans[1].rate}%`);
  await expect(page.locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
@@ -391,7 +391,9 @@ test('a plan that lasts by living below the least people need is not shown as fi
  const box=page.getByRole('region',{name:'결론'}),level=box.locator('[data-living-standard]');
  await expect(box.locator('[data-success-rate]')).toHaveText(/^(9\d|100)%$/);
  await expect(level).toHaveAttribute('data-living-standard','below');await expect(level).toContainText(/부부 최소 217만원보다 \d+만원 적습니다/);
- await expect(box.locator('[data-headline]')).toContainText('생활비가 최소 생활비보다 적습니다');await expect(box).toHaveClass(/bg-amber-50/);await expect(box).toContainText('버티지만 생활이 빠듯함');await expect(box).not.toContainText('여유 있는 편');
+ await expect(box.locator('[data-headline]')).toContainText('생활비가 최소 생활비보다 적습니다');await expect(box).toHaveClass(/bg-amber-50/);await expect(box).toContainText(/성공확률 \d+% · 높은 편/);await expect(level).toContainText('최소 생활비보다 적음');
+ const step=page.locator('[data-adjustment]').first();await expect(step).toContainText('최소 생활비까지 늘리기');await expect(step).toContainText(/노후 생활 수준\s*최소와 적정 사이/);await expect(step).toContainText(/성공확률\s*\d+% → \d+%/);
+ await step.getByRole('button').click();await expect.poll(async()=>(await stored(page)).scenarios.at(-1).name).toMatch(/^노후 생활비 월 \d+만원$/);await expect(level).toHaveAttribute('data-living-standard','between');await notice(page).getByRole('button',{name:'원래 계획으로'}).click();await expect(level).toHaveAttribute('data-living-standard','below');
  await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();
  await expect(level).toHaveAttribute('data-living-standard','comfortable');await expect(box).toHaveClass(/bg-emerald-50/);
 });
@@ -597,10 +599,18 @@ test('narrow screens keep a low header and switch views from the bottom',async({
  const bar=page.locator('[data-bottom-bar]'),results=bar.getByRole('tab',{name:'결과',exact:true}),inputs=bar.getByRole('tab',{name:'입력',exact:true});
  const box=await bar.boundingBox();expect(Math.round(box.y+box.height)).toBe(page.viewportSize().height);
  await results.focus();await page.keyboard.press('ArrowRight');await expect(inputs).toBeFocused();await expect(inputs).toHaveAttribute('aria-selected','true');
- await expect(page.locator('#inputs-panel')).toBeVisible();await expect(bar).toContainText(/부족 없음 · 성공확률 \d+%/);
+ await expect(page.locator('#inputs-panel')).toBeVisible();await expect(bar).toContainText(/성공확률 \d+% · (높은 편|경계|위험)/);
  // The bar never covers the last control.
  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
  const last=await page.getByRole('button',{name:'이 계획을 처음 값으로 되돌리기'}).boundingBox();expect(last.y+last.height).toBeLessThanOrEqual((await bar.boundingBox()).y);
+});
+test('the line under the inputs says the chance and only what is wrong',async({page})=>{
+ test.skip(page.viewportSize().width>=1024);
+ await seed(page,{},{retireAge:53},{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000});await inputPanel(page);const line=page.locator('[data-bottom-bar] p');
+ await expect(line).toHaveText(/^성공확률 \d+% · 위험$/);
+ await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(line).toHaveText(/^성공확률 \d+% · 위험 · \d+세부터 부족$/);
+ await page.locator('.scenario-tab').nth(2).getByRole('button').first().click();await expect(line).toHaveText(/^성공확률 \d+% · 높은 편 · 최소 생활비보다 적음$/);
+ expect((await line.boundingBox()).height).toBeLessThan(30);   // one line, also on a phone
 });
 test('phones find the assumptions in the more menu',async({page})=>{
  await page.goto('/retirement-simulator/');
