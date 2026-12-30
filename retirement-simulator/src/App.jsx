@@ -1,5 +1,6 @@
 import { cachedScenarioBand } from "./model/cache.js";
 import { useAnalysis } from "./features/analysis/useAnalysis.js";
+import { usePlanRates } from "./features/analysis/usePlanRates.js";
 import { serializeBackup, parseBackup } from "./state/backup.js";
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
@@ -11,6 +12,7 @@ import { mcVerdict, statusText } from "./insights/conclusion.js";
 import { livingStandard } from "./insights/livingStandard.js";
 import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
+import { PlanCards } from "./features/comparison/PlanCards.jsx";
 import { InputPanel } from "./features/inputs/InputPanel.jsx";
 import { MoreMenu } from "./components/MoreMenu.jsx";
 import { Notice } from "./components/Notice.jsx";
@@ -198,6 +200,8 @@ function App() {
   const insights = !mcStale ? mcState?.insights ?? null : null;
   const targets = !mcStale ? mcState?.targets ?? null : null;
   const rework = !mcStale ? mcState?.rework ?? null : null;
+  const knownRate = usePlanRates(scenarios, active.id, !!mcResult || !!analysis.error);
+  const rateOf = plan => plan.id === active.id ? mcResult?.successRate ?? (analysis.error ? null : undefined) : knownRate(plan.input);
 
   const i = active.input;
 
@@ -350,7 +354,7 @@ function App() {
                     aria-current={s.id === activeId ? "true" : undefined}
                     className={`flex items-center gap-1.5 pr-1 text-sm text-slate-900 ${s.id === activeId ? "font-semibold" : ""}`}
                   ><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} /><span className="truncate max-w-[7.5rem] sm:max-w-[12rem]">{s.name}</span></button>
-                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap" data-plan-status>{statusText(bandsById.get(s.id).mid)}</span>}
+                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap num" data-plan-status><span className="sr-only">성공확률 </span>{rateOf(s) === undefined ? "계산 중" : rateOf(s) === null ? "모름" : `${rateOf(s)}%`}</span>}
                   {scenarios.length > 1 && (
                     <button onClick={() => removeScenario(s.id)} className="w-8 text-base text-slate-600 hover:text-red-700" aria-label={`${s.name} 시나리오 삭제`}>×</button>
                   )}
@@ -418,10 +422,11 @@ function App() {
           )}
 
           <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} onApplyLife90={() => applyLifespan(90)} />
+          {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={setActiveId} />}
           {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
           <Adjustments input={i} insights={insights} targets={targets} failed={!!analysis.error} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
           <Rework input={i} rework={rework} failed={!!analysis.error || (!mcStale && !!mcState?.reworkFailed)} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
-          <AssetChart scenarios={scenarios} bandsById={bandsById} active={active} isMobile={isMobile} onActivate={setActiveId} />
+          <AssetChart scenarios={scenarios} bandsById={bandsById} active={active} isMobile={isMobile} />
           <AgeTable input={i} result={activeResult} />
           <ResultDetails input={i} band={activeBand} mc={mcResult} targets={targets} isMobile={isMobile} />
 

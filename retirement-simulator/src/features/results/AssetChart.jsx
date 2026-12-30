@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceArea, ReferenceLine, ReferenceDot } from "recharts";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
-import { statusText } from "../../insights/conclusion.js";
 import { fmt만원, fmt축 } from "../../utils/formatting.js";
 import { TERMS } from "../../insights/terms.js";
 import { Help } from "../../components/Help.jsx";
@@ -11,7 +10,7 @@ import { chartPhases } from "./chartPhases.js";
 const SHORT = "#dc2626";
 const PHASE_LABEL = [["bg-emerald-500", "일하는 동안"], ["bg-amber-500", "연금 받기 전"], ["bg-blue-400", "연금 받는 동안"]];
 
-export function AssetChart({ scenarios, bandsById, active, isMobile, onActivate }) {
+export function AssetChart({ scenarios, bandsById, active, isMobile }) {
   const [showShock, setShowShock] = useState(false);
   const input = active.input, band = bandsById.get(active.id), result = band.mid;
   const stress = input.stressTest !== "none" ? STRESS_PRESETS[input.stressTest] : null;
@@ -100,23 +99,6 @@ export function AssetChart({ scenarios, bandsById, active, isMobile, onActivate 
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      {scenarios.length > 1 && (
-        <ul aria-label="계획 비교" className="mt-3 pt-3 border-t border-slate-100 grid gap-2 grid-cols-2 lg:grid-cols-4">
-          {scenarios.map(s => {
-            const res = bandsById.get(s.id).mid, selected = s.id === active.id;
-            return (
-              <li key={s.id}>
-                <button type="button" onClick={() => onActivate(s.id)} aria-pressed={selected}
-                  className={`w-full h-full text-left rounded-lg border p-2 ${selected ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:border-slate-400"}`}>
-                  <span className="flex items-center gap-1.5 text-[13px] text-slate-600"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} /><span className="truncate">{s.name}</span></span>
-                  <span className="block text-sm font-semibold text-slate-900">{res.depletionAge ? "⚠ " : "✓ "}{statusText(res)}</span>
-                  <span className="block text-[13px] text-slate-600 num">{res.simEndAge}세 금융자산 {fmt만원(res.assetBucketsAtEnd.totalFinancial)}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </section>
   );
 }

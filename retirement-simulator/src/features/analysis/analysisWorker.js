@@ -1,6 +1,12 @@
 import { computeAnalysis } from './computeAnalysis.js';
 import { findRework } from '../../insights/rework.js';
+import { runMonteCarlo } from '../../model/monteCarlo.js';
 self.onmessage=({data})=>{
+ // Plans to compare need only their success rate, one after another.
+ if(data.plans){
+  for(const {key,input} of data.plans){let successRate=null;try{successRate=runMonteCarlo(input).successRate;}catch{}self.postMessage({key,successRate});}
+  return;
+ }
  const reply=part=>self.postMessage({requestId:data.requestId,key:data.key,...part});
  let rate=data.successRate;   // already known when only the slowest part is missing
  if(rate===undefined){

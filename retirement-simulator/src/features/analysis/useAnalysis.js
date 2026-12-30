@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {createLRU,simulationKey} from '../../model/cache.js';
 import {runMonteCarlo} from '../../model/monteCarlo.js';
+import {rememberRate} from './usePlanRates.js';
 const cache=createLRU(12);
 export function useAnalysis(input) {
  const key=simulationKey(input);
@@ -24,6 +25,7 @@ export function useAnalysis(input) {
     worker.onmessage=({data})=>{
      if(cancelled||data.requestId!==sequence.current||data.key!==key)return;
      if(data.error){setError(`분석 계산 실패: ${data.error}`);worker.terminate();return;}
+     if(data.mc)rememberRate(key,data.mc.successRate);
      if(data.partial){setState(data);return;}
      latest={...latest,...data};setState(latest);
      if(!data.reworkFailed)cache.set(key,latest);

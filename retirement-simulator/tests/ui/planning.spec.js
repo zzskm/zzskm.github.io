@@ -4,6 +4,7 @@ import {normalizeInput} from '../../src/state/migration.js';
 import {runScenarioBand} from '../../src/model/scenarios.js';
 import {runMonteCarlo} from '../../src/model/monteCarlo.js';
 import {buildConclusion,statusText} from '../../src/insights/conclusion.js';
+import {livingStandard,livingStandardText} from '../../src/insights/livingStandard.js';
 import {ASSUMPTIONS} from '../../src/model/assumptions.js';
 const base={id:'base',name:'기본 계획',color:'#3b82f6',input:KR_DEFAULTS};
 test.beforeEach(async({page})=>{
@@ -312,14 +313,22 @@ test('the headline says what the colour says: at risk, little room, likely to la
   await expect(headline).toContainText(words);await expect(box).toHaveClass(colour);
  }
 });
-test('every tab says when its plan falls short, so plans can be compared without a score',async({page})=>{
- await page.goto('/retirement-simulator/');await resultsPanel(page);
- await expect(page.locator('[data-plan-status]')).toHaveCount(0);
- await compareWith(page,/은퇴 시점 비교/);await expect.poll(async()=>(await stored(page)).scenarios.length).toBe(4);
- const expected=(await stored(page)).scenarios.map(s=>statusText(runScenarioBand(normalizeInput(s.input)).mid));
- await expect(page.locator('[data-plan-status]')).toHaveText(expected);
- await expect(page.getByRole('list',{name:'계획 비교'}).getByRole('listitem')).toHaveCount(4);
- await expect(page.locator('#results-panel')).not.toContainText('준비율');
+test('every compared plan shows its own success rate, living standard and shortage, without opening it',async({page})=>{
+ await seed(page,{},{retireAge:63},{retireAge:55},{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000});
+ const cards=page.getByRole('list',{name:'계획 비교'}).getByRole('listitem'),plans=(await stored(page)).scenarios.map(({input})=>{
+  const i=normalizeInput(input),r=runScenarioBand(i).mid;return {rate:runMonteCarlo(i).successRate,living:livingStandard(i,r),short:r.depletionAge&&statusText(r)};
+ });
+ expect(new Set(plans.map(p=>p.rate)).size).toBeGreaterThan(2);expect(plans[2].short).toBeTruthy();expect(plans[3].living.level).toBe('below');
+ await expect(page.locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
+ for(const [n,p] of plans.entries()){
+  await expect(cards.nth(n)).toContainText(`성공확률 ${p.rate}%`);await expect(cards.nth(n)).toContainText(`생활비 ${livingStandardText(p.living).title}`);await expect(cards.nth(n)).toContainText(p.short||/세에 .+ 남음/);
+ }
+ await cards.nth(1).getByRole('button').click();await expect(page.locator('[data-success-rate]')).toHaveText(`${plans[1].rate}%`);
+ await expect(page.locator('[data-plan-status]')).toHaveText(plans.map(p=>new RegExp(`${p.rate}%$`)));
+});
+test('a single plan has no comparison, and no score besides the success rate',async({page})=>{
+ await page.goto('/retirement-simulator/');await expect(page.locator('[data-success-rate]')).toHaveText(/^\d+%$/);
+ await expect(page.locator('[data-plan-status]')).toHaveCount(0);await expect(page.getByRole('list',{name:'계획 비교'})).toHaveCount(0);await expect(page.locator('#results-panel')).not.toContainText('준비율');
 });
 test('the first result fits its size goals and keeps comparison buttons in two places',async({page},info)=>{
  await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);await expect(page.locator('[data-rework]')).toHaveCount(2);
