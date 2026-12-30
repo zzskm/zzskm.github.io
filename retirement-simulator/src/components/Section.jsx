@@ -34,7 +34,7 @@ function Section({ title, children, details, more, forceOpen = false }) {
   useEffect(() => { if (forceOpen && detailsRef.current) detailsRef.current.open = true; }, [forceOpen]);
   return (
     <section aria-label={title} className="pt-4 mt-4 border-t border-slate-200 first:mt-0 first:pt-0 first:border-t-0">
-      <h3 className="text-base font-semibold text-slate-900 mb-2">{title}</h3>
+      <h3 className="text-base font-semibold text-slate-900 mb-2">{title}{context.examples?.includes(title) && <span className="ml-2 align-middle rounded bg-blue-50 px-1.5 py-0.5 text-[13px] font-normal text-blue-800">예시 값</span>}</h3>
       {children}
       <details ref={detailsRef} className="rounded-md border border-slate-200">
         <summary className="flex items-center gap-2 px-3 py-2.5 select-none text-[13px] text-slate-600">

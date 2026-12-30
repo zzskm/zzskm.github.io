@@ -4,13 +4,15 @@ import { livingStandard, livingStandardText } from "../../insights/livingStandar
 import { TERMS } from "../../insights/terms.js";
 import { Help } from "../../components/Help.jsx";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
+import { householdText } from "../../state/exampleValues.js";
 
 const BOX = { emerald: "bg-emerald-50 border-emerald-200", amber: "bg-amber-50 border-amber-200", red: "bg-red-50 border-red-200", slate: "bg-white border-slate-200" };
 const ICON = { emerald: "✓", amber: "!", red: "⚠", slate: "" };
 
 // 결론은 하나다. 제목과 색은 buildConclusion이 함께 정한다. 성공확률은 바로 아래에서 그 결론이 얼마나 흔들리는지 보여준다
 // doubtful: 입력에 앞뒤가 안 맞는 곳이 있어 실제보다 좋게 나온 결과. 초록으로 칠하지 않는다
-export function Conclusion({ input, result, mc, stale, doubtful, onApplyLife90 }) {
+// example: 아무 값도 넣지 않은 예시 가구의 결과. examples: 아직 예시 값인 묶음
+export function Conclusion({ input, result, mc, stale, doubtful, example, examples, onSetup, onExample, onConfirm, onApplyLife90 }) {
   const rate = mc?.successRate ?? null;
   const c = useMemo(() => buildConclusion(input, result, rate), [input, result, rate]);
   const living = useMemo(() => { const s = livingStandard(input, result); return s && { level: s.level, ...livingStandardText(s) }; }, [input, result]);
@@ -19,8 +21,22 @@ export function Conclusion({ input, result, mc, stale, doubtful, onApplyLife90 }
   return (
     <section aria-label="결론" aria-busy={stale} className={`rounded-xl border p-4 ${BOX[tone]}`}>
       <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline>
-        {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{c.headline}
+        {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{example && "예시 가구는 "}{c.headline}
       </h2>
+      {example ? (
+        <p className="my-2 flex items-center gap-x-3 text-sm text-slate-900" data-example="all">
+          <span className="min-w-0">{householdText(input)}의 예시 값입니다. 내 값을 넣으면 내 결과가 나옵니다.</span>
+          <button type="button" onClick={onSetup} className="shrink-0 px-4 rounded-md bg-slate-900 text-white font-medium hover:bg-slate-700">내 값 넣기</button>
+        </p>
+      ) : examples.length > 0 && (
+        <p className="my-1 flex flex-wrap items-center gap-x-3 text-sm text-slate-900" data-example="some">
+          <span className="min-w-0">아직 예시 값: <b>{examples.join(" · ")}</b></span>
+          <span className="flex items-center gap-1">
+            <button type="button" onClick={onExample} className="px-3 rounded-md border border-slate-400 bg-white hover:bg-slate-50">내 값 넣기</button>
+            <button type="button" onClick={onConfirm} className="px-2 underline underline-offset-4">맞는 값이에요</button>
+          </span>
+        </p>
+      )}
       <p className="mt-1 text-sm text-slate-800">{c.details.join(" ")}{c.gap > 0 && <> <Help term="매달 부족액">{TERMS.gap}</Help></>}</p>
       <div className="mt-3 pt-3 border-t border-slate-300/60 min-h-[3.75rem]" role="status">
         {mc ? <>

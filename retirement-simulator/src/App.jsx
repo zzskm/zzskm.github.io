@@ -4,6 +4,7 @@ import { usePlanRates } from "./features/analysis/usePlanRates.js";
 import { serializeBackup, parseBackup } from "./state/backup.js";
 import { applyInputPatch } from "./state/inputUpdates.js";
 import { SECTION_FIELDS } from "./state/sections.js";
+import { exampleKeys, exampleSections, isExampleHousehold } from "./state/exampleValues.js";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { ASSUMPTIONS } from "./model/assumptions.js";
@@ -198,6 +199,8 @@ function App() {
   const i = active.input;
   const problems = useMemo(() => inputProblems(i), [i]);
   const stops = problems.filter(p => p.kind === "stop"), blocked = stops.length > 0;
+  // 아직 예시 값인 묶음
+  const examples = useMemo(() => exampleSections(i), [i]);
 
   // C10: 몬테카를로 + 개선 제안 — 렌더 밖에서 디바운스 계산 (입력 안정화 300ms 후 1회, 활성 시나리오만).
   // 결론 문장은 바로 바뀌고, 성공확률과 조정안만 계산 중이라고 표시한다.
@@ -287,14 +290,16 @@ function App() {
 
   const fieldErrors = Object.fromEntries(problems.filter(p => p.kind !== "note").map(p => [p.field, p.text]));
   // 고칠 칸으로 간다. 좁은 화면이면 입력 화면으로 바꾸고, 접힌 곳에 있으면 펼친다
-  const goToField = key => {
+  const goTo = selector => {
     flushSync(() => setMobileView("inputs"));
-    const field = document.querySelector(`#inputs-panel [data-field-key="${key}"]`), folded = field?.closest("details");
+    const field = document.querySelector(`#inputs-panel ${selector}`), folded = field?.closest("details");
     if (!field) return;
     if (folded) folded.open = true;
     field.focus({ preventScroll: true });
     field.scrollIntoView({ block: "center" });
   };
+  const goToField = key => goTo(`[data-field-key="${key}"]`);
+  const confirmExamples = () => setInputPatch(Object.fromEntries(exampleKeys(examples).map(k => [k, i[k]])), { source: "checked" });
   const resetFields = fields => {
     const patch = Object.fromEntries(fields.map(k=>[k,k === "projectionStress" ? false : KR_DEFAULTS[k]]));
     setInputPatch(patch, { source: "default" });
@@ -323,7 +328,7 @@ function App() {
   };
 
   return (
-    <FieldContext.Provider value={{input:i,errors:fieldErrors,revision,onReset:k=>resetFields([k]),onResetSection:resetSection}}>
+    <FieldContext.Provider value={{input:i,errors:fieldErrors,revision,examples,onReset:k=>resetFields([k]),onResetSection:resetSection}}>
     <div className="min-h-screen">
       {showWizard && (
         <SetupWizard
@@ -423,7 +428,8 @@ function App() {
 
           {blocked ? <FixInput problems={stops} onFix={goToField} /> : <>
             <InputDoubts problems={problems} onFix={goToField} />
-            <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} doubtful={problems.some(p => p.kind === "doubt")} onApplyLife90={() => applyLifespan(90)} />
+            <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} doubtful={problems.some(p => p.kind === "doubt")} examples={examples} example={isExampleHousehold(i)}
+              onSetup={openWizard} onExample={() => goTo(`section[aria-label="${examples[0]}"] :is(input, select)`)} onConfirm={confirmExamples} onApplyLife90={() => applyLifespan(90)} />
           </>}
           {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={setActiveId} />}
           {!blocked && <>

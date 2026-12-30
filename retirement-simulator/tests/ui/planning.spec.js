@@ -455,6 +455,22 @@ test('a new visitor gets no comparison and does not load the old model',async({b
  await expect(page.getByRole('dialog')).toBeVisible();await expect(page.getByRole('region',{name:'계산 방식 변경 안내'})).toHaveCount(0);
  expect(loaded.some(url=>/upgradeWorker/.test(url))).toBe(false);await context.close();
 });
+test('a new visitor is told the result is an example household, then which values are still examples',async({browser,baseURL})=>{
+ const context=await browser.newContext({viewport:test.info().project.use.viewport}),page=await context.newPage();await page.goto(`${baseURL}/retirement-simulator/`);
+ const dialog=page.getByRole('dialog'),box=page.getByRole('region',{name:'결론'}),headline=box.locator('[data-headline]'),note=box.locator('[data-example]');
+ await dialog.getByRole('button',{name:'빠른 설정 닫기'}).click();
+ await expect(headline).toContainText('예시 가구는 92세 전에 돈이 모자랄 위험이 큽니다');await expect(note).toContainText('40세 부부, 자녀 1명의 예시 값입니다');
+ await inputPanel(page);for(const [name,shown] of [['버는 돈',true],['가진 돈',true],['나와 가족',false]])await expect(section(page,name).getByText('예시 값',{exact:true})).toHaveCount(shown?1:0);await resultsPanel(page);
+ await note.getByRole('button',{name:'내 값 넣기'}).click();await expect(dialog).toBeVisible();
+ const next=dialog.getByRole('button',{name:'다음',exact:true});await next.click();
+ for(const [name,value] of [['본인 소득','5000'],['지금 월 생활비','250']]){const field=dialog.getByLabel(name,{exact:true});await field.fill(value);await field.press('Enter');}
+ await next.click();await dialog.getByRole('button',{name:'계획에 반영'}).click();
+ await expect(headline).not.toContainText('예시 가구');await expect(note).toContainText('아직 예시 값: 가진 돈 · 집과 대출');
+ await note.getByRole('button',{name:'내 값 넣기'}).click();await expect(page.getByLabel('예금·현금',{exact:true})).toBeFocused();
+ await resultsPanel(page);const before=(await stored(page)).scenarios[0].input;await note.getByRole('button',{name:'맞는 값이에요'}).click();await expect(note).toHaveCount(0);
+ await page.reload();await expect(box.locator('[data-success-rate]')).toHaveText(/^\d+%$/);await expect(note).toHaveCount(0);
+ const {_sources,...values}=(await stored(page)).scenarios[0].input,{_sources:marks,...old}=before;expect(values).toEqual(old);await context.close();
+});
 test('home choices are exclusive and the home pension explains its amount or its refusal',async({page})=>{
  await page.goto('/retirement-simulator/');await inputPanel(page);
  const home=await openMore(page,'집과 대출');
