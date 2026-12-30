@@ -10,12 +10,12 @@ import { householdText } from "../../state/exampleValues.js";
 const BOX = { emerald: "bg-emerald-50 border-emerald-200", amber: "bg-amber-50 border-amber-200", red: "bg-red-50 border-red-200", slate: "bg-white border-slate-200" };
 const ICON = { emerald: "✓", amber: "!", red: "⚠", slate: "" };
 
-// 근거 하나: 이름, 값, 한 줄 설명. 휴대폰에서는 이름과 값이 한 줄이고, 넓은 화면에서는 셋이 나란히 선다
+// 근거 하나: 이름, 값, 한 줄 설명. 휴대폰에서는 이름과 값이 한 줄이고(값은 늘 오른쪽), 넓은 화면에서는 셋이 나란히 선다
 function Fact({ label, help, value, text, textProps, ...rest }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 py-2 border-t border-slate-300/60 sm:block sm:pt-3" {...rest}>
+    <div className="flex flex-wrap items-center gap-x-2 py-2 border-t border-slate-300/60 sm:block sm:pt-3" {...rest}>
       <p className="text-sm text-slate-700">{label} <Help term={label}>{help}</Help></p>
-      <p className="text-lg font-bold leading-snug text-slate-900">{value}</p>
+      <p className="ml-auto text-lg font-bold leading-snug text-slate-900">{value}</p>
       <p className="basis-full text-sm text-slate-700" {...textProps}>{text}</p>
     </div>
   );

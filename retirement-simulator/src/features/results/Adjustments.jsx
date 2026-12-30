@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { pickAdjustments, adjustmentOutcome } from "../../insights/adjustments.js";
+import { SCENARIO_COLORS } from "../../model/defaults.js";
 import { BusyBadge, useKeptHeight } from "../../components/Busy.jsx";
 
 const LEAD = {
@@ -27,8 +28,8 @@ export function Adjustments({ input, insights, targets, busy, failed, canCompare
             <li key={item.key} className="flex flex-col max-md:py-2.5 max-md:first:pt-0 max-md:last:pb-0 md:rounded-lg md:border md:border-slate-200 md:p-3" data-adjustment={item.group}>
               <h3 className="text-sm font-semibold text-slate-900">{item.label}</h3>
               {item.why && <p className="text-sm text-slate-600 md:mt-0.5">{item.why}</p>}
-              {/* 휴대폰에서는 결과와 단추를 한 줄에 둔다 */}
-              <div className="max-md:mt-1 flex items-center justify-between gap-3 md:flex-1 md:flex-col md:items-stretch">
+              {/* 휴대폰에서는 결과와 단추를 한 줄에 둔다. 아주 좁으면 단추가 다음 줄로 가고, 숫자는 쪼개지지 않는다 */}
+              <div className="max-md:mt-1 max-md:flex-wrap flex items-center justify-between gap-3 md:flex-1 md:flex-col md:items-stretch">
                 <dl className="text-sm text-slate-900 md:my-2">
                   {adjustmentOutcome(item, insights.mode).map(row => (
                     <div key={row.label} className="flex gap-2">
@@ -39,14 +40,14 @@ export function Adjustments({ input, insights, targets, busy, failed, canCompare
                 </dl>
                 {canCompare && (
                   <button type="button" disabled={busy} onClick={() => onCompare(item)} aria-label={`${item.label} 비교 만들기`}
-                    className="shrink-0 px-3 rounded-md border border-slate-400 text-sm text-slate-800 hover:bg-slate-50">비교 만들기</button>
+                    className="max-md:ml-auto shrink-0 px-3 rounded-md border border-slate-400 text-sm text-slate-800 hover:bg-slate-50">비교 만들기</button>
                 )}
               </div>
             </li>
           ))}
         </ul>
       )}
-      {insights && !canCompare && <p className="text-sm text-slate-600 mt-2">비교 계획은 4개까지 만들 수 있습니다. 하나를 지우면 더 만들 수 있습니다.</p>}
+      {insights && !canCompare && <p className="text-sm text-slate-600 mt-2">계획은 {SCENARIO_COLORS.length}개까지 비교할 수 있습니다. 하나를 지우면 더 만들 수 있습니다.</p>}
     </section>
   );
 }

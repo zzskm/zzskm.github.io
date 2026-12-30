@@ -482,6 +482,15 @@ test('the asset chart explains only the lines it draws, and each can be seen',as
  await graph.getByRole('checkbox',{name:/^시장 충격/}).check();await expect(graph.locator('path.recharts-line-curve[stroke-dasharray="8 3 2 3"]')).toHaveCount(1);
  await pickPlan(page,1);const plans=await planRows(page);await plans.nth(0).getByRole('button',{name:/삭제$/}).click();await expect(key.first()).toHaveText('금융자산');
 });
+test('on the narrowest phones the values stay on the right and a change stays on one line',async({page})=>{
+ await seed(page,{housingMode:'jeonse',deposit:20000,hasMortgage:false,mortgageBalance:0,monthlyMortgagePayment:0});
+ for(const width of [390,360,320]){
+  await page.setViewportSize({width,height:720});await resultsPanel(page);await expect(page.locator('[data-adjustment]').first()).toBeVisible();
+  const off=await page.locator('[data-fact]').evaluateAll(els=>els.map(f=>Math.round(f.getBoundingClientRect().right-f.children[1].getBoundingClientRect().right)));expect(off,`${width}`).toEqual([0,0,0]);
+  const heights=await page.locator('[data-adjustment] dd').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().height));expect(heights.length).toBeGreaterThan(0);expect(Math.max(...heights),`${width}`).toBeLessThan(30);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(0);
+ }
+});
 test('plans beyond the four colours, as after an import, still have a line of their own',async({page})=>{
  await seed(page,{},{retireAge:63},{retireAge:65},{retireAge:58},{retireAge:57},{retireAge:67});const graph=page.getByRole('region',{name:'자산 그래프'}),key=graph.getByRole('list',{name:'자산 그래프 선 안내'}).getByRole('listitem');
  const look=lines=>lines.evaluateAll(els=>els.map(e=>[e.getAttribute('stroke'),e.getAttribute('stroke-dasharray')??'solid'].join(' ')));
