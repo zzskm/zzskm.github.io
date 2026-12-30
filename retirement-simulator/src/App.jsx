@@ -17,6 +17,7 @@ import { validateInput } from "./model/validation.js";
 import { CompareMenu } from "./features/comparison/CompareMenu.jsx";
 import { PlanCards } from "./features/comparison/PlanCards.jsx";
 import { InputPanel } from "./features/inputs/InputPanel.jsx";
+import { BusyBadge } from "./components/Busy.jsx";
 import { MoreMenu } from "./components/MoreMenu.jsx";
 import { Notice } from "./components/Notice.jsx";
 import { TERMS } from "./insights/terms.js";
@@ -202,19 +203,22 @@ function App() {
   // 아직 예시 값인 묶음
   const examples = useMemo(() => exampleSections(i), [i]);
 
-  // C10: 몬테카를로 + 개선 제안 — 렌더 밖에서 디바운스 계산 (입력 안정화 300ms 후 1회, 활성 시나리오만).
-  // 결론 문장은 바로 바뀌고, 성공확률과 조정안만 계산 중이라고 표시한다.
-  const analysis = useAnalysis(i, !blocked);
-  const mcState = analysis.state;
-  const mcStale = analysis.stale;
-  const mcResult = !mcStale ? mcState?.mc ?? null : null;
-  const insights = !mcStale ? mcState?.insights ?? null : null;
-  const targets = !mcStale ? mcState?.targets ?? null : null;
-  const rework = !mcStale ? mcState?.rework ?? null : null;
+  // 성공확률, 조정안, 필요한 소득은 worker에서 센다. 그래프와 표는 바로 바뀐다.
+  // 결론은 성공확률과 한 몸이라, 새 값이 나올 때까지 앞선 입력의 결론을 통째로 남기고 다시 계산하는 중이라고 표시한다
+  const analysis = useAnalysis(active.id, i, !blocked);
+  const { mc, insights, targets, rework } = analysis;
+  const shown = mc.value ? { input: mc.input, result: mc.input === i ? activeResult : cachedScenarioBand(mc.input).mid } : { input: i, result: activeResult };
   const usable = useMemo(() => scenarios.filter(s => !cannotCalculate(s.input)), [scenarios]);
-  const knownRate = usePlanRates(usable, active.id, blocked || !!mcResult || !!analysis.error);
-  // 숫자, undefined(계산 중), null(계산하지 못함), "fix"(입력을 고쳐야 함)
-  const rateOf = plan => !usable.includes(plan) ? "fix" : plan.id === active.id ? mcResult?.successRate ?? (analysis.error ? null : undefined) : knownRate(plan.input);
+  const knownRate = usePlanRates(usable, active.id, blocked || !mc.busy);
+  // rate는 숫자, undefined(계산 중), null(계산하지 못함). fix면 입력을 먼저 고쳐야 한다
+  const rateOf = plan => !usable.includes(plan) ? { fix: true }
+    : plan.id !== active.id ? { rate: knownRate(plan.input) }
+    : { rate: mc.value ? mc.value.successRate : mc.busy ? undefined : null, busy: mc.busy };
+  const tabStatus = plan => {
+    const { fix, rate, busy } = rateOf(plan);
+    if (fix) return "입력 확인";
+    return <><span className="sr-only">성공확률 </span>{rate === undefined ? "계산 중" : rate === null ? "모름" : <span className={busy ? "opacity-50" : ""}>{rate}%</span>}</>;
+  };
 
   // C9: 디버그 콘솔 로그
   useEffect(() => {
@@ -371,7 +375,7 @@ function App() {
                     aria-current={s.id === activeId ? "true" : undefined}
                     className={`flex items-center gap-1.5 pr-1 text-sm text-slate-900 ${s.id === activeId ? "font-semibold" : ""}`}
                   ><span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} /><span className="truncate max-w-[7.5rem] sm:max-w-[12rem]">{s.name}</span></button>
-                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap num" data-plan-status>{rateOf(s) === "fix" ? "입력 확인" : <><span className="sr-only">성공확률 </span>{rateOf(s) === undefined ? "계산 중" : rateOf(s) === null ? "모름" : `${rateOf(s)}%`}</>}</span>}
+                  {scenarios.length > 1 && <span className="text-[13px] text-slate-700 whitespace-nowrap num" data-plan-status>{tabStatus(s)}</span>}
                   {scenarios.length > 1 && (
                     <button onClick={() => removeScenario(s.id)} className="w-8 text-base text-slate-600 hover:text-red-700" aria-label={`${s.name} 시나리오 삭제`}>×</button>
                   )}
@@ -421,24 +425,24 @@ function App() {
               <div>처음 부족: {activeResult.depletionAge ?? "없음"}</div>
               <div>퇴직시자산: {fmt만원(activeResult.totalAssetsAtRetirement)} | 브릿지인출: {fmt만원(activeResult.bridgeShortfall)}</div>
               <div>시뮬종료나이: {activeResult.simEndAge} | 가입연수: {npYearsFor(i)}년</div>
-              <div>MC 성공확률: {mcResult ? `${mcResult.successRate}%` : "계산 중"} | 실패 중앙 고갈: {mcResult?.medianDepletionAge ?? "없음"} | P50 최종: {fmt만원(mcResult?.p50Final)}</div>
+              <div>MC 성공확률: {mc.busy ? "계산 중" : `${mc.value?.successRate}%`} | 실패 중앙 고갈: {mc.value?.medianDepletionAge ?? "없음"} | P50 최종: {fmt만원(mc.value?.p50Final)}</div>
               <div className="text-violet-800">console에 상세 데이터 출력됨 (F12)</div>
             </div>
           )}
 
           {blocked ? <FixInput problems={stops} onFix={goToField} /> : <>
             <InputDoubts problems={problems} onFix={goToField} />
-            <Conclusion input={i} result={activeResult} mc={mcResult} stale={mcStale} doubtful={problems.some(p => p.kind === "doubt")} examples={examples} example={isExampleHousehold(i)}
+            <Conclusion {...shown} mc={mc.value} busy={mc.busy} doubtful={problems.some(p => p.kind === "doubt")} examples={examples} example={isExampleHousehold(i)}
               onSetup={openWizard} onExample={() => goTo(`section[aria-label="${examples[0]}"] :is(input, select)`)} onConfirm={confirmExamples} onApplyLife90={() => applyLifespan(90)} />
           </>}
           {scenarios.length > 1 && <PlanCards plans={scenarios} bandsById={bandsById} rateOf={rateOf} activeId={active.id} onActivate={setActiveId} />}
           {!blocked && <>
             {analysis.error && <div role="alert" className="text-sm text-amber-800 bg-white border border-amber-200 rounded-xl p-3">{analysis.error}<button type="button" className="underline ml-3" onClick={analysis.retry}>다시 계산</button></div>}
-            <Adjustments input={i} insights={insights} targets={targets} failed={!!analysis.error} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
-            <Rework input={i} rework={rework} failed={!!analysis.error || (!mcStale && !!mcState?.reworkFailed)} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
+            <Adjustments input={insights.input} insights={insights.value} targets={targets.value} busy={insights.busy} failed={insights.failed} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
+            <Rework input={rework.input} rework={rework.value} busy={rework.busy} failed={rework.failed} canCompare={scenarios.length < SCENARIO_COLORS.length} onCompare={applyInsightAsNewScenario} />
             <AssetChart scenarios={usable} bandsById={bandsById} active={active} isMobile={isMobile} />
             <AgeTable input={i} result={activeResult} />
-            <ResultDetails input={i} band={activeBand} mc={mcResult} targets={targets} isMobile={isMobile} />
+            <ResultDetails input={i} band={activeBand} mc={mc.value} targets={targets.value} busy={targets.busy} isMobile={isMobile} />
           </>}
 
           <footer className="text-[13px] text-slate-600 pb-8 leading-relaxed space-y-2">
@@ -475,14 +479,15 @@ function App() {
         <Notice notice={notice} onClose={() => setNotice(null)} />
         {/* 입력과 결과가 세로로 쌓이는 화면(<1024px): 엄지가 닿는 아래쪽에서 바꾸고, 입력하면서 결과를 바로 본다 */}
         {isStacked && (
-          <div className="pointer-events-auto bg-white border-t border-slate-200 px-4 pt-1.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar
+          <div className="relative pointer-events-auto bg-white border-t border-slate-200 px-4 pt-1.5 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]" data-bottom-bar
             style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
+            {mobileView === "inputs" && !blocked && mc.busy && mc.value && <BusyBadge />}
             {mobileView === "inputs" && blocked && (
               <button type="button" onClick={() => goToField(stops[0].field)} className="block w-full pb-1.5 text-sm font-semibold text-slate-900 underline underline-offset-4">입력을 먼저 고쳐 주세요</button>
             )}
             {mobileView === "inputs" && !blocked && (
-              <p className={`pb-1.5 text-center text-sm text-slate-700 ${mcStale ? "opacity-60" : ""}`}>
-                <b className="text-slate-900">{statusText(activeResult)}</b> · {mcResult ? <>성공확률 <span className="num">{mcResult.successRate}%</span> ({livingStandard(i, activeResult)?.level === "below" ? "최소 생활비 미만" : mcVerdict(mcResult.successRate).text})</> : "성공확률 계산 중…"}
+              <p className={`pb-1.5 text-center text-sm text-slate-700 ${mc.busy ? "opacity-60" : ""}`}>
+                <b className="text-slate-900">{statusText(shown.result)}</b> · {mc.value ? <>성공확률 <span className="num">{mc.value.successRate}%</span> ({livingStandard(shown.input, shown.result)?.level === "below" ? "최소 생활비 미만" : mcVerdict(mc.value.successRate).text})</> : mc.busy ? "성공확률 계산 중…" : "성공확률을 계산하지 못했습니다"}
               </p>
             )}
             <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1 max-w-md mx-auto" role="tablist" aria-label="화면 전환" onKeyDown={moveTab}>

@@ -75,7 +75,8 @@ function notes(input, result) {
   return list;
 }
 
-export function ResultDetails({ input, band, mc, targets, isMobile }) {
+// busy: mc와 targets가 앞선 입력의 값이다
+export function ResultDetails({ input, band, mc, targets, busy, isMobile }) {
   const [open, setOpen] = useState(false);
   const result = band.mid;
   return (
@@ -87,7 +88,7 @@ export function ResultDetails({ input, band, mc, targets, isMobile }) {
       </summary>
       {open && (
         <div className="px-4 pb-4 space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className={`grid gap-6 md:grid-cols-2 ${busy && targets ? "opacity-60" : ""}`} aria-busy={busy}>
             <Facts title="주요 숫자" rows={numberRows(input, result, mc)} />
             <div className="space-y-6">
               {targets ? <>

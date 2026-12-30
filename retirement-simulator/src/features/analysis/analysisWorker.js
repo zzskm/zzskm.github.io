@@ -4,14 +4,14 @@ import { runMonteCarlo } from '../../model/monteCarlo.js';
 self.onmessage=({data})=>{
  // Plans to compare need only their success rate, one after another.
  if(data.plans){
-  for(const {key,input} of data.plans){let successRate=null;try{successRate=runMonteCarlo(input).successRate;}catch{}self.postMessage({key,successRate});}
+  for(const {key,input} of data.plans){let mc=null;try{mc=runMonteCarlo(input);}catch{}self.postMessage({key,mc});}
   return;
  }
- const reply=part=>self.postMessage({requestId:data.requestId,key:data.key,...part});
+ const reply=part=>self.postMessage(part);
  let rate=data.successRate;   // already known when only the slowest part is missing
  if(rate===undefined){
   try {
-   const result=computeAnalysis(data.input,mc=>reply({partial:true,mc,insights:null,targets:null}));
+   const result=computeAnalysis(data.input,mc=>reply({partial:true,mc}));
    rate=result.mc.successRate;reply(result);
   } catch(error) { reply({error:error.message||'계산에 실패했습니다.'});return; }
  }

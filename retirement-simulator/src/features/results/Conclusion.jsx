@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { buildConclusion, chanceScope, chanceSentence, mcVerdict } from "../../insights/conclusion.js";
 import { livingStandard, livingStandardText } from "../../insights/livingStandard.js";
 import { TERMS } from "../../insights/terms.js";
+import { BusyBadge } from "../../components/Busy.jsx";
 import { Help } from "../../components/Help.jsx";
 import { STRESS_PRESETS } from "../../model/scenarios.js";
 import { householdText } from "../../state/exampleValues.js";
@@ -12,14 +13,17 @@ const ICON = { emerald: "✓", amber: "!", red: "⚠", slate: "" };
 // 결론은 하나다. 제목과 색은 buildConclusion이 함께 정한다. 성공확률은 바로 아래에서 그 결론이 얼마나 흔들리는지 보여준다
 // doubtful: 입력에 앞뒤가 안 맞는 곳이 있어 실제보다 좋게 나온 결과. 초록으로 칠하지 않는다
 // example: 아무 값도 넣지 않은 예시 가구의 결과. examples: 아직 예시 값인 묶음
-export function Conclusion({ input, result, mc, stale, doubtful, example, examples, onSetup, onExample, onConfirm, onApplyLife90 }) {
+// busy: 새 성공확률을 세는 동안. mc가 있으면 앞선 입력의 결론을 흐리게 남긴다
+export function Conclusion({ input, result, mc, busy, doubtful, example, examples, onSetup, onExample, onConfirm, onApplyLife90 }) {
   const rate = mc?.successRate ?? null;
   const c = useMemo(() => buildConclusion(input, result, rate), [input, result, rate]);
   const living = useMemo(() => { const s = livingStandard(input, result); return s && { level: s.level, ...livingStandardText(s) }; }, [input, result]);
   const chance = mc ? mcVerdict(mc.successRate) : null;
   const tone = !c.tone || (doubtful && c.tone === "emerald") ? "slate" : c.tone;
   return (
-    <section aria-label="결론" aria-busy={stale} className={`rounded-xl border p-4 ${BOX[tone]}`}>
+    <section aria-label="결론" aria-busy={busy} className={`relative rounded-xl border p-4 ${BOX[tone]}`}>
+      {busy && mc && <BusyBadge />}
+      <div className={busy && mc ? "opacity-60" : ""}>
       <h2 className="text-xl sm:text-2xl font-bold text-slate-900 leading-snug" data-headline>
         {ICON[tone] && <span aria-hidden="true">{ICON[tone]} </span>}{example && "예시 가구는 "}{c.headline}
       </h2>
@@ -38,12 +42,12 @@ export function Conclusion({ input, result, mc, stale, doubtful, example, exampl
         </p>
       )}
       <p className="mt-1 text-sm text-slate-800">{c.details.join(" ")}{c.gap > 0 && <> <Help term="매달 부족액">{TERMS.gap}</Help></>}</p>
-      <div className="mt-3 pt-3 border-t border-slate-300/60 min-h-[3.75rem]" role="status">
+      <div className={`mt-3 pt-3 border-t border-slate-300/60 ${mc || !busy ? "" : "min-h-[8.75rem] sm:min-h-[5.5rem]"}`} role="status">
         {mc ? <>
           <p className="text-base font-semibold text-slate-900">성공확률 <span className="num" data-success-rate>{mc.successRate}%</span> · {living?.level === "below" && chance.tone === "emerald" ? "버티지만 생활이 빠듯함" : chance.text} <Help term="성공확률">{TERMS.chance}</Help></p>
           <p className="text-sm text-slate-700">{chanceSentence(result, mc)}</p>
           <p className="text-[13px] text-slate-600" data-chance-scope>{chanceScope(input)}</p>
-        </> : <p className="text-sm text-slate-600">성공확률 계산 중…</p>}
+        </> : <p className="text-sm text-slate-600">{busy ? "성공확률 계산 중…" : "성공확률을 계산하지 못했습니다."}</p>}
       </div>
       {living && (
         <div className="mt-2 pt-2 border-t border-slate-300/60" data-living-standard={living.level}>
@@ -60,6 +64,7 @@ export function Conclusion({ input, result, mc, stale, doubtful, example, exampl
           <button type="button" onClick={onApplyLife90} className="px-3 rounded border border-slate-300 bg-white hover:bg-slate-50 whitespace-nowrap">90세로 확인</button>
         </div>
       )}
+      </div>
     </section>
   );
 }

@@ -584,6 +584,35 @@ async function seed(page,...patches){
  await page.addInitScript(inputs=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('retirement-sim-v5',JSON.stringify({scenarios:inputs.map((input,n)=>({id:`p${n}`,name:`계획 ${n}`,color:['#2563eb','#ea580c','#059669','#86198f'][n],input})),activeId:'p0'}));}},patches.map(patch=>({...KR_DEFAULTS,...patch})));
  await page.goto('/retirement-simulator/');
 }
+// 화면이 그려질 때마다 결과의 상태를 적어 둔다. 잠깐 비거나 움직인 것도 놓치지 않는다
+async function watch(page){
+ await page.evaluate(()=>{
+  window.frames=[];const $=s=>document.querySelector(s),busy=name=>$(`section[aria-label="${name}"]`).getAttribute('aria-busy')==='true';
+  const tick=()=>{window.frames.push({plan:$('.scenario-tab [aria-current]')?.textContent??'',rate:$('[data-success-rate]')?.textContent??null,busy:busy('결론'),marked:!!$('section[aria-label="결론"] [data-recalculating]'),
+   cards:document.querySelectorAll('[data-adjustment]').length,cardsBusy:busy('조정해 보기'),pressable:document.querySelectorAll('[data-adjustment] button:not(:disabled),[data-rework] button:not(:disabled)').length,
+   workBusy:busy('퇴직 후 일하기'),chart:Math.round($('section[aria-label="자산 그래프"]').getBoundingClientRect().top+scrollY)});window.watching=requestAnimationFrame(tick);};
+  tick();
+ });
+ return async()=>{await expect(page.locator('#results-panel [aria-busy="true"]')).toHaveCount(0);return page.evaluate(()=>{cancelAnimationFrame(window.watching);return window.frames;});};
+}
+const moved=frames=>Math.max(...frames.map(f=>f.chart))-Math.min(...frames.map(f=>f.chart));
+test('changing a value keeps the last result in place, marked as being recalculated, until the new one is ready',async({page})=>{
+ await seed(page,{selfLifeExpectancy:85,spouseLifeExpectancy:85});await expect(page.locator('[data-rework]')).toHaveCount(2);
+ const rate=page.locator('[data-success-rate]'),old=await rate.textContent(),now=`${runMonteCarlo(normalizeInput(KR_DEFAULTS)).successRate}%`;expect(now).not.toBe(old);
+ const done=await watch(page);await page.getByRole('button',{name:'90세로 확인'}).click();await expect(rate).toHaveText(now);const frames=await done();
+ const waiting=frames.filter(f=>f.busy);expect(waiting.length).toBeGreaterThan(3);expect(waiting.every(f=>f.marked&&f.rate===old)).toBe(true);   // no empty box, and no old number without the mark
+ expect(frames.filter(f=>!f.busy).every(f=>!f.marked)).toBe(true);
+ expect(frames.every(f=>f.cards===3)).toBe(true);expect(frames.filter(f=>f.cardsBusy&&f.workBusy).every(f=>f.pressable===0)).toBe(true);   // old suggestions stay but cannot be used
+ expect(moved(frames)).toBeLessThanOrEqual(100);   // it was 215px on a wide screen and 900px on a phone, four times per change
+});
+test('opening another plan shows its own numbers at once and never those of the plan before it',async({page})=>{
+ await seed(page,{},{retireAge:65});await expect(page.locator('[data-rework]')).toHaveCount(2);await expect(page.locator('[data-plan-status]')).toHaveText([/%$/,/%$/]);
+ const rates=[{},{retireAge:65}].map(p=>`${runMonteCarlo(normalizeInput({...KR_DEFAULTS,...p})).successRate}%`);expect(rates[0]).not.toBe(rates[1]);
+ const done=await watch(page);await page.locator('.scenario-tab').nth(1).getByRole('button').first().click();await expect(page.locator('[data-adjustment]')).toHaveCount(3);const frames=await done();
+ const second=frames.filter(f=>f.plan.includes('계획 1'));expect(second.length).toBeGreaterThan(3);
+ expect(second.every(f=>f.rate===rates[1]&&!f.busy)).toBe(true);expect(second.filter(f=>f.cardsBusy).every(f=>f.cards===0)).toBe(true);
+ expect(moved(frames.filter(f=>f.cardsBusy||f.workBusy||f.plan.includes('계획 0')))).toBeLessThanOrEqual(100);
+});
 test('an amount in the work card makes a plan with exactly the rate it shows',async({page})=>{
  await seed(page,{postRetireWorkUntilAge:70});
  const card=page.getByRole('region',{name:'퇴직 후 일하기'}),early=card.locator('[data-rework="55"]');
