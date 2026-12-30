@@ -370,7 +370,7 @@ test('the first result fits its size goals and keeps comparison buttons in two p
  expect(names.filter(n=>/비교/.test(n)).length).toBeLessThanOrEqual(5);
  const screen=await page.evaluate(()=>innerWidth<640?844:900),screens=await page.evaluate(()=>document.documentElement.scrollHeight)/screen,mobile=info.project.name==='mobile';
  // Fonts differ between machines, so allow a tenth more than the goals: under three screens on a phone, a little over two on a wide screen.
- if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((mobile?2.9:2.35)*1.1);
+ if(info.project.name!=='tablet')expect(screens).toBeLessThanOrEqual((mobile?2.9:2.3)*1.1);
  // The chart shows what the conclusion says, so it starts soon after it: it used to be on the third screen of a phone.
  expect((await page.getByRole('region',{name:'자산 그래프'}).boundingBox()).y/screen).toBeLessThanOrEqual((mobile?1.15:.85)*1.1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
@@ -670,6 +670,17 @@ test('no text is smaller than 13px and plan names are dark, with the colour only
  const tab=await page.locator('.scenario-tab').nth(1).boundingBox();expect(tab.x+tab.width).toBeLessThanOrEqual(page.viewportSize().width);   // the new plan is active and in view
  for(const n of [0,1])await expect(names.nth(n)).toHaveCSS('color','rgb(15, 23, 42)');
  const dots=await names.locator('span[aria-hidden]').evaluateAll(a=>a.map(e=>getComputedStyle(e).backgroundColor));expect(new Set(dots).size).toBe(2);
+});
+test('sentences are 14px or larger, and a wide screen gives the inputs a third',async({page},info)=>{
+ await page.goto('/retirement-simulator/');await expect(page.locator('[data-adjustment]')).toHaveCount(3);
+ // 13px is left for sources, the key of a chart and the small second lines of a table. It was 77% of the inputs and 67% of the results.
+ const small=sel=>page.evaluate(sel=>{let small=0,all=0;const walk=document.createTreeWalker(document.querySelector(sel),NodeFilter.SHOW_TEXT);for(let n;n=walk.nextNode();){const e=n.parentElement,c=n.textContent.trim().length;if(!c||!e.checkVisibility()||e.closest('script,style,option,.sr-only'))continue;all+=c;if(parseFloat(getComputedStyle(e).fontSize)<14)small+=c;}return small/all;},sel);
+ expect(await small('#results-panel')).toBeLessThanOrEqual(.45);
+ for(const sel of ['[data-headline]','[data-chance-scope]','[data-fact] > p:last-child','[data-adjustment] p'])for(const size of await page.locator(sel).evaluateAll(els=>els.map(e=>parseFloat(getComputedStyle(e).fontSize))))expect(size,sel).toBeGreaterThanOrEqual(14);
+ await inputPanel(page);expect(await small('#inputs-panel')).toBeLessThanOrEqual(.1);
+ for(const name of ['나와 가족','버는 돈','쓰는 돈','가진 돈','집과 대출','물가와 시장 충격'])await openMore(page,name);
+ expect(await small('#inputs-panel')).toBeLessThanOrEqual(.1);
+ if(info.project.name==='desktop')expect((await page.locator('[data-inputs-box]').boundingBox()).width).toBeGreaterThanOrEqual(380);   // 297 before
 });
 test('on a low screen, turned or zoomed in, the fixed bars leave the page free',async({page})=>{
  for(const [width,height] of [[720,450],[844,390],[320,256]]){   // 1440 at 200%, a phone on its side, 1280 at 400%

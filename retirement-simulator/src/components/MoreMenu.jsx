@@ -18,7 +18,7 @@ export function MoreMenu({ onExport, onImport, onAssumptions }) {
           <button type="button" className={`${item} sm:hidden`} onClick={run(onAssumptions)}>ⓘ 가정</button>
           <button type="button" className={item} onClick={run(onExport)}>백업 파일 내려받기</button>
           <button type="button" className={item} onClick={run(() => file.current.click())}>백업 파일 가져오기</button>
-          <p className="px-3 py-2 text-[13px] leading-snug text-slate-600">계획은 이 브라우저에만 저장됩니다. 가져오면 지금 계획 옆에 추가됩니다.</p>
+          <p className="px-3 py-2 text-sm leading-snug text-slate-600">계획은 이 브라우저에만 저장됩니다. 가져오면 지금 계획 옆에 추가됩니다.</p>
         </div>
       )}
     </div>

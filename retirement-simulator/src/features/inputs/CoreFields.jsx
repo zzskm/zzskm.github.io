@@ -13,7 +13,7 @@ import { fmt만원 } from "../../utils/formatting.js";
 export const Num = ({ k, label, input, onChange, ...props }) =>
   <NumericField fieldKey={k} label={label} value={input[k]} {...UI_RANGES[k]} onChange={onChange(k)} {...props} />;
 const eok = v => v >= 10000 ? fmt만원(v) : null;   // 1억이 넘을 때만 읽기 쉬운 단위로 한 번 더 보여준다
-export const Note = ({ children }) => <p className="mb-3 text-[13px] leading-snug text-slate-600">{children}</p>;
+export const Note = ({ children }) => <p className="mb-3 text-sm leading-snug text-slate-600">{children}</p>;
 export const Pair = ({ children }) => <div className="grid grid-cols-2 gap-x-3 items-start">{children}</div>;
 export function Choice({ label, value, options, onChange }) {
   return (
@@ -108,7 +108,7 @@ function Budget({ input }) {
   const { living, children, housing, total, income, left } = monthlyBudget(input);
   const won = n => `${Math.round(n).toLocaleString()}만원`;
   return (
-    <p data-monthly-budget className="mb-3 rounded-md bg-slate-50 border border-slate-200 p-2.5 text-[13px] leading-snug text-slate-700">
+    <p data-monthly-budget className="mb-3 rounded-md bg-slate-50 border border-slate-200 p-2.5 text-sm leading-snug text-slate-700">
       지금 한 달에 약 <b>{won(total)}</b>을 씁니다 (생활비 {won(living)}{children > 0 ? ` + 자녀 ${won(children)}` : ""}{housing > 0 ? ` + 집·대출 ${won(housing)}` : ""}).{" "}
       {left >= 0
         ? <>세후 소득 {won(income)}에서 남는 약 <b>{won(left)}</b>은 모두 모은다고 봅니다.</>

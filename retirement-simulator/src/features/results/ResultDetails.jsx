@@ -13,7 +13,7 @@ function Facts({ title, note, rows }) {
   return (
     <div>
       <h3 className="text-sm font-semibold">{title}</h3>
-      {note && <p className="text-[13px] text-slate-600">{note}</p>}
+      {note && <p className="text-sm text-slate-600">{note}</p>}
       <dl className="mt-1 text-sm">
         {rows.filter(Boolean).map(([label, value, sub]) => (
           <div key={label} className="flex justify-between gap-4 py-1.5 border-b border-slate-100">
@@ -84,7 +84,7 @@ export function ResultDetails({ input, band, mc, targets, busy, isMobile }) {
       <summary className="p-4 select-none flex items-baseline gap-2 flex-wrap">
         <span aria-hidden="true" className="chev text-slate-600 text-[13px]">▶</span>
         <span className="text-base font-semibold">자세히</span>
-        <span className="text-[13px] text-slate-600">그래프, 버티는 조건, 나쁜 경우</span>
+        <span className="text-sm text-slate-600">그래프, 버티는 조건, 나쁜 경우</span>
       </summary>
       {open && (
         <div className="px-4 pb-4 space-y-6">

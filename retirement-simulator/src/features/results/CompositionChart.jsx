@@ -20,7 +20,7 @@ export function CompositionChart({ result, isMobile }) {
   return (
     <div>
       <h3 className="text-sm font-semibold mb-1">자산 구성 변화</h3>
-      <p className="text-[13px] text-slate-600 mb-2">0보다 위는 가진 자산, 아래는 갚아야 할 대출입니다.</p>
+      <p className="text-sm text-slate-600 mb-2">0보다 위는 가진 자산, 아래는 갚아야 할 대출입니다.</p>
       <ChartKey label="자산 구성 색 안내" color={COLOR} groups={GROUPS.map(([title, keys]) => ({ title, items: keys.filter(k => data.some(d => d[k] !== 0)).map(k => [k, k]) }))} />
       <div style={{ width: "100%", height: isMobile ? 240 : 300 }} role="img" aria-label="자산 구성 변화 차트">
         <ResponsiveContainer>

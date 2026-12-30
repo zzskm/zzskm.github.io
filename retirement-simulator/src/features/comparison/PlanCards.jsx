@@ -12,7 +12,7 @@ export function PlanCards({ plans, bandsById, rateOf, activeId, onActivate }) {
     <section aria-label="계획 비교하기" className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="flex items-baseline gap-x-2 flex-wrap mb-3">
         <h2 className="text-base font-semibold">계획 비교</h2>
-        <p className="text-[13px] text-slate-600">누르면 그 계획을 봅니다. 남는 돈과 부족은 수익률이 일정할 때 값입니다.</p>
+        <p className="text-sm text-slate-600">누르면 그 계획을 봅니다. 남는 돈과 부족은 수익률이 일정할 때 값입니다.</p>
       </div>
       <ul aria-label="계획 비교" className="grid gap-2 grid-cols-2 lg:grid-cols-4">
         {plans.map(p => (

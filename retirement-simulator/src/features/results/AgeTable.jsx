@@ -12,7 +12,7 @@ export function AgeTable({ input, result }) {
   return (
     <section aria-label="연령대별 월 수입·지출" className="bg-white rounded-xl border border-slate-200 p-4">
       <h2 className="text-base font-semibold">연령대별 월 수입·지출</h2>
-      <p className="text-[13px] text-slate-600 mb-1">한 달 평균, 만원(오늘 돈). 차이가 −면 모아 둔 돈에서 꺼내 씁니다. 줄을 누르면 항목이 나옵니다.</p>
+      <p className="text-sm text-slate-600 mb-1">한 달 평균, 만원(오늘 돈). 차이가 −면 모아 둔 돈에서 꺼내 씁니다. 줄을 누르면 항목이 나옵니다.</p>
       <table className="w-full text-sm text-slate-900">
         <thead>
           <tr className="text-[13px] text-slate-600 border-b border-slate-200">

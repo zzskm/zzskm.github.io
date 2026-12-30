@@ -45,7 +45,7 @@ function AssumptionsModal({ onClose }) {
   const Row = ({ label, value, note }) => (
     <div className="py-2.5 border-b border-slate-100">
       <dt className="flex flex-wrap justify-between gap-x-4 text-sm text-slate-900"><span>{label}</span><b className="font-semibold num">{value}</b></dt>
-      <dd className="mt-0.5 text-[13px] leading-relaxed text-slate-600">{note}</dd>
+      <dd className="mt-0.5 text-sm leading-relaxed text-slate-600">{note}</dd>
     </div>
   );
   // 묶음 하나. id는 위의 목차가 찾아간다
@@ -63,7 +63,7 @@ function AssumptionsModal({ onClose }) {
         <div className="flex items-start justify-between mb-4">
           <div>
             <h2 id="assumptions-title" className="text-base font-semibold">모델 가정 ({a.version})</h2>
-            <p className="text-[13px] text-slate-600 mt-0.5">계산에 쓴 기준값과 방법입니다. 모두 단순하게 추정한 값이라 실제 제도와 다를 수 있습니다.</p>
+            <p className="text-sm text-slate-600 mt-0.5">계산에 쓴 기준값과 방법입니다. 모두 단순하게 추정한 값이라 실제 제도와 다를 수 있습니다.</p>
           </div>
           <button ref={closeRef} onClick={onClose} aria-label="모델 가정 닫기" className="text-slate-600 hover:text-slate-900 text-xl leading-none ml-2 -mr-2 w-11 shrink-0 -mt-2.5">×</button>
         </div>
@@ -143,7 +143,7 @@ function AssumptionsModal({ onClose }) {
           </Group>
           {/* 한계 */}
           <Group id="missing" title="넣지 않은 것">
-            <ul className="mt-2 text-[13px] text-slate-700 leading-relaxed list-disc pl-4 space-y-0.5">
+            <ul className="mt-2 text-sm text-slate-700 leading-relaxed list-disc pl-4 space-y-0.5">
               <li>잉여 현금은 전액 저축된다고 가정합니다(낙관적). 차량 교체·여행·경조사·부모 부양 같은 비정기 지출은 생활비에 포함해 입력해 주세요.</li>
               <li>퇴직 직후 1~2년은 전년도 소득 기준으로 건보료가 부과되어 추정보다 높을 수 있습니다(임의계속가입 등으로 완화 가능).</li>
               <li>퇴직 후 다시 일할 때 국민연금에 더 가입하거나 직장 건강보험에 드는 것은 반영하지 않습니다. 월평균소득금액이 약 {p.npEarningsLimitMonthly}만원 이상이면 노령연금이 깎이지만 이것도 빼지 않습니다(2026년 기준).</li>

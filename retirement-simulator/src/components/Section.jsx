@@ -7,7 +7,7 @@ function Toggle({ label, value, onChange, hint }) {
     <div className="mb-3 flex items-center justify-between gap-3">
       <div className="min-w-0">
         <div className="text-sm text-slate-700">{label}</div>
-        {hint && <div className="text-[13px] text-slate-600 leading-snug">{hint}</div>}
+        {hint && <div className="text-sm text-slate-600 leading-snug">{hint}</div>}
       </div>
       <button
         type="button"
@@ -37,13 +37,13 @@ function Section({ title, children, details, more, forceOpen = false }) {
       <h3 className="text-base font-semibold text-slate-900 mb-2">{title}{context.examples?.includes(title) && <span className="ml-2 align-middle rounded bg-blue-50 px-1.5 py-0.5 text-[13px] font-normal text-blue-800">예시 값</span>}</h3>
       {children}
       <details ref={detailsRef} className="rounded-md border border-slate-200">
-        <summary className="flex items-center gap-2 px-3 py-2.5 select-none text-[13px] text-slate-600">
+        <summary className="flex items-center gap-2 px-3 py-2.5 select-none text-sm text-slate-600">
           <span className="chev text-slate-600 text-[13px]" aria-hidden="true">▶</span>
           <span className="min-w-0"><b className="font-medium text-slate-800">세부 설정</b> {more}</span>
         </summary>
         <div className="px-3 pt-2 pb-1">
           {details}
-          <div className="text-right"><button type="button" className="text-[13px] text-slate-600 underline" onClick={() => context.onResetSection?.(title)}>{title} 모두 기본값으로</button></div>
+          <div className="text-right"><button type="button" className="text-sm text-slate-600 underline" onClick={() => context.onResetSection?.(title)}>{title} 모두 기본값으로</button></div>
         </div>
       </details>
     </section>

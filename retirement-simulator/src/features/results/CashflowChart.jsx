@@ -16,7 +16,7 @@ export function CashflowChart({ result, isMobile }) {
   return (
     <div>
       <h3 className="text-sm font-semibold mb-1">월 현금흐름</h3>
-      <p className="text-[13px] text-slate-600 mb-2">0보다 위는 수입, 아래는 지출입니다. 의료에는 간병비, 대출에는 남는 돈으로 미리 갚은 원금이 들어 있습니다. 숫자는 연령대별 표의 줄을 누르면 나옵니다.</p>
+      <p className="text-sm text-slate-600 mb-2">0보다 위는 수입, 아래는 지출입니다. 의료에는 간병비, 대출에는 남는 돈으로 미리 갚은 원금이 들어 있습니다. 숫자는 연령대별 표의 줄을 누르면 나옵니다.</p>
       <ChartKey label="월 현금흐름 색 안내" color={COLOR} groups={[{ title: "수입 (+)", items: income }, { title: "지출 (−)", items: expense }]}>
         <li className="flex items-center gap-1.5"><span aria-hidden="true" className="w-4 border-t-2 border-slate-900" />{NET}</li>
       </ChartKey>

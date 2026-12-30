@@ -30,9 +30,9 @@ export function InputPanel({ input, result, onChange, onPatch, onLifespan }) {
           {[85, 90, 95].map(age => {
             const on = input.selfLifeExpectancy === age && (!spouse || input.spouseLifeExpectancy === age);
             return <button key={age} type="button" aria-pressed={on} onClick={() => onLifespan(age)}
-              className={`px-3 rounded-full border text-[13px] ${on ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}>{age}세</button>;
+              className={`px-3 rounded-full border text-sm ${on ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-700 hover:bg-slate-50"}`}>{age}세</button>;
           })}
-          {spouse && <span className="text-[13px] text-slate-600">부부 함께</span>}
+          {spouse && <span className="text-sm text-slate-600">부부 함께</span>}
         </div>
         {spouse && <Num k="spouseLifeExpectancy" label="배우자 계획 수명" {...f} />}
         {input.children.length > 0 && <Num k="childCostMultiplier" label="자녀비 배율" {...f} hint="1.0이면 한 달에 0~6세 50만, 초중고 80만, 대학 150만원입니다." />}

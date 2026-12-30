@@ -17,18 +17,18 @@ export function Adjustments({ input, insights, targets, busy, failed, canCompare
       {busy && insights && <BusyBadge />}
       <div className="flex items-baseline gap-x-2 flex-wrap mb-3">
         <h2 className="text-base font-semibold">조정해 보기</h2>
-        {insights && <p className="text-[13px] text-slate-600">{LEAD[insights.mode]}</p>}
+        {insights && <p className="text-sm text-slate-600">{LEAD[insights.mode]}</p>}
       </div>
       {!insights ? (
-        <p className="text-sm text-slate-600 min-h-[20rem] md:min-h-[13.5rem] lg:min-h-[11.5rem]" role="status">{failed ? "조정안을 계산하지 못했습니다." : "조정안을 계산하는 중입니다…"}</p>
+        <p className="text-sm text-slate-600 min-h-[21rem] md:min-h-[13.5rem]" role="status">{failed ? "조정안을 계산하지 못했습니다." : "조정안을 계산하는 중입니다…"}</p>
       ) : (
         <ul className={`max-md:divide-y divide-slate-200 md:grid md:gap-3 md:grid-cols-3 ${busy ? "opacity-60" : ""}`}>
           {items.map(item => (
             <li key={item.key} className="flex flex-col max-md:py-2.5 max-md:first:pt-0 max-md:last:pb-0 md:rounded-lg md:border md:border-slate-200 md:p-3" data-adjustment={item.group}>
               <h3 className="text-sm font-semibold text-slate-900">{item.label}</h3>
-              {item.why && <p className="text-[13px] text-slate-600 md:mt-0.5">{item.why}</p>}
+              {item.why && <p className="text-sm text-slate-600 md:mt-0.5">{item.why}</p>}
               {/* 휴대폰에서는 결과와 단추를 한 줄에 둔다 */}
-              <div className="flex items-center justify-between gap-3 md:flex-1 md:flex-col md:items-stretch">
+              <div className="max-md:mt-1 flex items-center justify-between gap-3 md:flex-1 md:flex-col md:items-stretch">
                 <dl className="text-sm text-slate-900 md:my-2">
                   {adjustmentOutcome(item, insights.mode).map(row => (
                     <div key={row.label} className="flex gap-2">
@@ -46,7 +46,7 @@ export function Adjustments({ input, insights, targets, busy, failed, canCompare
           ))}
         </ul>
       )}
-      {insights && !canCompare && <p className="text-[13px] text-slate-600 mt-2">비교 계획은 4개까지 만들 수 있습니다. 하나를 지우면 더 만들 수 있습니다.</p>}
+      {insights && !canCompare && <p className="text-sm text-slate-600 mt-2">비교 계획은 4개까지 만들 수 있습니다. 하나를 지우면 더 만들 수 있습니다.</p>}
     </section>
   );
 }

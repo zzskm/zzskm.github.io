@@ -12,7 +12,7 @@ export function Rework({ input, rework, busy, failed, folded, canCompare, onComp
   const [box, kept] = useKeptHeight(!!rework);
   if (!reworkCases(input).length) return null;
   const waiting = failed ? "필요한 소득을 계산하지 못했습니다." : "필요한 소득을 계산하는 중입니다…";
-  const note = <p className="text-[13px] text-slate-600 mb-3">성공확률을 올리려면 한 달에 얼마를 벌어야 하는지입니다(세후, 오늘 돈).{input.postRetireSideIncome > 0 && " 이미 넣은 소득을 합친 금액입니다."}{canCompare && " 금액을 누르면 비교 계획을 만듭니다."}</p>;
+  const note = <p className="text-sm text-slate-600 mb-3">성공확률을 올리려면 한 달에 얼마를 벌어야 하는지입니다(세후, 오늘 돈).{input.postRetireSideIncome > 0 && " 이미 넣은 소득을 합친 금액입니다."}{canCompare && " 금액을 누르면 비교 계획을 만듭니다."}</p>;
   const cases = rework && (
     <div className={busy ? "opacity-60" : ""}>
       <div className="grid gap-5 md:grid-cols-2">
@@ -54,7 +54,7 @@ function Case({ c, spouseWorks, busy, canCompare, onCompare }) {
   return (
     <div data-rework={c.retireAge}>
       <h3 className="text-sm font-semibold text-slate-900">{title} <span className="font-normal text-slate-600">· {c.early ? "" : "지금 "}성공확률 <span className="num">{c.rate}%</span></span></h3>
-      {c.early && spouseWorks && <p className="text-[13px] text-slate-600">배우자는 계획대로 일한다고 봅니다.</p>}
+      {c.early && spouseWorks && <p className="text-sm text-slate-600">배우자는 계획대로 일한다고 봅니다.</p>}
       {c.rows.length === 0 ? <p className="mt-1 text-sm text-slate-800">이미 성공확률 {REWORK_GOALS.at(-1)}% 이상이라 더 찾을 목표가 없습니다.</p>
         : hopeless ? <p className="mt-1 text-sm text-slate-800">월 {REWORK_MAX}만원을 벌어도 성공확률이 {c.rows[0].goal}%가 되지 않습니다. 재취업만으로는 어렵습니다.</p>
         : <table className="mt-1 w-full text-sm text-slate-900" aria-label={`${title} 필요한 월 소득`}>
@@ -79,7 +79,7 @@ function Case({ c, spouseWorks, busy, canCompare, onCompare }) {
             ))}
           </tbody>
         </table>}
-      {partly && <p className="text-[13px] text-slate-600">‘어려움’은 월 {REWORK_MAX}만원을 벌어도 닿지 않는다는 뜻입니다.</p>}
+      {partly && <p className="text-sm text-slate-600">‘어려움’은 월 {REWORK_MAX}만원을 벌어도 닿지 않는다는 뜻입니다.</p>}
     </div>
   );
 }

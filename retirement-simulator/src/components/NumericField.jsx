@@ -46,15 +46,15 @@ export function NumericField({ label, value, min = 0, max = 100000000, step = 1,
         onChange={e => { setDraft(e.target.value); setError(''); context.onValidityChange?.(fieldKey ?? label, !parseNumericDraft(e.target.value, {value,min,max:hardMax,scale,integer:isInteger}).valid); }} onBlur={commit}
         onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.preventDefault(); cancelled.current = true; context.onValidityChange?.(fieldKey ?? label, false); setDraft(String(value / scale)); e.currentTarget.blur(); } }}
         className="num w-full min-w-0 border border-slate-300 rounded-md px-3 py-2 text-right focus:ring-2 focus:ring-blue-500" />
-      {unit === '만원' ? <select data-unit-key={fieldKey} aria-label={`${label} 금액 단위`} value={scale} onChange={e => { setScale(Number(e.target.value)); setFocused(false); setError(''); }} className="border rounded px-1 py-2"><option value="1">만원</option><option value="10000">억원</option></select> : <span className="text-[13px] text-slate-700 whitespace-nowrap">{unit}</span>}
+      {unit === '만원' ? <select data-unit-key={fieldKey} aria-label={`${label} 금액 단위`} value={scale} onChange={e => { setScale(Number(e.target.value)); setFocused(false); setError(''); }} className="border rounded px-1 py-2"><option value="1">만원</option><option value="10000">억원</option></select> : <span className="text-sm text-slate-700 whitespace-nowrap">{unit}</span>}
     </div>
-    <div id={`${id}-help`} className="text-[13px] leading-snug mt-1 text-slate-600" aria-live="polite">
+    <div id={`${id}-help`} className="text-sm leading-snug mt-1 text-slate-600" aria-live="polite">
       {(error || externalError) && <p role="alert" className="text-red-700">{error || externalError}</p>}
       {['currentAge', 'spouseCurrentAge'].includes(fieldKey) && <p data-birth-year-for={fieldKey}>{birthYearLabel(conversion)}</p>}
       {format && <p>{format(conversion)}</p>}
       {hint && <p>{hint}</p>}
     </div>
-    {edited && <div className="flex items-start justify-between gap-2 text-[13px] text-slate-600">
+    {edited && <div className="flex items-start justify-between gap-2 text-sm text-slate-600">
       <details className="flex-1 min-w-0"><summary className="py-1 underline decoration-dotted">슬라이더</summary><input type="range" min={Math.min(min, value)} max={Math.max(max, value)} step={step} value={value} aria-label={`${label} 빠른 조정`} onChange={e => { setError(''); onChange(Number(e.target.value)); }} className="w-full my-2" /></details>
       <button type="button" aria-label={`${label} 기본값 복원`} onClick={() => context.onReset(fieldKey)} className="shrink-0 px-2 -mr-2 -mt-2 underline decoration-dotted">↺ 기본값</button>
     </div>}
@@ -73,7 +73,7 @@ export function SalaryInput({ name, netAnnual, basis, onChangeNet, onChangeBasis
   };
   return <NumericField key={mode} label={`${name} 소득`} value={Math.round(annual / months * 100) / 100}
     onChange={v => onChangeNet(basisAnnualToNet(v * months, basis))} max={months === 1 ? 1000000 : 100000} unit={months === 1 ? '만원' : '만원/월'}
-    aside={<select aria-label={`${name} 소득 입력 방식`} value={mode} onChange={choose} className="border border-slate-300 rounded-md px-2 text-[13px] bg-white">
+    aside={<select aria-label={`${name} 소득 입력 방식`} value={mode} onChange={choose} className="border border-slate-300 rounded-md px-2 text-sm bg-white">
       {SALARY_MODES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
     </select>}
     hint={mode === 'net-monthly' ? '통장에 들어오는 금액입니다.' : `세후 월 약 ${Math.round(netAnnual / 12).toLocaleString()}만원으로 계산합니다.`} />;

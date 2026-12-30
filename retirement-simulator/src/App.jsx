@@ -385,17 +385,17 @@ function App() {
           id="inputs-panel"
           role={isStacked ? "tabpanel" : undefined}
           aria-labelledby={isStacked ? "inputs-tab" : undefined}
-          className={`lg:col-span-4 xl:col-span-3 ${isStacked && mobileView !== "inputs" ? "hidden" : ""}`}
+          className={`lg:col-span-4 ${isStacked && mobileView !== "inputs" ? "hidden" : ""}`}
         >
           <div data-inputs-box className="lg:sticky lg:top-28 bg-white rounded-xl border border-slate-200 p-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
             <div className="mb-3 pb-2 border-b border-slate-100">
               <ScenarioNameEditor key={active.id} name={active.name} color={active.color} onRename={(n) => renameScenario(active.id, n)} />
             </div>
             <InputPanel key={`inputs-${active.id}`} input={i} result={activeResult} onChange={setInputField} onPatch={setInputPatch} onLifespan={applyLifespan} />
-            <p className="mt-4 text-[13px] leading-snug text-slate-600">처음 들어 있는 값은 중위 수준의 예시입니다. <button type="button" className="in-text underline" onClick={() => setShowAssumptions(true)}>출처 보기</button></p>
+            <p className="mt-4 flex items-center justify-between gap-3 text-[13px] leading-snug text-slate-600"><span>처음 값은 중위 수준의 예시입니다.</span><button type="button" className="shrink-0 px-1 underline underline-offset-4" onClick={() => setShowAssumptions(true)}>출처 보기</button></p>
             <button
               onClick={resetActive}
-              className="w-full mt-2 px-3 py-2 text-[13px] rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
+              className="w-full mt-1 px-3 py-2 text-sm rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50"
             >이 계획을 처음 값으로 되돌리기</button>
           </div>
         </aside>
@@ -405,7 +405,7 @@ function App() {
           id="results-panel"
           role={isStacked ? "tabpanel" : undefined}
           aria-labelledby={isStacked ? "results-tab" : undefined}
-          className={`lg:col-span-8 xl:col-span-9 space-y-4 min-w-0 break-keep ${isStacked && mobileView !== "results" ? "hidden" : ""}`}
+          className={`lg:col-span-8 space-y-4 min-w-0 break-keep ${isStacked && mobileView !== "results" ? "hidden" : ""}`}
         >
           {upgradePlans && <UpgradeNotice plans={upgradePlans} onClose={closeUpgrade} />}
 
