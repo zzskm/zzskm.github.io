@@ -482,6 +482,11 @@ test('the asset chart explains only the lines it draws, and each can be seen',as
  await graph.getByRole('checkbox',{name:/^시장 충격/}).check();await expect(graph.locator('path.recharts-line-curve[stroke-dasharray="8 3 2 3"]')).toHaveCount(1);
  await pickPlan(page,1);const plans=await planRows(page);await plans.nth(0).getByRole('button',{name:/삭제$/}).click();await expect(key.first()).toHaveText('금융자산');
 });
+test('plans beyond the four colours, as after an import, still have a line of their own',async({page})=>{
+ await seed(page,{},{retireAge:63},{retireAge:65},{retireAge:58},{retireAge:57},{retireAge:67});const graph=page.getByRole('region',{name:'자산 그래프'}),key=graph.getByRole('list',{name:'자산 그래프 선 안내'}).getByRole('listitem');
+ const look=lines=>lines.evaluateAll(els=>els.map(e=>[e.getAttribute('stroke'),e.getAttribute('stroke-dasharray')??'solid'].join(' ')));
+ for(const n of [0,4]){await pickPlan(page,n);await expect(graph).toBeVisible();const names=await look(key.locator('line')),drawn=await look(graph.locator('path.recharts-line-curve'));expect(names.slice(0,6)).toHaveLength(6);expect(new Set(names).size).toBe(names.length);for(const name of names)expect(drawn).toContain(name);}
+});
 test('a plan without a home or a deposit, or with work already over, gets no key for them',async({page})=>{
  await seed(page,{housingMode:'monthly_rent',deposit:0,monthlyRent:60,currentAge:67,retireAge:60,spouseCurrentAge:65});const graph=page.getByRole('region',{name:'자산 그래프'});
  await expect(graph.getByRole('list',{name:'자산 그래프 선 안내'}).getByRole('listitem').first()).toHaveText('금융자산');for(const text of ['순자산','일하는 동안','퇴직'])await expect(graph.getByText(text,{exact:false})).toHaveCount(0);

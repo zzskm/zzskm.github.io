@@ -11,8 +11,9 @@ import { planEvents } from "./monthlyFlow.js";
 // 0 아래에만 쓰는 색. 배경 구간이나 계획 색과 겹치지 않게 둔다
 const SHORT = "#dc2626", SHOCK = "#0f172a";
 const AXIS = 60, RIGHT = 16;
-// 계획은 실선(지금)과 긴 점선(비교), 순자산은 짧은 점선이다. 그래프, 범례, 풍선이 같은 모양을 쓴다
-const DASH = { other: "6 4", worth: "2 3", shock: "8 3 2 3" };
+// 계획은 실선(지금)과 점선(비교), 순자산은 짧은 점선이다. 그래프, 범례, 풍선이 같은 모양을 쓴다.
+// 백업을 가져와 계획이 넷을 넘으면 색이 되풀이되므로, 같은 색의 다음 계획은 긴 점선(again)으로 그린다
+const DASH = { other: "6 4", again: "14 4", worth: "2 3", shock: "8 3 2 3" };
 
 const Sample = ({ color, dash, width = 2 }) => <svg aria-hidden="true" width="22" height="6" className="shrink-0"><line x1="0" y1="3" x2="22" y2="3" stroke={color} strokeWidth={width} strokeDasharray={dash} /></svg>;
 const halo = { stroke: "#fff", strokeWidth: 3, paintOrder: "stroke", fontSize: 13 };
@@ -52,6 +53,7 @@ export function AssetChart({ scenarios, bandsById, active, isMobile }) {
   const onTop = [...scenarios].sort((a, b) => (a.id === active.id) - (b.id === active.id));   // 지금 보는 계획을 맨 위에 그린다
   // 계획이 하나면 선 이름은 계획이 아니라 금융자산이다. 여럿이면 계획 비교가 화면 밖에 있을 때도 알아보게 여기에도 이름을 적는다
   const nameOf = s => scenarios.length > 1 ? s.name : "금융자산";
+  const lineOf = s => s.id === active.id ? { color: s.color, width: 3 } : { color: s.color, dash: scenarios.find(o => o.color === s.color) === s ? DASH.other : DASH.again };
   // 집도 보증금도 없으면 순자산은 금융자산과 같은 선이다
   const worth = result.yearlyAssetFlow.some(y => y.netWorth !== y.financialAssets) && (input.housingMode === "own" ? "집 포함 순자산" : "보증금 포함 순자산");
   const at = age => result.yearlyAssetFlow.find(y => y.age === age)?.financialAssets;
@@ -60,7 +62,7 @@ export function AssetChart({ scenarios, bandsById, active, isMobile }) {
     <section aria-label="자산 그래프" className="bg-white rounded-xl border border-slate-200 p-4">
       <h2 className="text-base font-semibold">자산 흐름{scenarios.length > 1 && <span className="ml-2 text-[13px] font-normal text-slate-600">계획마다 금융자산입니다. 집은 뺐습니다.</span>}</h2>
       <ul aria-label="자산 그래프 선 안내" className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[13px] text-slate-700">
-        {scenarios.map(s => <li key={s.id} className="flex items-center gap-1.5 min-w-0"><Sample color={s.color} width={s.id === active.id ? 3 : 2} dash={s.id === active.id ? undefined : DASH.other} /><span className="truncate">{nameOf(s)}</span></li>)}
+        {scenarios.map(s => <li key={s.id} className="flex items-center gap-1.5 min-w-0"><Sample {...lineOf(s)} /><span className="truncate">{nameOf(s)}</span></li>)}
         {worth && <li className="flex items-center gap-1.5"><Sample color={active.color} dash={DASH.worth} />{worth}</li>}
         <li>옅은 띠 수익률 ±{input.scenarioBandSpread}%p <Help term="옅은 띠">{TERMS.band}</Help></li>
         {lowest < 0 && <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-3 h-2.5 rounded-sm border-t-2 border-red-600 bg-red-200" />0 아래 = 돈이 모자람</li>}
@@ -102,7 +104,7 @@ export function AssetChart({ scenarios, bandsById, active, isMobile }) {
               return row && (
                 <div className="max-w-[13rem] sm:max-w-[17rem] bg-white border border-slate-200 rounded-lg shadow-lg p-2 text-[13px] text-slate-800">
                   <div className="font-semibold mb-1">{label}세 {now.length > 0 && <span className="font-normal text-slate-600">{now.join(", ")}</span>}</div>
-                  {[...scenarios.map(s => [s.id, nameOf(s), fmt만원(row[`mid_${s.id}`]), { color: s.color, width: s.id === active.id ? 3 : 2, dash: s.id === active.id ? undefined : DASH.other }]),
+                  {[...scenarios.map(s => [s.id, nameOf(s), fmt만원(row[`mid_${s.id}`]), lineOf(s)]),
                     !isMobile && row.band && ["band", `수익률 ±${input.scenarioBandSpread}%p`, row.band.map(fmt만원).join(" ~ ")],
                     worth && row.netWorth !== undefined && ["worth", worth, fmt만원(row.netWorth), { color: active.color, dash: DASH.worth }],
                     shockOn && ["shock", "시장 충격", fmt만원(row.shock), { color: SHOCK, dash: DASH.shock }],
@@ -115,7 +117,7 @@ export function AssetChart({ scenarios, bandsById, active, isMobile }) {
             <Area isAnimationActive={false} type="monotone" dataKey="band" stroke="none" fill={active.color} fillOpacity={0.10} />
             {onTop.map(s => (
               <Line isAnimationActive={false} key={s.id} type="monotone" dataKey={`mid_${s.id}`} name={nameOf(s)} stroke={s.color} dot={false}
-                strokeWidth={s.id === active.id ? 2.5 : 1.5} strokeDasharray={s.id === active.id ? undefined : DASH.other} />
+                strokeWidth={s.id === active.id ? 2.5 : 1.5} strokeDasharray={lineOf(s).dash} />
             ))}
             {bottom < 0 && (
               <Line isAnimationActive={false} type="monotone" dataKey={`mid_${active.id}`} stroke={`url(#short-${active.id})`} strokeWidth={4} dot={false} activeDot={false} className="asset-short" />
