@@ -430,6 +430,41 @@ test('money running out is marked below zero in the asset chart, and only then',
  const area=graph.locator('.recharts-reference-area-rect[fill="#dc2626"]');await expect(area).toHaveCount(1);expect((await area.boundingBox()).height).toBeGreaterThan(10);
  await pickPlan(page,1);await expect(graph.locator('.asset-short')).toHaveCount(0);
 });
+test('every line of the asset chart has a name in view, and no name is covered',async({page})=>{
+ await seed(page,{retireAge:55,downsizeEnabled:true,downsizeAge:65,homePensionEnabled:false});const graph=page.getByRole('region',{name:'자산 그래프'}),flags=graph.locator('[data-flag]');
+ await expect(flags.filter({hasText:'월세로'})).toHaveCount(1);const names=await flags.locator('text').allTextContents();
+ for(const name of ['퇴직','국민연금','집 줄이기','월세로','간병'])expect(names).toContain(name);
+ expect(names.includes('자녀1 독립')).toBe(page.viewportSize().width>=640);   // too narrow for these on a phone, where the table has them
+ const box=el=>{const b=el.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,name:el.textContent};};
+ const texts=await flags.locator('text').evaluateAll((els,f)=>els.map(new Function('return '+f)()),box.toString()),lines=await flags.locator('line').evaluateAll((els,f)=>els.map(new Function('return '+f)()),box.toString()),card=await graph.boundingBox();
+ expect(lines.length).toBe(new Set(await flags.evaluateAll(els=>els.map(e=>e.dataset.flag))).size);
+ for(const t of texts){
+  expect(t.right).toBeLessThanOrEqual(card.x+card.width);
+  for(const o of texts)if(o!==t)expect(t.right<=o.left||o.right<=t.left||t.bottom<=o.top+3||o.bottom<=t.top+3,`${t.name} / ${o.name}`).toBe(true);
+  for(const l of lines)expect(l.left<=t.left||l.left>=t.right||l.top>=t.bottom-3,`a line crosses ${t.name}`).toBe(true);
+ }
+ // The age on the chart is the age in the conclusion.
+ const age=(await page.getByRole('region',{name:'결론'}).getByRole('heading').first().textContent()).match(/(\d+)세부터/)[1];await expect(graph.getByText(`${age}세부터 부족`)).toBeVisible();
+ await expect(graph.getByRole('img',{name:'자산 흐름 차트'})).toHaveAccessibleDescription(/55세 퇴직 [\d.,]+.*\d+세 집 팔고 월세로 이사.*92세 −/);
+});
+test('the asset chart explains only the lines it draws, and each can be seen',async({page})=>{
+ await seed(page,{},{retireAge:63});const graph=page.getByRole('region',{name:'자산 그래프'}),key=graph.getByRole('list',{name:'자산 그래프 선 안내'}).getByRole('listitem');
+ await expect(key).toHaveText(['계획 0','계획 1','집 포함 순자산',/^옅은 띠 수익률 ±2%p/,'0 아래 = 돈이 모자람',/^시장 충격/]);await expect(graph.locator('.recharts-legend-wrapper')).toHaveCount(0);
+ // Net worth used to be drawn at 1.96:1.
+ const contrast=await graph.locator('.asset-worth path').first().evaluate(el=>{const s=getComputedStyle(el),[r,g,b]=s.stroke.match(/\d+/g).map(v=>{const c=v/255*s.strokeOpacity+1-s.strokeOpacity;return c<=.03928?c/12.92:((c+.055)/1.055)**2.4;});return 1.05/(.2126*r+.7152*g+.0722*b+.05);});expect(contrast).toBeGreaterThanOrEqual(3);
+ await graph.getByRole('checkbox',{name:/^시장 충격/}).check();await expect(graph.locator('path.recharts-line-curve[stroke-dasharray="8 3 2 3"]')).toHaveCount(1);
+ await pickPlan(page,1);const plans=await planRows(page);await plans.nth(0).getByRole('button',{name:/삭제$/}).click();await expect(key.first()).toHaveText('금융자산');
+});
+test('a plan without a home or a deposit, or with work already over, gets no key for them',async({page})=>{
+ await seed(page,{housingMode:'monthly_rent',deposit:0,monthlyRent:60,currentAge:67,retireAge:60,spouseCurrentAge:65});const graph=page.getByRole('region',{name:'자산 그래프'});
+ await expect(graph.getByRole('list',{name:'자산 그래프 선 안내'}).getByRole('listitem').first()).toHaveText('금융자산');for(const text of ['순자산','일하는 동안','퇴직'])await expect(graph.getByText(text,{exact:false})).toHaveCount(0);
+});
+test('pressing the asset chart tells the age, the money and what happens then',async({page})=>{
+ await page.goto('/retirement-simulator/');const graph=page.getByRole('region',{name:'자산 그래프'}),chart=graph.getByRole('img',{name:'자산 흐름 차트'}),tip=graph.locator('.recharts-tooltip-wrapper');
+ await chart.evaluate(el=>el.scrollIntoView({block:'center'}));const line=await graph.locator('[data-flag="60"] line').boundingBox(),y=line.y+line.height*.6;
+ if(page.viewportSize().width<640)await page.touchscreen.tap(line.x,y);else await page.mouse.move(line.x,y);   // no mouse before the tap: the browser would take the pointer back to it
+ await expect(tip).toBeVisible();await expect(tip).toContainText(/60세 퇴직.*금융자산.*[\d.]+억원.*집 포함 순자산/);const box=await tip.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(page.viewportSize().width);
+});
 test('a plan that lasts by living below the least people need is not shown as fine',async({page})=>{
  await seed(page,{retirementLivingCost:100,bridgeLivingCost:100,savingsBalance:50000},{retirementLivingCost:260,bridgeLivingCost:260,savingsBalance:200000});
  const box=page.getByRole('region',{name:'결론'}),level=box.locator('[data-living-standard]');
@@ -573,7 +608,7 @@ test('downsizing shows the moving cost, the loan it repays and what is left',asy
  await cost.fill('0');await cost.press('Enter');await expect(status).toContainText('이사 비용으로 0만원');
  await expect.poll(async()=>(await stored(page)).scenarios[0].input.downsizeCostRate).toBe(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
- await resultsPanel(page);await expect(page.getByText(/집 줄이고 대출 (다|일부) 갚음/)).toBeVisible();
+ await resultsPanel(page);await expect(page.getByRole('region',{name:'연령대별 월 수입·지출'}).getByText(/집 줄이고 대출 (다|일부) 갚음/)).toBeVisible();
  await openDetails(page);await expect(page.getByText(/집을 줄이면서 차액으로 대출/)).toBeVisible();
 });
 test('editing a balance makes it this month, and only the months left are added',async({page})=>{

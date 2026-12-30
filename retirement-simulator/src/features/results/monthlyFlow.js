@@ -20,20 +20,20 @@ export function groupMonthlyFlow(y) {
  });
 }
 
-// Things that happen in the plan, by the planner's age.
+// Things that happen in the plan, by the planner's age. Those with a flag are named on the asset chart; minor ones only when there is room.
 export function planEvents(input, result) {
  const years=result.yearlyAssetFlow,first=years[0].age,end=result.simEndAge,events=[];
- const add=(age,label)=>{if(age>=first&&age<=end)events.push({age,label});};
- if(input.retireAge>input.currentAge)add(input.retireAge,'퇴직');
- if(result.selfNpMonthly>0&&input.selfPensionStartAge>input.currentAge)add(input.selfPensionStartAge,'국민연금 시작');
- if(hasSideWork(input)&&sideWorkEndAge(input)<=input.selfLifeExpectancy)add(sideWorkEndAge(input),'퇴직 후 일 그만두기');
+ const add=(age,label,flag)=>{if(age>=first&&age<=end)events.push({age,label,...flag});};
+ if(input.retireAge>input.currentAge)add(input.retireAge,'퇴직',{flag:'퇴직'});
+ if(result.selfNpMonthly>0&&input.selfPensionStartAge>input.currentAge)add(input.selfPensionStartAge,'국민연금 시작',{flag:'국민연금'});
+ if(hasSideWork(input)&&sideWorkEndAge(input)<=input.selfLifeExpectancy)add(sideWorkEndAge(input),'퇴직 후 일 그만두기',{flag:'일 그만두기',minor:true});
  if(input.spouseEnabled){
   const at=age=>input.currentAge+age-input.spouseCurrentAge,lives=age=>age>input.spouseCurrentAge&&age<=input.spouseLifeExpectancy;
   if(input.spouseCurrentSalary>0&&lives(input.spouseRetireAge))add(at(input.spouseRetireAge),'배우자 퇴직');
   if(result.spouseNpMonthly>0&&lives(input.spousePensionStartAge))add(at(input.spousePensionStartAge),'배우자 국민연금 시작');
  }
- for(const e of result.childEventList)add(e.age,e.label);
- for(const e of result.downsizeEvents)add(e.age,e.label!=='주택 다운사이징'?e.label:!(e.repaid>0)?'집 줄이기':e.loanLeft>0?'집 줄이고 대출 일부 갚음':'집 줄이고 대출 다 갚음');
+ for(const e of result.childEventList)add(e.age,e.label,{flag:e.label,minor:true});
+ for(const e of result.downsizeEvents)add(e.age,e.label!=='주택 다운사이징'?e.label:!(e.repaid>0)?'집 줄이기':e.loanLeft>0?'집 줄이고 대출 일부 갚음':'집 줄이고 대출 다 갚음',{flag:e.toRent?'월세로':e.label==='주택 다운사이징'?'집 줄이기':'주택연금'});
  years.forEach((y,n)=>{
   const before=years[n-1];
   if(!before)return;
@@ -42,8 +42,10 @@ export function planEvents(input, result) {
  // 간병비는 한 사람마다 마지막 몇 해에 든다. 이미 들고 있으면 '시작'이 아니다
  if(input.careEnabled&&input.careMonthlyCost>0&&input.careYears>0){
   const start=life=>life-input.careYears+1,self=start(input.selfLifeExpectancy),spouse=start(input.spouseLifeExpectancy);
-  if(self>input.currentAge)add(self,input.spouseEnabled?'본인 간병 시작':'간병 시작');
-  if(input.spouseEnabled&&spouse>input.spouseCurrentAge)add(input.currentAge+spouse-input.spouseCurrentAge,'배우자 간병 시작');
+  const starts=[];
+  if(self>input.currentAge)starts.push([self,input.spouseEnabled?'본인 간병 시작':'간병 시작']);
+  if(input.spouseEnabled&&spouse>input.spouseCurrentAge)starts.push([input.currentAge+spouse-input.spouseCurrentAge,'배우자 간병 시작']);
+  starts.sort((a,b)=>a[0]-b[0]).forEach(([age,label],n)=>add(age,label,n===0&&{flag:'간병'}));
  }
  if(end>input.selfLifeExpectancy)add(end,`계획의 끝(배우자 ${input.spouseLifeExpectancy}세)`);
  return events.sort((a,b)=>a.age-b.age);

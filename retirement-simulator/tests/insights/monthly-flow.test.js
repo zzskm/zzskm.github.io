@@ -42,7 +42,7 @@ test('events are listed by age and past ones are left out',()=>{
  assert.equal(text.at(-1),'92 계획의 끝(배우자 90세)');assert.ok(!planEvents(...Object.values(setup({spouseCurrentAge:45}))).some(e=>/끝/.test(e.label)));   // only when it is not the age entered
  const past=setup({currentAge:70,retireAge:60,spouseEnabled:false,children:[]});
  assert.ok(!planEvents(past.input,past.result).some(e=>/퇴직|국민연금/.test(e.label)));
- assert.deepEqual(planEvents(past.input,past.result).filter(e=>/간병/.test(e.label)),[{age:89,label:'간병 시작'}]);   // living alone, there is nobody to tell apart
+ assert.deepEqual(planEvents(past.input,past.result).filter(e=>/간병/.test(e.label)),[{age:89,label:'간병 시작',flag:'간병'}]);   // living alone, there is nobody to tell apart
  const care=patch=>{const {input,result}=setup(patch);return [planEvents(input,result).filter(e=>/간병/.test(e.label)),result.yearlyAssetFlow.find(y=>y.careMonthly>0)?.age];};
  for(const patch of [{},{spouseCurrentAge:45},{careYears:4},{selfLifeExpectancy:80}]){const [events,first]=care(patch);assert.equal(events.length,2);assert.equal(events[0].age,first);}
  for(const patch of [{careEnabled:false},{careYears:0},{careMonthlyCost:0}])assert.deepEqual(care(patch),[[],undefined]);
